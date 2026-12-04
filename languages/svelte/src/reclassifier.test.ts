@@ -229,3 +229,19 @@ describe("Svelte language — full component", () => {
     expect(types.has("property")).toBe(true);
   });
 });
+
+describe("Svelte language — as after a line break in a typescript script", () => {
+  it("as stays a keyword after a line break in a mapped type key, a type-only import or export name, and export as namespace", () => {
+    const kind = (src: string) => type_of(enrich(`<script lang="ts">${src}</script>`), "as");
+    const read = (br: string) => [
+      kind(`type M<T> = { [K in keyof T${br}as K]: T[K] };`),
+      kind(`import { type A${br}as B } from "m";`),
+      kind(`export { type A${br}as B };`),
+      kind(`export${br}as namespace Foo;`),
+    ];
+    const breaks = ["\n", "\r\n", "\n  // c\n", "/* a\n */"];
+    expect(breaks.map(read)).toEqual(
+      breaks.map(() => ["keyword", "keyword", "keyword", "keyword"]),
+    );
+  });
+});

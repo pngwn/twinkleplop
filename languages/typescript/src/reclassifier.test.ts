@@ -1375,3 +1375,19 @@ describe("TypeScript import / export renames", () => {
     expect(type_of(enrich('import type { A as B } from "m";'), "B")).toBe("type");
   });
 });
+
+describe("TypeScript as after a line break", () => {
+  it("as stays a keyword after a line break in a mapped type key, a type-only import or export name, and export as namespace", () => {
+    const kind = (src, word) => type_of(enrich(src), word);
+    const read = (br) => [
+      kind(`type M<T> = { [K in keyof T${br}as K]: T[K] };`, "as"),
+      kind(`import { type A${br}as B } from "m";`, "as"),
+      kind(`export { type A${br}as B };`, "as"),
+      kind(`export${br}as namespace Foo;`, "as"),
+    ];
+    const breaks = ["\n", "\r\n", "\u2028", "\n  // c\n", "/* a\n */"];
+    expect(breaks.map(read)).toEqual(
+      breaks.map(() => ["keyword", "keyword", "keyword", "keyword"]),
+    );
+  });
+});
