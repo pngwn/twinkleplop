@@ -275,6 +275,8 @@ describe("Svelte language — strings end at the line break", () => {
     ["<p>{", "typeof /'/", "}</p>"],
     ["<p class={", "/'/.test(s) ? 'a' : 'b'", "}>q</p>"],
     ["{#if ", "/`/.test(s)", "}x{/if}"],
+    ["<a href={", "x + !/a{/.test(s)", "}>x</a>"],
+    ["<p>{", "x - /}/.source.length", "}</p>"],
     ["<p>{", "a / 2", "}</p>"],
     ["<p>{", "(a + b) / 2 / c", "}</p>"],
     ["<p>{", "list[0] / 2", "}</p>"],
