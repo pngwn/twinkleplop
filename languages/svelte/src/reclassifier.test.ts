@@ -116,6 +116,7 @@ describe("Svelte language — `{expression}` interpolations", () => {
         "identifier",
         "identifier",
       ]);
+      expect(as_of(`{#each as / 2${br}as item}{item}{/each}`)).toEqual(["identifier", "keyword"]);
     }
   });
 });
