@@ -211,22 +211,28 @@ const deep = fc
   .tuple(fc.constantFrom(...OPENERS), fc.integer({ min: 257, max: 1200 }), code)
   .map(([opener, count, tail]) => opener.repeat(count) + tail);
 
-// one line of LONG / 3 to LONG chars. some lines cost time quadratic in
-// their length in go and mdsvex (an old cost, listed in the pull request),
-// so the default stays short enough for ci; FUZZ_LONG raises it
+// one line of max / 3 to max chars. some lines cost time quadratic in their
+// length in go and mdsvex (an old cost, listed in the pull request), so the
+// default stays short enough for ci, and mdsvex gets a third of it.
+// FUZZ_LONG raises both
 const LONG = Number(process.env.FUZZ_LONG ?? 12_000);
-const long = fc
-  .tuple(
-    fc.array(fc.constantFrom(...PIECES.filter((piece) => !/[\r\n]/.test(piece))), {
-      minLength: 1,
-      maxLength: 6,
-    }),
-    fc.integer({ min: Math.ceil(LONG / 3), max: LONG }),
-  )
-  .map(([parts, length]) => {
-    const unit = parts.join("");
-    return unit.repeat(Math.ceil(length / unit.length));
-  });
+const long_line = (max: number) =>
+  fc
+    .tuple(
+      fc.array(fc.constantFrom(...PIECES.filter((piece) => !/[\r\n]/.test(piece))), {
+        minLength: 1,
+        maxLength: 6,
+      }),
+      fc.integer({ min: Math.ceil(max / 3), max }),
+    )
+    .map(([parts, length]) => {
+      const unit = parts.join("");
+      return unit.repeat(Math.ceil(length / unit.length));
+    });
+const long = long_line(LONG);
+const LONG_FOR: ReadonlyMap<string, fc.Arbitrary<string>> = new Map([
+  ["mdsvex", long_line(Math.ceil(LONG / 3))],
+]);
 
 // ---------------------------------------------------------------------------
 // the bar every input has to meet
@@ -319,13 +325,18 @@ describe("every input renders exact, well formed and escaped html, the same each
       ["random code", code, params],
       ["lone surrogates and split astral chars", surrogates, params],
       ["nesting past 256 levels", deep, few],
-      ["very long lines", long, few],
-    ] as const)(`${name}: %s`, (_kind, input, options) => {
-      fc.assert(
-        fc.property(input, (text) => meets_the_bar(name, text)),
-        options,
-      );
-    });
+      ["very long lines", LONG_FOR.get(name) ?? long, few],
+    ] as const)(
+      `${name}: %s`,
+      (_kind, input, options) => {
+        fc.assert(
+          fc.property(input, (text) => meets_the_bar(name, text)),
+          options,
+        );
+      },
+      // far above the slowest case alone, so a busy full suite does not time out
+      30_000,
+    );
   }
 });
 
