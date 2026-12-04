@@ -53,6 +53,45 @@ const rewrite_block_braces: Reclassifier = matched_bracket({
   retag_close_to: "punctuation",
 });
 
+// the `as` that ends the list of an each block, `{#each xs as x}`, is
+// svelte's, so it is a keyword even where javascript reads a name, as after
+// a line break. It is the first `as` outside brackets after `each`
+const OPENERS = "([{";
+const CLOSERS = ")]}";
+const each_as: Reclassifier = (input, result) => {
+  const { tokens, token_types } = result;
+  const block_id = token_types.indexOf("svelte_block");
+  const identifier_id = token_types.indexOf("identifier");
+  if (block_id < 0 || identifier_id < 0) return result;
+  let keyword_id = token_types.indexOf("keyword");
+  const punctuation_id = token_types.indexOf("punctuation");
+  const expression_id = token_types.indexOf("expression");
+  const n = tokens.length / 3;
+  for (let i = 0; i < n; i++) {
+    if (tokens[i * 3] !== block_id || !input.startsWith("each", tokens[i * 3 + 1])) continue;
+    let depth = 0;
+    for (let j = i + 1; j < n && depth >= 0; j++) {
+      const type = tokens[j * 3];
+      const start = tokens[j * 3 + 1];
+      const end = tokens[j * 3 + 2];
+      if (type === punctuation_id || type === expression_id) {
+        for (let k = start; k < end && depth >= 0; k++) {
+          const c = input.charAt(k);
+          if (OPENERS.includes(c)) depth++;
+          else if (CLOSERS.includes(c)) depth--;
+        }
+      } else if (depth === 0 && end - start === 2 && input.startsWith("as", start)) {
+        if (type === identifier_id) {
+          if (keyword_id < 0) keyword_id = token_types.push("keyword") - 1;
+          tokens[j * 3] = keyword_id;
+        }
+        break;
+      }
+    }
+  }
+  return result;
+};
+
 export const reclassifiers: LanguagePipeline = [
   always(rewrite_block_braces, "type_claim"),
   always(
@@ -63,4 +102,5 @@ export const reclassifiers: LanguagePipeline = [
     }),
     "embed",
   ),
+  always(each_as, "embed"),
 ];
