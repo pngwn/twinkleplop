@@ -197,6 +197,31 @@ function title_break_states(suffix: "" | "_q"): Record<string, GrammarState> {
   };
 }
 
+// a `>` starts a block quote only after at most 3 columns of indent, so the
+// probe counts them: title_next_line at column 0, then title_next_line_1 to
+// title_next_line_4, the last for 4 or more. a tab goes on to the next
+// multiple of 4, so from any of the first four it reaches 4. a blank line
+// ends the title at any indent
+function title_next_line_states(): Record<string, GrammarState> {
+  const name = (column: number) => (column === 0 ? "title_next_line" : `title_next_line_${column}`);
+  const states: Record<string, GrammarState> = {};
+  for (let column = 0; column <= 4; column++) {
+    states[name(column)] = {
+      mode: "probe",
+      fallback: "title_eof_end",
+      rules: [
+        on(column < 4 ? [...EOL, ">"] : EOL, goto("title_end")),
+        // a tokenless goto would not take the char, an enter does, and the
+        // probe drops what it pushed when it resolves
+        column < 4 ? on(" ", enter(name(column + 1))) : on(" "),
+        column < 4 ? on("\t", enter(name(4))) : on("\t"),
+        fallback(enter("title_break")),
+      ],
+    };
+  }
+  return states;
+}
+
 // the link title states, mdsvex takes them by name. a title in a paragraph
 // (title_double, title_single) runs over line breaks, as commonmark lets it,
 // and ends before a blank line or a line that starts a block quote. a title
@@ -218,11 +243,7 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
   // that is not a space or a tab. the title ends before the break
   // (title_end) when the line is blank or starts a block quote, and
   // otherwise takes the break and goes on (title_break)
-  title_next_line: {
-    mode: "probe",
-    fallback: "title_eof_end",
-    rules: [on([...EOL, ">"], goto("title_end")), on([" ", "\t"]), fallback(enter("title_break"))],
-  },
+  ...title_next_line_states(),
   title_end: { rules: [fallback(leave())] },
   // the input ends in a blank line, it is read from block_start
   title_eof_end: { rules: [fallback(goto("block_start"))] },
