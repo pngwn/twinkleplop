@@ -26,8 +26,14 @@ declare const INTROSPECTION: boolean;
 const MAX_RETAINED_TOKEN_SLOTS = 1 << 20;
 let scratch_tokens = new Uint32Array(4096);
 
-// stands in for the fallback rule index in probe keys, a range rule never matches where the fallback does
+// stands in for the fallback rule index in probe keys, the compiler keeps rule indices below it
 const FALLBACK_RULE = 255;
+
+// a failed probe's key, 24 bits for the state and rule under the position, exact
+// for every input length since 2^29 * 2^24 stays within 2^53
+function probe_key(pos: number, state: number, rule: number): number {
+  return pos * 0x1000000 + ((state << 8) | rule);
+}
 
 function delimited_length(input: string, pos: number, span: DelimitedMatch): number {
   const start = pos + span.start.length;
@@ -137,10 +143,12 @@ export function tokenize(
   // probe mode tracking
   let probe_entry: ProbeEntry | null = null;
 
-  // track failed probe attempts - use numeric key for performance
-  // key = (pos << 16) | (state << 8) | rule_idx
+  // track failed probe attempts by probe_key(pos, state, rule_idx)
   let failed_probes: Set<number> | null = null;
   let has_failed_probes = false;
+  // the last position holding a failed probe, -1 when none, so the chars after it
+  // skip the key lookup
+  let failed_hi = -1;
 
   // earliest probe decided close enough to the end of an open input to decide otherwise later
   const late_from = open ? len - reach_of(compiled_grammar) : len;
@@ -183,7 +191,7 @@ export function tokenize(
         // INTROSPECTION_END
         current_state = fallback_state;
       } else {
-        const key = (probe_entry.pos << 16) | (probe_entry.state << 8) | probe_entry.rule_idx;
+        const key = probe_key(probe_entry.pos, probe_entry.state, probe_entry.rule_idx);
         // INTROSPECTION_START
         if (INTROSPECTION && introspector) {
           introspector.probe_failed({
@@ -195,6 +203,7 @@ export function tokenize(
         // INTROSPECTION_END
         if (failed_probes === null) failed_probes = new Set<number>();
         failed_probes.add(key);
+        if (probe_entry.pos > failed_hi) failed_hi = probe_entry.pos;
         has_failed_probes = true;
         pos = probe_entry.pos;
         current_state = probe_entry.state;
@@ -213,6 +222,7 @@ export function tokenize(
       if (has_failed_probes) {
         failed_probes!.clear();
         has_failed_probes = false;
+        failed_hi = -1;
       }
       prev_advanced_pos = pos;
     }
@@ -291,8 +301,8 @@ export function tokenize(
               }
 
               // check if this rule has failed before (only if we have failed probes)
-              if (has_failed_probes) {
-                const test_key = (pos << 16) | (current_state << 8) | pat.rule_idx;
+              if (has_failed_probes && pos <= failed_hi) {
+                const test_key = probe_key(pos, current_state, pat.rule_idx);
                 if (failed_probes!.has(test_key)) {
                   // INTROSPECTION_START
                   if (INTROSPECTION && introspector) {
@@ -349,8 +359,13 @@ export function tokenize(
         // check if this single-char char_maps rule has previously failed as a
         // probe trigger. the multi-char bucket path has this check inline, but
         // char_maps matches reach here without going through that loop.
-        if (matched_rule_idx === 65535 && has_failed_probes && char_class !== 65535) {
-          const test_key = (pos << 16) | (current_state << 8) | char_class;
+        if (
+          matched_rule_idx === 65535 &&
+          has_failed_probes &&
+          pos <= failed_hi &&
+          char_class !== 65535
+        ) {
+          const test_key = probe_key(pos, current_state, char_class);
           if (failed_probes!.has(test_key)) {
             char_class = 65535;
           }
@@ -782,7 +797,8 @@ export function tokenize(
           // a probe that already failed here would reopen on its own trigger forever
           if (
             has_failed_probes &&
-            failed_probes!.has((pos << 16) | (current_state << 8) | matched_rule_idx)
+            pos <= failed_hi &&
+            failed_probes!.has(probe_key(pos, current_state, matched_rule_idx))
           ) {
             // INTROSPECTION_START
             if (INTROSPECTION && introspector) {
@@ -1043,7 +1059,8 @@ export function tokenize(
           // a probe that already failed here would reopen on its own trigger forever
           if (
             has_failed_probes &&
-            failed_probes!.has((pos << 16) | (current_state << 8) | FALLBACK_RULE)
+            pos <= failed_hi &&
+            failed_probes!.has(probe_key(pos, current_state, FALLBACK_RULE))
           ) {
             // INTROSPECTION_START
             if (INTROSPECTION && introspector) {
