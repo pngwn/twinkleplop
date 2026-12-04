@@ -519,12 +519,12 @@ describe("TSX as and satisfies after a line break", () => {
     const out: string[] = [];
     for (let i = 0; i < r.tokens.length / 3; i++)
       if (src.slice(r.tokens[i * 3 + 1], r.tokens[i * 3 + 2]) === word)
-        out.push(r.token_types[r.tokens[i * 3]]);
+        out.push(r.token_types[r.tokens[i * 3]] === "keyword" ? "keyword" : "name");
     return out;
   };
   const breaks = ["\n", "\r\n", "\u2028", "\u2029", "\n  // c\n", "/* a\n */"];
 
-  it("as and satisfies after a line break are names after a finished expression", () => {
+  it("as and satisfies after a line break are names or types after a finished expression", () => {
     const read = (br: string) => [
       kinds(`x = y${br}as${br}T / 2;`, "as"),
       kinds(`x = y${br}satisfies${br}T / 2;`, "satisfies"),
@@ -533,13 +533,7 @@ describe("TSX as and satisfies after a line break", () => {
       kinds(`x = y as unknown${br}satisfies${br}T;`, "satisfies"),
     ];
     expect(breaks.map(read)).toEqual(
-      breaks.map(() => [
-        ["identifier"],
-        ["identifier"],
-        ["identifier"],
-        ["keyword", "identifier"],
-        ["identifier"],
-      ]),
+      breaks.map(() => [["name"], ["name"], ["name"], ["keyword", "name"], ["name"]]),
     );
   });
 

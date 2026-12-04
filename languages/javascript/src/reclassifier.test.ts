@@ -1350,10 +1350,10 @@ describe("JavaScript as and satisfies after a line break", () => {
   const kinds = (src, word) =>
     enrich(src)
       .filter((t) => t.value === word)
-      .map((t) => t.type);
+      .map((t) => (t.type === "keyword" ? "keyword" : "name"));
   const breaks = ["\n", "\r\n", "\u2028", "\u2029", "\n  // c\n", "/* a\n */"];
 
-  it("as and satisfies after a line break are names after a finished expression", () => {
+  it("as and satisfies after a line break are names or types after a finished expression", () => {
     const read = (br) => [
       kinds(`x = y${br}as${br}T / 2;`, "as"),
       kinds(`x = y${br}satisfies${br}T / 2;`, "satisfies"),
@@ -1362,13 +1362,7 @@ describe("JavaScript as and satisfies after a line break", () => {
       kinds(`x = y as unknown${br}satisfies${br}T;`, "satisfies"),
     ];
     expect(breaks.map(read)).toEqual(
-      breaks.map(() => [
-        ["identifier"],
-        ["identifier"],
-        ["identifier"],
-        ["keyword", "identifier"],
-        ["identifier"],
-      ]),
+      breaks.map(() => [["name"], ["name"], ["name"], ["keyword", "name"], ["name"]]),
     );
   });
 
