@@ -103,6 +103,21 @@ describe("Svelte language — `{expression}` interpolations", () => {
       .join("");
     expect(comment).toBe("/* résumé */");
   });
+
+  it("the as of an each block stays a keyword after a line break", () => {
+    const as_of = (src: string) =>
+      enrich(src)
+        .filter((t) => t.value === "as")
+        .map((t) => t.type);
+    for (const br of ["\n", "\n  // c\n", "\n  /* c */\n", "\u2028"]) {
+      expect(as_of(`{#each xs${br} as item}{item}{/each}`)).toEqual(["keyword"]);
+      expect(as_of(`{#each f(a)${br}as { as }, i (i)}{as}{/each}`)).toEqual([
+        "keyword",
+        "identifier",
+        "identifier",
+      ]);
+    }
+  });
 });
 
 describe("Svelte language — non-ascii content", () => {
