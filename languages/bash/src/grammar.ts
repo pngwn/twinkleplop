@@ -84,7 +84,9 @@ import {
   ALNUM,
   DIGIT,
   HEX,
+  HIGH_SURROGATE,
   LETTER,
+  LOW_SURROGATE,
   enter,
   fallback,
   goto,
@@ -627,10 +629,16 @@ export default define_grammar({
         match("U", TOKENS.string_escape, goto("ansi_esc_u8_d1")),
         match("c", TOKENS.string_escape, goto("ansi_esc_control")),
         match(range([["0", "7"]]), TOKENS.string_escape, goto("ansi_esc_oct_d2")),
+        match(HIGH_SURROGATE, TOKENS.string_escape, goto("ansi_esc_low_surrogate")),
         // any other char is a simple 2-char escape — recognised
         // (\a \b \e \E \f \n \r \t \v \\ \' \" \?) or literal.
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
+    },
+
+    // an escaped astral char is one char, so its low surrogate is taken too
+    ansi_esc_low_surrogate: {
+      rules: [match(LOW_SURROGATE, TOKENS.string_escape, leave()), fallback(leave())],
     },
 
     // \xHH — 1 to 2 hex digits.
@@ -683,7 +691,10 @@ export default define_grammar({
 
     // \cX — control character (any one char after \c).
     ansi_esc_control: {
-      rules: [fallback({ token: TOKENS.string_escape, exit: true })],
+      rules: [
+        match(HIGH_SURROGATE, TOKENS.string_escape, goto("ansi_esc_low_surrogate")),
+        fallback({ token: TOKENS.string_escape, exit: true }),
+      ],
     },
 
     // \NNN octal — 1 to 3 octal digits. first digit consumed by

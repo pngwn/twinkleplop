@@ -52,3 +52,13 @@ describe("TOML Grammar", () => {
     });
   }
 });
+
+describe("an escape takes a whole astral char", () => {
+  it.each([['a = "\\😀"'], ['"\\😀" = 1'], ['a = """\\😀"""']])(
+    "an escaped astral char in %j is one escape, not split between its halves",
+    (input) => {
+      const escapes = get_tokens(input).filter((t) => t.type === "string_escape");
+      expect(escapes.map((t) => t.match)).toEqual(["\\😀"]);
+    },
+  );
+});

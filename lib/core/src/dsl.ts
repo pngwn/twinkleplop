@@ -43,6 +43,10 @@ export const HEX: RangeTag = range([
   ["a", "f"],
   ["A", "F"],
 ]);
+/** The first UTF-16 unit of a char outside the basic plane, such as an emoji. */
+export const HIGH_SURROGATE: RangeTag = range([[0xd800, 0xdbff]]);
+/** The second UTF-16 unit of a char outside the basic plane. */
+export const LOW_SURROGATE: RangeTag = range([[0xdc00, 0xdfff]]);
 
 // ---------------------------------------------------------------------------
 // Transition helpers — partial rules that spread into a full rule
