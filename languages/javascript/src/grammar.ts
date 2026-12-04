@@ -848,6 +848,8 @@ export default define_grammar({
         match("\\x", TOKENS.string_escape, enter("esc_hex_d1")),
         match("\\", TOKENS.string_escape, enter("esc_simple")),
         match('"', TOKENS.string, leave()),
+        // a raw line break ends the string so an unclosed quote cannot swallow the file
+        on(["\n", "\r"], leave()),
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -859,6 +861,7 @@ export default define_grammar({
         match("\\x", TOKENS.string_escape, enter("esc_hex_d1")),
         match("\\", TOKENS.string_escape, enter("esc_simple")),
         match("'", TOKENS.string, leave()),
+        on(["\n", "\r"], leave()),
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -872,7 +875,15 @@ export default define_grammar({
     // consuming, so the parent body re-processes the char normally.
     // -------------------------------------------------------------------------
     esc_simple: {
-      rules: [fallback({ token: TOKENS.string_escape, exit: true })],
+      rules: [
+        match("\r", TOKENS.string_escape, goto("esc_cr")),
+        fallback({ token: TOKENS.string_escape, exit: true }),
+      ],
+    },
+
+    // take the lf of a crlf so a line continuation reads the same in crlf and lf files
+    esc_cr: {
+      rules: [match("\n", TOKENS.string_escape, leave()), fallback(leave())],
     },
 
     esc_hex_d1: {

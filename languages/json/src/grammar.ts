@@ -147,13 +147,15 @@ export default define_grammar({
     // sub-machine. `"` closes the string and pops back to main.
     // all other chars (including non-ASCII and whitespace) emit as
     // plain `string`. JSON does not permit literal control chars
-    // inside strings per RFC 8259 §7, but the tokenizer does not
-    // enforce that.
+    // inside strings per RFC 8259 §7; a raw line break ends the
+    // string so an unclosed quote cannot swallow the file, the same
+    // as jsonc.
     // -----------------------------------------------------------------
     string_body: {
       rules: [
         match("\\", TOKENS.string_escape, enter("string_escape_start")),
         match('"', TOKENS.string, leave()),
+        on(["\n", "\r"], leave()),
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -170,8 +172,15 @@ export default define_grammar({
     string_escape_start: {
       rules: [
         match("u", TOKENS.string_escape, goto("esc_u4_d1")),
+        match("\r", TOKENS.string_escape, goto("esc_cr")),
+        // this escapes a line break too, so the string carries on (as in jsonc)
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
+    },
+
+    // take the lf of a crlf so crlf and lf files tokenize alike
+    esc_cr: {
+      rules: [match("\n", TOKENS.string_escape, leave()), fallback(leave())],
     },
 
     // \uNNNN — exactly 4 hex digits. fallback(leave()) unwinds on a
