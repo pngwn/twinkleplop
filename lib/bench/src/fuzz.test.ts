@@ -641,6 +641,69 @@ describe("a regex after the parens of an `if` head skips its quotes and backtick
   });
 });
 
+// a member or private name spelled like a keyword, after a gap, then a `/`
+// that divides
+const MEMBER_HOSTS: readonly [string, string][] = [
+  ...TEMPLATE_HOSTS,
+  ['<p class="a {', '} b">q</p>'],
+  ["{#if a}{@const y = ", "}{/if}"],
+  ["<button onclick={() => { ", " }}>x</button>"],
+  ["<p>{() => ", "}</p>"],
+  ["<p>{`a ${", "} b`}</p>"],
+];
+const member_name = fc
+  .tuple(
+    fc.constantFrom("x", "this", "a()", "b[0]"),
+    fc.constantFrom(".", "?."),
+    fc.array(fc.constantFrom(" ", "\t", "\n", "\r\n"), { maxLength: 3 }),
+    fc.constantFrom("", "#"),
+    fc.constantFrom(
+      "if",
+      "for",
+      "while",
+      "with",
+      "return",
+      "typeof",
+      "in",
+      "of",
+      "new",
+      "void",
+      "delete",
+      "case",
+      "do",
+      "else",
+      "yield",
+      "await",
+      "instanceof",
+      "iff",
+    ),
+    fc.constantFrom(" / 2", "(a) / 2", " (y) / 2", "/2/x"),
+  )
+  .map(([object, dot, gap, hash, word, rest]) => object + dot + gap.join("") + hash + word + rest);
+
+describe("a member named like a keyword does not hold a template expression open", () => {
+  test.each(["svelte", "mdsvex"])("%s", (name) => {
+    const language = run.get(name)!;
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...MEMBER_HOSTS),
+        member_name,
+        fc.constantFrom("\n", "\r\n"),
+        code,
+        ([open, close], member, eol, tail) => {
+          const head = open + member + close;
+          const input = head + eol + eol + tail;
+          const plain = open + "x" + close;
+          expect(read(tokens(language, input, head.length))).toEqual(
+            read(tokens(language, plain + eol + eol + tail, plain.length)),
+          );
+        },
+      ),
+      params,
+    );
+  });
+});
+
 // code, a line comment, then the next line: that line reads as it does after
 // the same code with no comment
 const COMMENTS: readonly [string, LanguageFn, string, string][] = [

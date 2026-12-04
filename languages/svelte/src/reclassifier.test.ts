@@ -316,6 +316,14 @@ describe("Svelte language — strings end at the line break", () => {
     ["<p>{", "x, /a/ / 2", "}<b>{z}</b>"],
     ["<p>{", "x, /a/gi / 2", "}<b>{z}</b>"],
     ["<p>{", "x, /'/ / 2 / '}'.length", "}<b>{z}</b>"],
+    ["<p>{", "x. if (a) / 2", "}</p>"],
+    ["<p>{", "x.\nif (a) / 2", "}</p>"],
+    ["<p>{", "a. return / 2", "}</p>"],
+    ["<p>{", "a. typeof / 2", "}</p>"],
+    ["<p>{", "x?. for (y) / 2", "}</p>"],
+    ["<p>{", "a.\twith (b) / 2", "}</p>"],
+    ["<p>{", "this.#if(a) / 2", "}</p>"],
+    ["<p>{", "this.#return / 2", "}</p>"],
   ])("a regex or a division in %j%j%j ends where it should", (open, body, close) => {
     for (const eol of ["\n", "\r\n"]) {
       const tail = `${eol}<div>hi</div>${eol}<p>{a}</p>`;
@@ -325,6 +333,40 @@ describe("Svelte language — strings end at the line break", () => {
       );
     }
   });
+
+  const MEMBER_HOSTS = [
+    ["<p>{", "}</p>"],
+    ["<p class={", "}>q</p>"],
+    ['<p class="a {', '} b">q</p>'],
+    ["{#if a}{@const y = ", "}{/if}"],
+    ["{@html ", "}"],
+    ["<button onclick={() => { ", " }}>x</button>"],
+    ["<p>{() => ", "}</p>"],
+    ["<p>{`a ${", "} b`}</p>"],
+  ];
+  const MEMBERS = [
+    "x. if (a) / 2",
+    "x.\nif (a) / 2",
+    "x.\r\nif (a) / 2",
+    "a. return / 2",
+    "a. typeof / 2",
+    "x?. for (y) / 2",
+    "a.\twith (b) / 2",
+    "this.#if(a) / 2",
+    "this.#return / 2",
+    "this. #in / 2",
+  ];
+  it.each(MEMBER_HOSTS.flatMap(([open, close]) => MEMBERS.map((body) => [open, body, close])))(
+    "a member named like a keyword in %j%j%j does not hold the expression open",
+    (open, body, close) => {
+      for (const eol of ["\n", "\r\n"]) {
+        const tail = `${eol}<p>{tail}</p>${eol}<p>{a}</p>`;
+        expect(from(open + body + close + tail, (open + body + close).length)).toEqual(
+          from(`${open}x${close}${tail}`, open.length + 1 + close.length),
+        );
+      }
+    },
+  );
 
   it("an escaped line break keeps a template string open, in crlf too", () => {
     for (const eol of ["\n", "\r\n"]) {

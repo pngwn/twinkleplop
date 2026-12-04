@@ -399,6 +399,21 @@ describe("quotes end where they should", () => {
     ["<p>{", "f<T> / 2", "}</p>"],
     ["<p>{", "x, /a/ / 2", "}<b>{z}</b>"],
     ["<p>{", "x, /a/gi / 2", "}<b>{z}</b>"],
+    ["<p>{", "x. if (a) / 2", "}</p>"],
+    ["<p>{", "x.\nif (a) / 2", "}</p>"],
+    ["<p>{", "a. return / 2", "}</p>"],
+    ["<p>{", "a. typeof / 2", "}</p>"],
+    ["<p>{", "x?. for (y) / 2", "}</p>"],
+    ["<p>{", "a.\twith (b) / 2", "}</p>"],
+    ["<p>{", "this.#if(a) / 2", "}</p>"],
+    ["<p>{", "this.#return / 2", "}</p>"],
+    ["<p class={", "x. if (a) / 2", "}>q</p>"],
+    ['<p class="a {', "a. return / 2", '} b">q</p>'],
+    ["{@html ", "this.#if(a) / 2", "}"],
+    ["{#if a}{@const y = ", "a.\twith (b) / 2", "}{/if}"],
+    ["<p>{() => ", "x.\nif (a) / 2", "}</p>"],
+    ["<button onclick={() => { ", "x?. for (y) / 2", " }}>x</button>"],
+    ["<p>{`a ${", "a. typeof / 2", "} b`}</p>"],
   ])("a regex or a division in %j%j%j ends where it should", (open, body, close) => {
     for (const eol of ["\n", "\r\n"]) {
       const next = "<div>hi</div>\n\n# Title\n\n*text* _b_";
