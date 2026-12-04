@@ -397,6 +397,8 @@ describe("quotes end where they should", () => {
     ["{#if ", "/`/.test(s)", "}x{/if}"],
     ["<p>{", "(a + b) / 2 / c", "}</p>"],
     ["<p>{", "count++ / 2", "}</p>"],
+    ["<p>{", "of / 2", "}</p>"],
+    ["<p>{", "xéin / 2", "}</p>"],
   ])("a regex or a division in %j%j%j ends where it should", (open, body, close) => {
     for (const eol of ["\n", "\r\n"]) {
       const next = "<div>hi</div>\n\n# Title\n\n*text* _b_";
@@ -430,17 +432,27 @@ describe("quotes end where they should", () => {
     },
   );
 
-  it.each([["[a](/u "], ["[a]: /u "], ["x [a](/u "], ["- [a](/u "]])(
-    "a title after %j ends before a line that starts with `>`",
-    (head) => {
-      for (const eol of ["\n", "\r\n"]) {
-        const next = "> u _b_";
-        const input = `${head}"t${eol}${next}`;
-        expect(titles(input)).toEqual(['"t']);
-        expect(from(input, input.length - next.length)).toEqual(pairs(next));
+  it.each([
+    ["[a](/u "],
+    ["[a]: /u "],
+    ["x [a](/u "],
+    ["- [a](/u "],
+    ["- > [a](/u "],
+    ["1. > see [a](/u "],
+    ["> para\n    lazy\n[a](/u "],
+  ])("outside a block quote too, a title after %j goes on past the next line's `>`", (head) => {
+    for (const eol of ["\n", "\r\n"]) {
+      for (const indent of ["", "  ", "    ", "\t"]) {
+        const input = `${head}"t${eol}${indent}> u") after`;
+        expect(titles(input).join("")).toBe(`"t${eol}u"`);
+        expect(
+          get_tokens(input).filter(
+            (token) => token.start > head.length && token.type === "blockquote_marker",
+          ),
+        ).toHaveLength(1);
       }
-    },
-  );
+    }
+  });
 
   it.each([
     ['> [a](/u "t\n> u") after'],
@@ -465,16 +477,6 @@ describe("quotes end where they should", () => {
   it("a link definition's title in a block quote goes on past the next line's `>`", () => {
     expect(titles('> [a]: /u "t\n> u"').join("")).toBe('"t\nu"');
   });
-
-  it.each([['\n    > u")'], ['\n\t> u")'], ['\n  \t> u")'], ['\r\n     > u")']])(
-    "a `>` after 4 or more columns of indent starts no block quote, the title goes on (%j)",
-    (rest) => {
-      for (const head of ["[a](/u ", "x [a](/u ", "[a]: /u "]) {
-        const input = `${head}"t${rest} after`;
-        expect(titles(input)).toEqual([`"t${rest.slice(0, -1)}`]);
-      }
-    },
-  );
 
   it.each([["| [a](/u "], ["| x | ![a](/u "]])(
     "a title in a table row after %j ends at the row's end, a row is one line",

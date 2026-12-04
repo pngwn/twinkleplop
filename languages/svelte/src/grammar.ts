@@ -38,10 +38,10 @@
 //     `` ` ``, with `${…}` holes), regex skipping and comment skipping
 //     (`//…\n`, `/*…*/`).
 //   - A `/` is a regex only after an operator, an opening bracket or a
-//     keyword such as `return` or `typeof`, and a division otherwise, so a
-//     regex after a `}` or right after `+-` is read as a division. A regex whose
-//     first `/` sits immediately after `{` is read as the close-block sigil
-//     shared with `{/if}` / `{/each}`.
+//     keyword such as `return` or `typeof`, and a division otherwise. So a
+//     regex right after a `}`, or right after `+-` as in `a +-/re/`, is read
+//     as a division. A regex whose first `/` sits immediately after `{` is
+//     read as the close-block sigil shared with `{/if}` / `{/each}`.
 //   - Dangling sigils (e.g. `{#notARealBlock}`) emit `#` as punctuation
 //     and treat the remainder as a JS expression — the grammar does not
 //     validate that the keyword after the sigil is a known block.
@@ -141,7 +141,12 @@ const insideTagRules = [
 
 const RAW = TOKENS.raw_svelte_expression;
 
-const IDENTIFIER_CHARS = [ALNUM, "_", "$"];
+// a name may hold any non-ascii char, astral ones as their two halves
+const IDENTIFIER_CHARS = [ALNUM, "_", "$", range([[0x80, 0xffff]])];
+
+// the keywords after which a `/` starts a regex. `of` is a keyword only in a
+// `for` head, elsewhere it is a name, so `{of / 2}` divides
+const KEYWORDS_BEFORE_REGEX = REGEX_PRECEDING_KEYWORDS.filter((word) => word !== "of");
 
 const WHITESPACE = [" ", "\t", "\n", "\r"];
 
@@ -178,7 +183,7 @@ function expression_states(name: string, close: string) {
         close_rule,
         ...COMMENTS,
         match("/", RAW, enter("expression_regex")),
-        keyword(REGEX_PRECEDING_KEYWORDS, {}, RAW),
+        keyword(KEYWORDS_BEFORE_REGEX, {}, RAW),
         match(IDENTIFIER_CHARS, RAW, goto(word)),
         match([...BEFORE_REGEX, "!", ...WHITESPACE], RAW),
         fallback(goto(value)),
@@ -189,7 +194,7 @@ function expression_states(name: string, close: string) {
         close_rule,
         ...COMMENTS,
         match("/", RAW, goto(name)),
-        keyword(REGEX_PRECEDING_KEYWORDS, goto(name), RAW),
+        keyword(KEYWORDS_BEFORE_REGEX, goto(name), RAW),
         match([...IDENTIFIER_CHARS, "."], RAW, goto(word)),
         match(["+", "-"], RAW, goto(sign)),
         match(

@@ -223,15 +223,27 @@ describe("link titles end where the paragraph ends", () => {
     },
   );
 
-  it.each([["\n> u"], ["\n  > u"], ["\r\n> u"], ["\n>u *b*"]])(
-    "outside a block quote, a title ends before a line that starts one (%j)",
-    (rest) => {
-      const input = `[a](/u "t${rest}`;
-      expect(titles(input)).toEqual(['"t']);
-      const next = rest.replace(/^\r?\n/, "");
-      expect(from(input, input.length - next.length)).toEqual(from(next, 0));
-    },
-  );
+  it.each([
+    ['[a](/u "t\n> u") after'],
+    ['[a](/u "t\n  > u") after'],
+    ['[a](/u "t\r\n> u") after'],
+    ['[a](/u "t\n>u") after'],
+    ['x [a](/u "t\n    > u") after'],
+    ['- [a](/u "t\n\t> u") after'],
+    ['- > [a](/u "t\n  > u") after'],
+    ['1. > see [a](/u "t\n   > u") end'],
+    ['> para\n    lazy\n[a](/u "t\n> u") after'],
+  ])("outside a block quote too, a title goes on past the next line's `>` (%j)", (input) => {
+    const eol = input.includes("\r\n") ? "\r\n" : "\n";
+    expect(titles(input).join("")).toBe(`"t${eol}u"`);
+    const close = input.lastIndexOf(")");
+    expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+    expect(
+      get_tokens(input).filter(
+        (t) => t.start > input.indexOf('"') && t.type === "blockquote_marker",
+      ),
+    ).toHaveLength(1);
+  });
 
   it.each([
     ['> - [a](/u "t\n>   u") after'],
@@ -250,22 +262,6 @@ describe("link titles end where the paragraph ends", () => {
       expect(titles(input).join("")).toBe(`"t${eol}u"`);
       const close = input.lastIndexOf(")");
       expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
-    },
-  );
-
-  it.each([['\n    > u")'], ['\n\t> u")'], ['\n  \t> u")'], ['\n     > u")'], ['\r\n    > u")']])(
-    "a `>` after 4 or more columns of indent starts no block quote, the title goes on (%j)",
-    (rest) => {
-      const input = `[a](/u "t${rest} after`;
-      expect(titles(input)).toEqual([`"t${rest.slice(0, -1)}`]);
-    },
-  );
-
-  it.each([[">     code\n"], ["> a\n\n"]])(
-    "a line after a block quote (%j) is outside it again",
-    (quote) => {
-      const input = `${quote}[a](/u "t\n> u")`;
-      expect(titles(input)).toEqual(['"t']);
     },
   );
 

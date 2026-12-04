@@ -284,6 +284,12 @@ describe("Svelte language — strings end at the line break", () => {
     ["<p>{", "'a'.length / 2", "}</p>"],
     ["<p>{", "a.in / 2", "}</p>"],
     ["<p>{", "π / 2", "}</p>"],
+    ["<p>{", "of / 2", "}</p>"],
+    ["<p>{", "a + of / 2", "}</p>"],
+    ["<p>{", "x.map((of) => of / 2)", "}</p>"],
+    ["{#each xs as of}{", "of / 2", "}{/each}"],
+    ["<p>{", "xéin / 2", "}</p>"],
+    ["<p>{", "x😀in / 2", "}</p>"],
     ["<p>{", "a! / 2", "}</p>"],
     ["<p>{", "1.5 / 2 /* c */ / 3", "}</p>"],
   ])("a regex or a division in %j%j%j ends where it should", (open, body, close) => {
