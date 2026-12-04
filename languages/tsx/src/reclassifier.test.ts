@@ -168,6 +168,68 @@ describe("TSX regex after a control-statement head", () => {
   });
 });
 
+describe("TSX regex after a value", () => {
+  const regexes = (src: string) => {
+    const result = language(src);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (result.token_types[result.tokens[i]] === "regex")
+        out.push(src.slice(result.tokens[i + 1], result.tokens[i + 2]));
+    }
+    return out;
+  };
+
+  // the regexes each line must read, and no other
+  const cases: [string, string[]][] = [
+    ['x = "a" / 2 / b;', []],
+    ["x = 'a' / 2 / b;", []],
+    ["x = `a` / 2 / b;", []],
+    ["x = /a/ / 2 / b;", ["/a/"]],
+    ["x = /a/g / 2 / b;", ["/a/g"]],
+    ['f(a, "b" / 2 / c);', []],
+    ["f(/a/ / 2 / b);", ["/a/"]],
+    ['x = `${"a" / 2 / b}`;', []],
+    ["x = `${/a/ / 2 / b}`;", ["/a/"]],
+    ['if ("a" / 2 / b) c;', []],
+    ["if (/a/ / 2 / b) c;", ["/a/"]],
+    ["x = of / 2 / b;", []],
+    ["f(of / 2 / b);", []],
+    ["for (const x of /a/g.exec(s)) y;", ["/a/g"]],
+    ["for (const of of /a/g.exec(s)) y;", ["/a/g"]],
+    ["if (() => { if (a) /b/.test(s); }) /c/.test(s);", ["/b/", "/c/"]],
+    ["if (() => { for (const x of /b/g.exec(s)); }) c;", ["/b/g"]],
+    ['x = "a"; /b/.test(s);', ["/b/"]],
+    ['x = ["a", /b/];', ["/b/"]],
+    ['f("a", /b/);', ["/b/"]],
+    ["x = a / /b/.source;", ["/b/"]],
+    ["x = `${a}` + /b/.source;", ["/b/"]],
+    ["x = `${0x1f / 2 / b}`;", []],
+    ["x = `${.5 / 2 / b}`;", []],
+    ["x = /=/.test(s);", ["/=/"]],
+    ["x = a/* c */ / 2 / b;", []],
+    ["x = é / 2 / b;", []],
+    ["f(((x) => /b/.test(x)), (c - 1) / 2 / d);", ["/b/"]],
+    ["if (() => { {} /b/.test(s); }) c;", ["/b/"]],
+    ["x = a // c\nfor (const of of /b/g.exec(s)) y;", ["/b/g"]],
+    ["f(0x1f / 2 / b);", []],
+    ["f(0b1 / 2 / b);", []],
+    ["f((/;/.source) / 2);", ["/;/"]],
+    ['x = `${() => { x = "a"\n{}\n/b/.test(s); }}`;', ["/b/"]],
+    ["x = `${() => { x = a // c\n{}\n/b/.test(s); }}`;", ["/b/"]],
+    ["x = `${function () {} / 2 / b}`;", []],
+    ["f((() => { if (a) /b/.test(s); }), (c) / 2 / d);", ["/b/"]],
+  ];
+
+  it("a slash after a string, template or regex divides", () => {
+    expect(cases.map(([src]) => [src, regexes(src)])).toEqual(cases);
+  });
+
+  it("of is a name outside a for head", () => {
+    expect(type_of("x = of / 2;", "of")).toBe("identifier");
+    expect(type_of("for (const x of xs) y;", "of")).toBe("keyword");
+  });
+});
+
 describe("TSX element type arguments", () => {
   function tokens_of(input: string): string[] {
     const result = language(input);
