@@ -420,6 +420,7 @@ describe("quotes end where they should", () => {
     ["<p>{", "a?./* c */in / 2", "}</p>"],
     ["<p>{", "a > /`/.test(b)", "}</p>"],
     ["<p>{", "a +-/`/.test(b)", "}</p>"],
+    ["<p>{", "a++ / `a\nb`.length", "}</p>"],
     ["<div class={", "a > /`/.test(b)", "}>q</div>"],
     ["{#if a}{@const v = ", "a > /`/.test(b)", "}{/if}"],
     ["<p>{", "() => { if (x) {} /`/.test(s) }", "}</p>"],
