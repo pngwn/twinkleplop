@@ -298,6 +298,8 @@ describe("TSX keywords and names around a regex", () => {
     ["x = a as (b | c);", "as", "keyword"],
     ["import type { A } from 'a';", "type", "keyword"],
     ["x = <div>{a}{{ b: 1 }.b}</div>;", "b", "property"],
+    ["for (const x of <A />) y;", "of", "keyword"],
+    ["for (const x of <>{a}</>) y;", "of", "keyword"],
     ["f(/a/, module);", "module", "identifier"],
     ["x = module.id / 2;", "module", "identifier"],
     ['declare module "a" {}', "module", "keyword"],
