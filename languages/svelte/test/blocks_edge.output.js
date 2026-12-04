@@ -15,7 +15,7 @@ export const test = [
 		"type": "comment",
 		"start": 79,
 		"end": 150,
-		"match": "<!-- `//…\\n` / `/*…*/` comments, and nested `{...}` are handled. regex "
+		"match": "<!-- `//…\\n` / `/*…*/` comments, regex literals and nested `{...}` are "
 	},
 	{
 		"type": "comment",
@@ -26,277 +26,277 @@ export const test = [
 	{
 		"type": "comment",
 		"start": 154,
-		"end": 219,
-		"match": "<!-- literals are not, so inputs below are captured incorrectly. "
+		"end": 213,
+		"match": "<!-- handled, so a `}` in a regex does not close the head. "
 	},
 	{
 		"type": "comment",
-		"start": 219,
-		"end": 222,
+		"start": 213,
+		"end": 216,
 		"match": "-->"
 	},
 	{
 		"type": "comment",
-		"start": 224,
-		"end": 296,
-		"match": "<!-- 1. regex literal containing `}` inside an `#if` head closes early. "
+		"start": 218,
+		"end": 277,
+		"match": "<!-- 1. regex literal containing `}` inside an `#if` head. "
 	},
 	{
 		"type": "comment",
-		"start": 296,
-		"end": 299,
+		"start": 277,
+		"end": 280,
 		"match": "-->"
 	},
 	{
 		"type": "expression",
-		"start": 300,
-		"end": 301,
+		"start": 281,
+		"end": 282,
 		"match": "{"
 	},
 	{
 		"type": "punctuation",
-		"start": 301,
-		"end": 302,
+		"start": 282,
+		"end": 283,
 		"match": "#"
 	},
 	{
 		"type": "svelte_block",
-		"start": 302,
-		"end": 304,
+		"start": 283,
+		"end": 285,
 		"match": "if"
 	},
 	{
 		"type": "raw_svelte_expression",
-		"start": 304,
-		"end": 306,
-		"match": " /"
+		"start": 285,
+		"end": 297,
+		"match": " /}/.test(s)"
 	},
 	{
 		"type": "expression",
-		"start": 306,
-		"end": 307,
+		"start": 297,
+		"end": 298,
 		"match": "}"
 	},
 	{
 		"type": "punctuation",
-		"start": 319,
-		"end": 320,
+		"start": 300,
+		"end": 301,
 		"match": "<"
 	},
 	{
 		"type": "tag_name",
-		"start": 320,
-		"end": 321,
+		"start": 301,
+		"end": 302,
 		"match": "p"
 	},
 	{
 		"type": "punctuation",
-		"start": 321,
-		"end": 322,
+		"start": 302,
+		"end": 303,
 		"match": ">"
 	},
 	{
 		"type": "punctuation",
-		"start": 329,
-		"end": 331,
+		"start": 310,
+		"end": 312,
 		"match": "</"
 	},
 	{
 		"type": "tag_name",
-		"start": 331,
-		"end": 332,
+		"start": 312,
+		"end": 313,
 		"match": "p"
 	},
 	{
 		"type": "punctuation",
-		"start": 332,
-		"end": 333,
+		"start": 313,
+		"end": 314,
 		"match": ">"
 	},
 	{
 		"type": "expression",
-		"start": 334,
-		"end": 335,
+		"start": 315,
+		"end": 316,
 		"match": "{"
 	},
 	{
 		"type": "punctuation",
-		"start": 335,
-		"end": 336,
+		"start": 316,
+		"end": 317,
 		"match": "/"
 	},
 	{
 		"type": "svelte_block",
-		"start": 336,
-		"end": 338,
+		"start": 317,
+		"end": 319,
 		"match": "if"
 	},
 	{
 		"type": "expression",
-		"start": 338,
-		"end": 339,
+		"start": 319,
+		"end": 320,
 		"match": "}"
 	},
 	{
 		"type": "comment",
-		"start": 341,
-		"end": 395,
-		"match": "<!-- 2. same failure mode inside an `#each` iterable. "
+		"start": 322,
+		"end": 367,
+		"match": "<!-- 2. the same inside an `#each` iterable. "
 	},
 	{
 		"type": "comment",
-		"start": 395,
-		"end": 398,
+		"start": 367,
+		"end": 370,
 		"match": "-->"
 	},
 	{
 		"type": "expression",
-		"start": 399,
-		"end": 400,
+		"start": 371,
+		"end": 372,
 		"match": "{"
 	},
 	{
 		"type": "punctuation",
-		"start": 400,
-		"end": 401,
+		"start": 372,
+		"end": 373,
 		"match": "#"
 	},
 	{
 		"type": "svelte_block",
-		"start": 401,
-		"end": 405,
+		"start": 373,
+		"end": 377,
 		"match": "each"
 	},
 	{
 		"type": "raw_svelte_expression",
-		"start": 405,
-		"end": 427,
-		"match": " items.filter((x) => /"
+		"start": 377,
+		"end": 418,
+		"match": " items.filter((x) => /}/.test(x)) as item"
 	},
 	{
 		"type": "expression",
-		"start": 427,
-		"end": 428,
+		"start": 418,
+		"end": 419,
 		"match": "}"
 	},
 	{
 		"type": "punctuation",
-		"start": 449,
-		"end": 450,
+		"start": 421,
+		"end": 422,
 		"match": "<"
 	},
 	{
 		"type": "tag_name",
-		"start": 450,
-		"end": 452,
+		"start": 422,
+		"end": 424,
 		"match": "li"
 	},
 	{
 		"type": "punctuation",
-		"start": 452,
-		"end": 453,
+		"start": 424,
+		"end": 425,
 		"match": ">"
 	},
 	{
 		"type": "expression",
-		"start": 453,
-		"end": 454,
+		"start": 425,
+		"end": 426,
 		"match": "{"
 	},
 	{
 		"type": "raw_svelte_expression",
-		"start": 454,
-		"end": 458,
+		"start": 426,
+		"end": 430,
 		"match": "item"
 	},
 	{
 		"type": "expression",
-		"start": 458,
-		"end": 459,
+		"start": 430,
+		"end": 431,
 		"match": "}"
 	},
 	{
 		"type": "punctuation",
-		"start": 459,
-		"end": 461,
+		"start": 431,
+		"end": 433,
 		"match": "</"
 	},
 	{
 		"type": "tag_name",
-		"start": 461,
-		"end": 463,
+		"start": 433,
+		"end": 435,
 		"match": "li"
 	},
 	{
 		"type": "punctuation",
-		"start": 463,
-		"end": 464,
+		"start": 435,
+		"end": 436,
 		"match": ">"
 	},
 	{
 		"type": "expression",
-		"start": 465,
-		"end": 466,
+		"start": 437,
+		"end": 438,
 		"match": "{"
 	},
 	{
 		"type": "punctuation",
-		"start": 466,
-		"end": 467,
+		"start": 438,
+		"end": 439,
 		"match": "/"
 	},
 	{
 		"type": "svelte_block",
-		"start": 467,
-		"end": 471,
+		"start": 439,
+		"end": 443,
 		"match": "each"
 	},
 	{
 		"type": "expression",
-		"start": 471,
-		"end": 472,
+		"start": 443,
+		"end": 444,
 		"match": "}"
 	},
 	{
 		"type": "comment",
-		"start": 474,
-		"end": 525,
-		"match": "<!-- 3. same failure mode inside an `@const` body. "
+		"start": 446,
+		"end": 488,
+		"match": "<!-- 3. the same inside an `@const` body. "
 	},
 	{
 		"type": "comment",
-		"start": 525,
-		"end": 528,
+		"start": 488,
+		"end": 491,
 		"match": "-->"
 	},
 	{
 		"type": "expression",
-		"start": 529,
-		"end": 530,
+		"start": 492,
+		"end": 493,
 		"match": "{"
 	},
 	{
 		"type": "punctuation",
-		"start": 530,
-		"end": 531,
+		"start": 493,
+		"end": 494,
 		"match": "@"
 	},
 	{
 		"type": "svelte_block",
-		"start": 531,
-		"end": 536,
+		"start": 494,
+		"end": 499,
 		"match": "const"
 	},
 	{
 		"type": "raw_svelte_expression",
-		"start": 536,
-		"end": 547,
-		"match": " marker = /"
+		"start": 499,
+		"end": 512,
+		"match": " marker = /}/"
 	},
 	{
 		"type": "expression",
-		"start": 547,
-		"end": 548,
+		"start": 512,
+		"end": 513,
 		"match": "}"
 	}
 ];

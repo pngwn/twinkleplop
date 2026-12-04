@@ -34,6 +34,7 @@ import {
 import type { GrammarRule, GrammarState } from "@twinkleplop/core";
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
+import { raw_grammar as markdown } from "@twinkleplop/markdown";
 import { raw_grammar as svelte } from "@twinkleplop/svelte";
 
 const SVELTE_STATES = [
@@ -62,16 +63,30 @@ const SVELTE_STATES = [
   "style_close_gt",
   "attr_string_double",
   "attr_string_single",
-  "expression_body",
-  "expression_brace",
+  // the states of `{…}` expressions
+  ...Object.keys(svelte.states).filter((name) => name.startsWith("expression_")),
 ];
 
-const svelte_states: Record<string, GrammarState> = {};
-for (const name of SVELTE_STATES) {
-  const state = (svelte.states as Record<string, GrammarState>)[name];
-  if (state === undefined) throw new Error(`@twinkleplop/svelte has no state ${name}`);
-  svelte_states[name] = state;
+function borrow(
+  from: { states: object },
+  pkg: string,
+  names: readonly string[],
+): Record<string, GrammarState> {
+  const states: Record<string, GrammarState> = {};
+  for (const name of names) {
+    const state = (from.states as Record<string, GrammarState>)[name];
+    if (state === undefined) throw new Error(`${pkg} has no state ${name}`);
+    states[name] = state;
+  }
+  return states;
 }
+
+const svelte_states = borrow(svelte, "@twinkleplop/svelte", SVELTE_STATES);
+
+// link titles, so markdown and mdsvex read them the same way
+const MARKDOWN_STATES = ["title_double", "title_single", "title_escape"];
+
+const link_title_states = borrow(markdown, "@twinkleplop/markdown", MARKDOWN_STATES);
 
 const WS = [" ", "\t"];
 const WS_EOL = [" ", "\t", "\n", "\r"];
@@ -124,6 +139,14 @@ const PARAGRAPH_ENDS = [
   "\n{#",
   "\n{:",
   "\n{/",
+];
+
+const EOL = ["\n", "\r"];
+
+// a link title, its states come from markdown
+const TITLES = [
+  match('"', TOKENS.url_title, enter("title_double")),
+  match("'", TOKENS.url_title, enter("title_single")),
 ];
 
 const COMMENT = within("<!--", "-->", TOKENS.comment);
@@ -700,8 +723,7 @@ export default define_grammar({
         on(WS),
         ESCAPE_RULE,
         EXPRESSION,
-        within('"', '"', TOKENS.url_title, { escape: "\\", multiline: false }),
-        within("'", "'", TOKENS.url_title, { escape: "\\", multiline: false }),
+        ...TITLES,
         fallback({ token: TOKENS.url }),
       ],
     },
@@ -830,8 +852,7 @@ export default define_grammar({
         on("\n", leave()),
         ESCAPE_RULE,
         EXPRESSION,
-        within('"', '"', TOKENS.url_title, { escape: "\\", multiline: false }),
-        within("'", "'", TOKENS.url_title, { escape: "\\", multiline: false }),
+        ...TITLES,
         fallback({ token: TOKENS.url }),
       ],
     },
@@ -983,7 +1004,8 @@ export default define_grammar({
     directive_value: {
       rules: [
         match(")", TOKENS.punctuation, leave()),
-        on("\n", leave()),
+        // a lone cr, or the cr of a crlf, ends the value too
+        on(EOL, leave()),
         on(WS),
         match(",", TOKENS.punctuation, goto("directive_arguments")),
         within('"', '"', TOKENS.string, { escape: "\\", multiline: false }),
@@ -1002,5 +1024,6 @@ export default define_grammar({
     },
 
     ...svelte_states,
+    ...link_title_states,
   },
 });

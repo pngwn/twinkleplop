@@ -64,7 +64,8 @@
 //     heading-marker / blockquote-marker as style pushes is possible but
 //     deferred.
 
-import { DIGIT, LETTER, enter, fallback, goto, leave, match, on, within } from "@twinkleplop/core";
+import { DIGIT, LETTER, enter, fallback, goto, leave, match, on, range } from "@twinkleplop/core";
+import type { GrammarState } from "@twinkleplop/core";
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
 
@@ -145,6 +146,31 @@ const EMPH_OPENERS = [
 const LINE_SUB_RULES = [HARD_BREAK_BACKSLASH, ESCAPE_RULE];
 
 const NESTED_SUB_RULES = [HARD_BREAK_UNWIND, ESCAPE_RULE];
+
+// a link title. a line break in it gets no token and the title goes on over
+// the next line, so an unclosed one runs to the next quote
+function title_body(quote: string): GrammarState {
+  return {
+    rules: [
+      match("\\", TOKENS.url_title, enter("title_escape")),
+      match(quote, TOKENS.url_title, leave()),
+      match(
+        range([
+          [0, 9],
+          [11, 0xffff],
+        ]),
+        TOKENS.url_title,
+      ),
+    ],
+  };
+}
+
+// the link title states, mdsvex takes them by name
+const link_title_states: Readonly<Record<string, GrammarState>> = {
+  title_double: title_body('"'),
+  title_single: title_body("'"),
+  title_escape: { rules: [match(range([[0, 0xffff]]), TOKENS.url_title, leave())] },
+};
 
 export default define_grammar({
   name: "markdown",
@@ -402,8 +428,8 @@ export default define_grammar({
         // breaking the reclassifier's style stack.
         match(")", TOKENS.url_link, leave()),
         on("\n", leave()),
-        within('"', '"', TOKENS.url_title, { escape: "\\", multiline: false }),
-        within("'", "'", TOKENS.url_title, { escape: "\\", multiline: false }),
+        match('"', TOKENS.url_title, enter("title_double")),
+        match("'", TOKENS.url_title, enter("title_single")),
         fallback({ token: TOKENS.url }),
       ],
     },
@@ -521,5 +547,7 @@ export default define_grammar({
         fallback({ token: TOKENS.code_fence }),
       ],
     },
+
+    ...link_title_states,
   },
 });
