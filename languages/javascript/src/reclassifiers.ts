@@ -1195,6 +1195,14 @@ const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink)
           k = n;
           break;
         }
+        // the scan from a `const` outside any bracket starts fresh where this
+        // one stands, so it promotes all this one would from here on (`as
+        // const` and `<const T>` included). without a `;` this scan would
+        // otherwise run on to the end of the input from every `const`.
+        if (text === "const" && depth === 0) {
+          k = n;
+          break;
+        }
         at_binding_start = false;
         continue;
       }
