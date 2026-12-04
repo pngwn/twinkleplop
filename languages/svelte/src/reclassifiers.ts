@@ -68,8 +68,17 @@ const each_as: Reclassifier = (input, result) => {
   const punctuation_id = token_types.indexOf("punctuation");
   const expression_id = token_types.indexOf("expression");
   const n = tokens.length / 3;
-  for (let i = 0; i < n; i++) {
-    if (tokens[i * 3] !== block_id || !input.startsWith("each", tokens[i * 3 + 1])) continue;
+  // jump from one `#each` in the text to its token, so a file pays only for its each heads
+  for (let at = input.indexOf("#each"); at >= 0; at = input.indexOf("#each", at + 5)) {
+    let lo = 0;
+    let hi = n;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (tokens[mid * 3 + 1] <= at) lo = mid + 1;
+      else hi = mid;
+    }
+    const i = lo;
+    if (i >= n || tokens[i * 3] !== block_id || tokens[i * 3 + 1] !== at + 1) continue;
     let depth = 0;
     let last = -1;
     let j = i + 1;
@@ -89,7 +98,6 @@ const each_as: Reclassifier = (input, result) => {
       if (keyword_id < 0) keyword_id = token_types.push("keyword") - 1;
       tokens[last * 3] = keyword_id;
     }
-    i = j - 1;
   }
   return result;
 };
