@@ -389,6 +389,22 @@ describe("quotes end where they should", () => {
     }
   });
 
+  it.each([
+    ["<p>{", "s.replace(/`/g, '')", "}</p>"],
+    ["<p>{", "s.split(/[`'/}]/)", "}</p>"],
+    ["", "{a ? /`/ : /'/", "}"],
+    ["<p class={", "/'/.test(s) ? 'a' : 'b'", "}>q</p>"],
+    ["{#if ", "/`/.test(s)", "}x{/if}"],
+    ["<p>{", "(a + b) / 2 / c", "}</p>"],
+    ["<p>{", "count++ / 2", "}</p>"],
+  ])("a regex or a division in %j%j%j ends where it should", (open, body, close) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const next = "<div>hi</div>\n\n# Title\n\n*text* _b_";
+      const input = `${open}${body}${close}${eol}${next}`;
+      expect(from(input, input.length - next.length)).toEqual(pairs(next));
+    }
+  });
+
   it.each([["[a](/u "], ["[a]: /u "]])("a title after %j may run over a line break", (head) => {
     for (const quote of ['"', "'"]) {
       expect(titles(`${head}${quote}t\nx${quote} after`)).toEqual([`${quote}t\nx${quote}`]);

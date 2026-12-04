@@ -575,6 +575,57 @@ describe("a template literal in a template expression closes where its backtick 
   });
 });
 
+// a regex literal where an expression may start, with quotes, backticks,
+// braces and slashes in its text, its classes and its escapes
+const regex_text = fc.constantFrom("a", " ", "'", '"', "`", "}", "{", "$", "(", ")", "*", ASTRAL);
+const regex_class = fc
+  .array(fc.constantFrom("a", "'", '"', "`", "}", "/", "^", "-"), { maxLength: 4 })
+  .map((parts) => "[" + parts.join("") + "]");
+const regex_escape = fc.constantFrom("\\/", "\\`", "\\'", '\\"', "\\[", "\\]", "\\\\", "\\}");
+const regex_literal = fc
+  .tuple(
+    fc.constantFrom("a", "'", '"', "`", "}", "[`]", "\\/"),
+    fc.array(fc.oneof(regex_text, regex_class, regex_escape), { maxLength: 6 }),
+    fc.constantFrom("", "g", "gi"),
+  )
+  .map(([first, parts, flags]) => "/" + first + parts.join("") + "/" + flags);
+const REGEX_PLACES: readonly [string, string][] = [
+  ["s.replace(", ", '')"],
+  ["f(a, ", ")"],
+  ["a ? ", " : b"],
+  ["!", ".test(s)"],
+  ["[", "]"],
+  ["x = ", ""],
+  ["() => { return ", " }"],
+  ["typeof ", ""],
+];
+
+describe("a regex in a template expression skips its quotes and backticks", () => {
+  test.each(["svelte", "mdsvex"])("%s", (name) => {
+    const language = run.get(name)!;
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...TEMPLATE_HOSTS),
+        fc.constantFrom(...REGEX_PLACES),
+        regex_literal,
+        fc.constantFrom("\n", "\r\n"),
+        code,
+        ([open, close], [before, after], regex, eol, tail) => {
+          const head = open + before + regex + after;
+          const input = head + close + eol + eol + tail;
+          // from the `}` after the expression on, the input reads as it does
+          // after a plain expression
+          const plain = open + "x";
+          expect(read(tokens(language, input, head.length))).toEqual(
+            read(tokens(language, plain + close + eol + eol + tail, plain.length)),
+          );
+        },
+      ),
+      params,
+    );
+  });
+});
+
 // a line comment, then the next line: that line reads as it does alone
 const COMMENTS: readonly [string, LanguageFn, string][] = [
   ["javascript", javascript.tokenize(), "// "],

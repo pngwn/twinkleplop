@@ -263,6 +263,37 @@ describe("Svelte language — strings end at the line break", () => {
     }
   });
 
+  it.each([
+    ["<p>{", "s.replace(/`/g, '')", "}</p>"],
+    ["<p>{", "s.replace(/'/g, '')", "}</p>"],
+    ["<p>{", 's.replace(/"/g, "")', "}</p>"],
+    ["<p>{", "s.split(/[`/}]/)", "}</p>"],
+    ["<p>{", "f(a, /\\`/)", "}</p>"],
+    ["<p>{", "a ? /`/ : /'/", "}</p>"],
+    ["<p>{", "!/`/.test(s)", "}</p>"],
+    ["<p>{", "() => { return /`/.test(s) }", "}</p>"],
+    ["<p>{", "typeof /'/", "}</p>"],
+    ["<p class={", "/'/.test(s) ? 'a' : 'b'", "}>q</p>"],
+    ["{#if ", "/`/.test(s)", "}x{/if}"],
+    ["<p>{", "a / 2", "}</p>"],
+    ["<p>{", "(a + b) / 2 / c", "}</p>"],
+    ["<p>{", "list[0] / 2", "}</p>"],
+    ["<p>{", "count++ / 2", "}</p>"],
+    ["<p>{", "'a'.length / 2", "}</p>"],
+    ["<p>{", "a.in / 2", "}</p>"],
+    ["<p>{", "π / 2", "}</p>"],
+    ["<p>{", "a! / 2", "}</p>"],
+    ["<p>{", "1.5 / 2 /* c */ / 3", "}</p>"],
+  ])("a regex or a division in %j%j%j ends where it should", (open, body, close) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const tail = `${eol}<div>hi</div>${eol}<p>{a}</p>`;
+      // the same with a plain `x` for the expression
+      expect(from(open + body + close + tail, (open + body).length)).toEqual(
+        from(`${open}x${close}${tail}`, open.length + 1),
+      );
+    }
+  });
+
   it("an escaped line break keeps a template string open, in crlf too", () => {
     for (const eol of ["\n", "\r\n"]) {
       const src = `<p>{'a\\${eol}b'}</p>`;
