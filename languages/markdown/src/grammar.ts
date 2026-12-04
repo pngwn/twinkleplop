@@ -49,7 +49,8 @@
 //     or outside a block quote before a line that starts one. a line that
 //     starts another block (a heading, a list item, a fence, a deeper block
 //     quote) does not end it, though it ends the paragraph in commonmark.
-//     a title in a list item in a block quote ends before the next `>`.
+//     a line of only spaces or tabs after a quoted paragraph does not end
+//     the quote, so a paragraph after it reads as a lazy continuation line.
 //   - code span only recognises single backticks. multi-backtick runs like
 //     ``` ``foo `bar` baz`` ``` fall back to normal inline parsing.
 //   - angle-bracket raw html (`<div>`) is tokenized as autolink. no structural
@@ -348,13 +349,19 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
   return states;
 }
 
+// a line break and a blank line after it
+const BLANK_LINE = ["\n\n", "\n\r", "\r\n\n", "\r\n\r", "\r\r"];
+
 // the start of a line, or with `quoted` the rest of it after a block quote
-// marker, where a paragraph is a quoted one
+// marker, where a paragraph is a quoted one. a quoted paragraph's line break
+// is read here too, so its next line, without a `>` too, goes on in the
+// quote as a lazy continuation line until a blank line
 function line_start(quoted: boolean): GrammarState {
+  const q = quoted ? "q_" : "";
   return {
     rules: [
       // blank lines / line endings consumed without emitting.
-      quoted ? on(EOL, goto("block_start")) : on(EOL),
+      ...(quoted ? [on(BLANK_LINE, goto("block_start")), on(EOL)] : [on(EOL)]),
 
       // indented code block: exactly 4 leading spaces (or tab).
       match(["    ", "\t"], TOKENS.code_block, goto("indented_code")),
@@ -368,11 +375,11 @@ function line_start(quoted: boolean): GrammarState {
       match(
         ["######", "#####", "####", "###", "##", "#"],
         TOKENS.heading_marker,
-        goto("heading_space"),
+        goto(`${q}heading_space`),
       ),
 
       // thematic break: ---, ***, ___. three or more chars.
-      match(["---", "***", "___"], TOKENS.hr, goto("thematic_break_tail")),
+      match(["---", "***", "___"], TOKENS.hr, goto(`${q}thematic_break_tail`)),
 
       // blockquote marker. stays in quote_start so `> > foo` dispatches
       // recursively: two markers, then the inner content is block-start
@@ -380,7 +387,7 @@ function line_start(quoted: boolean): GrammarState {
       match(">", TOKENS.blockquote_marker, quoted ? {} : goto("quote_start")),
 
       // bullet list marker. `- `, `* `, `+ ` (marker + space).
-      match(["- ", "* ", "+ "], TOKENS.list_marker, goto("list_body_probe")),
+      match(["- ", "* ", "+ "], TOKENS.list_marker, goto(`${q}list_body_probe`)),
 
       // leading whitespace (1-3 spaces or a tab) — consume without
       // emitting so the block dispatch continues correctly for
@@ -388,8 +395,45 @@ function line_start(quoted: boolean): GrammarState {
       on([" ", "\t"]),
 
       // fallback: anything else on this line is a paragraph.
-      fallback(goto(quoted ? "q_inline_content" : "inline_content")),
+      fallback(goto(`${q}inline_content`)),
     ],
+  };
+}
+
+// the states between a line's block marker and its paragraph, with `quoted`
+// their copies in a block quote, whose paragraph is a quoted one
+function marker_states(quoted: boolean): Record<string, GrammarState> {
+  const q = quoted ? "q_" : "";
+  return {
+    // heading_space — between the `#` prefix and the heading text.
+    // commonmark requires a space (or eol) after the hashes; without
+    // one, the line is a paragraph, not a heading.
+    [`${q}heading_space`]: {
+      rules: [
+        on("\n", goto("block_start")),
+        on([" ", "\t"], goto("heading_body")),
+        fallback(goto(`${q}inline_content`)),
+      ],
+    },
+
+    // list body dispatch. after a `- `, `* `, or `+ ` marker, we might see
+    // a gfm task marker (`[ ]`, `[x]`, `[X]`) or normal inline content.
+    [`${q}list_body_probe`]: {
+      rules: [
+        match(["[ ] ", "[x] ", "[X] "], TOKENS.task_marker, goto(`${q}inline_content`)),
+        fallback(goto(`${q}inline_content`)),
+      ],
+    },
+
+    // thematic_break_tail — consumes any trailing `-` / `*` / `_` / space
+    // characters on the same line, then returns to block_start.
+    [`${q}thematic_break_tail`]: {
+      rules: [
+        match("\n", TOKENS.hr, goto("block_start")),
+        match(["-", "*", "_", " ", "\t"], TOKENS.hr),
+        fallback(goto(`${q}inline_content`)),
+      ],
+    },
   };
 }
 
@@ -433,16 +477,8 @@ export default define_grammar({
     // the rest of a line after a block quote marker
     quote_start: line_start(true),
 
-    // heading_space — between the `#` prefix and the heading text.
-    // commonmark requires a space (or eol) after the hashes; without
-    // one, the line is a paragraph, not a heading.
-    heading_space: {
-      rules: [
-        on("\n", goto("block_start")),
-        on([" ", "\t"], goto("heading_body")),
-        fallback(goto("inline_content")),
-      ],
-    },
+    ...marker_states(false),
+    ...marker_states(true),
 
     // heading_body — inline content inside an atx heading. ends at \n.
     // the reclassifier does NOT push heading onto the style stack, so
@@ -474,10 +510,12 @@ export default define_grammar({
         fallback({}),
       ],
     },
+    // the next line of a quoted paragraph starts in quote_start, see line_start
     q_inline_content: {
       rules: [
-        on("\n", goto("block_start")),
-        ...LINE_SUB_RULES,
+        on("\n", goto("quote_start")),
+        match("\\\n", TOKENS.hard_break, goto("quote_start")),
+        ESCAPE_RULE,
         ...link_openers("q_"),
         ...emph_openers("q_"),
         fallback({}),
@@ -536,19 +574,6 @@ export default define_grammar({
       ],
     },
 
-    // -------------------------------------------------------------------
-    // list body dispatch.
-    //
-    // after a `- `, `* `, or `+ ` marker, we might see a gfm task marker
-    // (`[ ]`, `[x]`, `[X]`) or normal inline content.
-    // -------------------------------------------------------------------
-    list_body_probe: {
-      rules: [
-        match(["[ ] ", "[x] ", "[X] "], TOKENS.task_marker, goto("inline_content")),
-        fallback(goto("inline_content")),
-      ],
-    },
-
     // indented_code — 4-space-indented code line. stays on its own line;
     // the next line re-enters block_start for fresh dispatch. the \n is
     // emitted as code-block so the token span is contiguous with the
@@ -558,16 +583,6 @@ export default define_grammar({
       rules: [
         match("\n", TOKENS.code_block, goto("block_start")),
         fallback({ token: TOKENS.code_block }),
-      ],
-    },
-
-    // thematic_break_tail — consumes any trailing `-` / `*` / `_` / space
-    // characters on the same line, then returns to block_start.
-    thematic_break_tail: {
-      rules: [
-        match("\n", TOKENS.hr, goto("block_start")),
-        match(["-", "*", "_", " ", "\t"], TOKENS.hr),
-        fallback(goto("inline_content")),
       ],
     },
 

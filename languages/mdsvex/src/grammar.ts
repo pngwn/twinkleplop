@@ -7,7 +7,10 @@
 //
 // known limitations
 //   link text, subscript and superscript stop at a line end
-//   a link title ends before a blank line or a quote marker line, even in a quote, as emphasis does
+//   a link title ends before a blank line, and outside a quote before a quote marker line
+//   a title in emphasis, or in a paragraph that starts after a thematic break, directive or
+//   table probe, cannot tell a quoted paragraph from a new quote, so it goes on past a quote marker
+//   the paragraph lines after such a paragraph read as in a quote until an empty line
 //   a line that starts another block does not end a link title
 //   a link inside emphasis in a heading or a table row has a title that may run onto the next line
 //   a link title in a table row ends at the row's end, a `|` inside it does not end the cell
@@ -114,6 +117,12 @@ const MARKDOWN_STATES = [
   "title_break",
   "title_break_cr",
   "title_line_start",
+  "title_double_q",
+  "title_single_q",
+  "title_next_quoted_line",
+  "title_break_q",
+  "title_break_cr_q",
+  "title_line_start_q",
 ];
 
 const link_title_states = borrow(markdown, "@twinkleplop/markdown", MARKDOWN_STATES);
@@ -174,15 +183,26 @@ const PARAGRAPH_ENDS = [
 const EOL = ["\n", "\r"];
 
 // a link title in a paragraph runs over a line break until a blank line, one
-// in a heading ends at the line break. the title states come from markdown
-const titles = (suffix: "" | "_line") => [
+// in a heading ends at the line break. the title states come from markdown:
+// "" ends before a line that starts a block quote, "_q" goes on past the
+// `>` markers of its next line, as in a block quote
+const titles = (suffix: "" | "_line" | "_q") => [
   match('"', TOKENS.url_title, enter(`title_double${suffix}`)),
   match("'", TOKENS.url_title, enter(`title_single${suffix}`)),
 ];
 
-// the states of an inline link, named with `prefix`: "" in a paragraph, "h_"
-// in a heading or a table row, both one line
-function link_states(prefix: "" | "h_"): Record<string, GrammarState> {
+const TITLE_SUFFIX = { "": "_q", o_: "", h_: "_line" } as const;
+
+// the states of an inline link, named with `prefix`: "o_" in a paragraph
+// known to be outside a block quote, "" in any other paragraph or inside
+// emphasis, "h_" in a heading or a table row, both one line.
+//
+// only a paragraph that starts on a line with no `>`, and does not go on a
+// quoted paragraph, is known to be outside a block quote (see block_states).
+// a body is shared by every paragraph, so a title in one goes on past a `>`
+// line, which is right in a block quote and reads the `>` line as part of
+// the title outside one
+function link_states(prefix: "" | "o_" | "h_"): Record<string, GrammarState> {
   const name = (state: string) => `${prefix}${state}`;
   return {
     [name("bracket_open")]: {
@@ -208,7 +228,7 @@ function link_states(prefix: "" | "h_"): Record<string, GrammarState> {
         on(EOL, leave()),
         ESCAPE_RULE,
         EXPRESSION,
-        ...titles(prefix === "" ? "" : "_line"),
+        ...titles(TITLE_SUFFIX[prefix]),
         fallback({ token: TOKENS.url }),
       ],
     },
@@ -541,6 +561,135 @@ const LONGER_TICKS: Record<number, string[]> = { 1: ["```", "``"], 2: ["```"] };
 const COLONS = [8, 7, 6, 5, 4, 3, 2].map((count) => ":".repeat(count));
 const HASHES = [6, 5, 4, 3, 2, 1].map((count) => "#".repeat(count));
 
+// a line break and a blank line after it
+const BLANK_LINE = ["\n\n", "\n\r", "\r\n\n", "\r\n\r", "\r\r"];
+
+// the start of a line and the block markers that lead to a paragraph, with
+// `quoted` their copies after a block quote marker (q_block_start). a
+// paragraph from block_start is known to be outside a block quote
+// (o_inline_content), one from q_block_start may be in one (inline_content).
+//
+// a paragraph that may be in a block quote reads its line break in
+// q_block_start, so its next line, without a `>` too, goes on in the quote
+// as a lazy continuation line until a blank line
+function block_states(quoted: boolean): Record<string, GrammarState> {
+  const q = quoted ? "q_" : "";
+  const start = `${q}block_start`;
+  const paragraph = quoted ? "inline_content" : "o_inline_content";
+  return {
+    // a quote or list marker stays here so the rest of the line may start any block
+    [start]: {
+      rules: [
+        ...(quoted ? [on(BLANK_LINE, goto("block_start")), on(EOL)] : [on(EOL)]),
+        ...FENCE_COUNTS.map((count) =>
+          match("`".repeat(count), TOKENS.code_fence, goto(`fence_info_${count}`)),
+        ),
+        match(
+          HASHES.flatMap((hashes) => [`${hashes} `, `${hashes}\t`]),
+          TOKENS.heading_marker,
+          goto("heading_body"),
+        ),
+        match(
+          HASHES.map((hashes) => `${hashes}\n`),
+          TOKENS.heading_marker,
+        ),
+        on(["---", "***", "___"], enter("thematic_break_probe")),
+        match(">", TOKENS.blockquote_marker, quoted ? {} : goto("q_block_start")),
+        match(["- ", "* ", "+ "], TOKENS.list_marker, goto(`${q}list_item_start`)),
+        on(DIGIT, enter(`${q}ordered_probe`)),
+        on(COLONS, enter("directive_line_probe")),
+        on("|", enter("table_probe")),
+        on("[", enter(`${q}definition_probe`)),
+        on(WS),
+        fallback(goto(paragraph)),
+      ],
+    },
+
+    [`${q}ordered_probe`]: {
+      mode: "probe",
+      fallback: paragraph,
+      rules: [
+        on(DIGIT),
+        on([". ", ") ", ".\t", ")\t"], goto(`${q}ordered_marker`)),
+        fallback(goto(paragraph)),
+      ],
+    },
+
+    [`${q}ordered_marker`]: {
+      rules: [
+        match(DIGIT, TOKENS.list_marker),
+        match([". ", ") ", ".\t", ")\t"], TOKENS.list_marker, goto(`${q}list_item_start`)),
+      ],
+    },
+
+    // the rest of a task line never opens a block
+    [`${q}list_item_start`]: {
+      rules: [
+        match(
+          ["[ ] ", "[x] ", "[X] ", "[ ]\t", "[x]\t", "[X]\t"],
+          TOKENS.task_marker,
+          goto(paragraph),
+        ),
+        fallback(goto(start)),
+      ],
+    },
+
+    [`${q}definition_probe`]: {
+      mode: "probe",
+      fallback: paragraph,
+      rules: [
+        on(["\\]", "\\["]),
+        on("]:", goto(`${q}definition_open`)),
+        on(["]", "\n"], goto(paragraph)),
+      ],
+    },
+
+    [`${q}definition_open`]: {
+      rules: [
+        match("[^", TOKENS.link_text_open, goto(`${q}footnote_definition_label`)),
+        match("[", TOKENS.link_text_open, goto(`${q}link_definition_label`)),
+      ],
+    },
+
+    [`${q}footnote_definition_label`]: {
+      rules: [
+        match("]", TOKENS.link_text_close, goto(`${q}footnote_definition_colon`)),
+        fallback({ token: TOKENS.link_text }),
+      ],
+    },
+
+    [`${q}footnote_definition_colon`]: {
+      rules: [match(":", TOKENS.punctuation, goto(start)), fallback(goto(start))],
+    },
+
+    [`${q}link_definition_label`]: {
+      rules: [
+        match("]", TOKENS.link_text_close, goto(`${q}link_definition_colon`)),
+        ESCAPE_RULE,
+        fallback({ token: TOKENS.link_text }),
+      ],
+    },
+
+    [`${q}link_definition_colon`]: {
+      rules: [
+        match(":", TOKENS.punctuation, goto(`${q}link_definition_destination`)),
+        fallback(goto(paragraph)),
+      ],
+    },
+
+    [`${q}link_definition_destination`]: {
+      rules: [
+        on(EOL, goto("block_start")),
+        on(WS),
+        ESCAPE_RULE,
+        EXPRESSION,
+        ...titles(quoted ? "_q" : ""),
+        fallback({ token: TOKENS.url }),
+      ],
+    },
+  };
+}
+
 export default define_grammar({
   name: "mdsvex",
   states: {
@@ -601,33 +750,8 @@ export default define_grammar({
       ],
     },
 
-    // a quote or list marker stays here so the rest of the line may start any block
-    block_start: {
-      rules: [
-        on(["\n", "\r"]),
-        ...FENCE_COUNTS.map((count) =>
-          match("`".repeat(count), TOKENS.code_fence, goto(`fence_info_${count}`)),
-        ),
-        match(
-          HASHES.flatMap((hashes) => [`${hashes} `, `${hashes}\t`]),
-          TOKENS.heading_marker,
-          goto("heading_body"),
-        ),
-        match(
-          HASHES.map((hashes) => `${hashes}\n`),
-          TOKENS.heading_marker,
-        ),
-        on(["---", "***", "___"], enter("thematic_break_probe")),
-        match(">", TOKENS.blockquote_marker),
-        match(["- ", "* ", "+ "], TOKENS.list_marker, goto("list_item_start")),
-        on(DIGIT, enter("ordered_probe")),
-        on(COLONS, enter("directive_line_probe")),
-        on("|", enter("table_probe")),
-        on("[", enter("definition_probe")),
-        on(WS),
-        fallback(goto("inline_content")),
-      ],
-    },
+    ...block_states(false),
+    ...block_states(true),
 
     heading_body: {
       rules: [
@@ -640,10 +764,12 @@ export default define_grammar({
       ],
     },
 
+    // a paragraph that may be in a block quote. its next line starts in
+    // q_block_start, so a lazy continuation line stays in the quote
     inline_content: {
       rules: [
-        on("\n", goto("block_start")),
-        HARD_BREAK,
+        on("\n", goto("q_block_start")),
+        match("\\\n", TOKENS.hard_break, goto("q_block_start")),
         ESCAPE_RULE,
         ...INTRAWORD,
         ...line_openers("p_", "inline_word"),
@@ -651,7 +777,23 @@ export default define_grammar({
       ],
     },
 
+    // a paragraph outside a block quote, see link_states
+    o_inline_content: {
+      rules: [
+        on("\n", goto("block_start")),
+        HARD_BREAK,
+        ESCAPE_RULE,
+        ...INTRAWORD,
+        match("![", TOKENS.link_text_open, enter("o_link_text")),
+        on("[", enter("o_bracket_probe")),
+        ...line_openers("p_", "o_inline_word"),
+        fallback({}),
+      ],
+    },
+    o_bracket_probe: bracket_probe("p_bracket_literal", "o_bracket_open"),
+
     inline_word: word_state("inline_content", undefined, ["_", "*"]),
+    o_inline_word: word_state("o_inline_content", undefined, ["_", "*"]),
     heading_word: word_state("heading_body", TOKENS.heading, ["_", "*"]),
     table_word: word_state("table_row", undefined, ["_", "*"]),
     under_word: word_state("under_body", TOKENS.italic, ["*"], "_"),
@@ -665,35 +807,6 @@ export default define_grammar({
     ...colon_states("s_", TOKENS.strike),
     ...colon_states("l_", TOKENS.link_text),
     ...line_states("h_", TOKENS.heading),
-
-    ordered_probe: {
-      mode: "probe",
-      fallback: "inline_content",
-      rules: [
-        on(DIGIT),
-        on([". ", ") ", ".\t", ")\t"], goto("ordered_marker")),
-        fallback(goto("inline_content")),
-      ],
-    },
-
-    ordered_marker: {
-      rules: [
-        match(DIGIT, TOKENS.list_marker),
-        match([". ", ") ", ".\t", ")\t"], TOKENS.list_marker, goto("list_item_start")),
-      ],
-    },
-
-    // the rest of a task line never opens a block
-    list_item_start: {
-      rules: [
-        match(
-          ["[ ] ", "[x] ", "[X] ", "[ ]\t", "[x]\t", "[X]\t"],
-          TOKENS.task_marker,
-          goto("inline_content"),
-        ),
-        fallback(goto("block_start")),
-      ],
-    },
 
     // `***strong***` starts like a thematic break
     thematic_break_probe: {
@@ -747,60 +860,6 @@ export default define_grammar({
       ],
     },
     t_bracket_probe: bracket_probe("p_bracket_literal", "h_bracket_open"),
-
-    definition_probe: {
-      mode: "probe",
-      fallback: "inline_content",
-      rules: [
-        on(["\\]", "\\["]),
-        on("]:", goto("definition_open")),
-        on(["]", "\n"], goto("inline_content")),
-      ],
-    },
-
-    definition_open: {
-      rules: [
-        match("[^", TOKENS.link_text_open, goto("footnote_definition_label")),
-        match("[", TOKENS.link_text_open, goto("link_definition_label")),
-      ],
-    },
-
-    footnote_definition_label: {
-      rules: [
-        match("]", TOKENS.link_text_close, goto("footnote_definition_colon")),
-        fallback({ token: TOKENS.link_text }),
-      ],
-    },
-
-    footnote_definition_colon: {
-      rules: [match(":", TOKENS.punctuation, goto("block_start")), fallback(goto("block_start"))],
-    },
-
-    link_definition_label: {
-      rules: [
-        match("]", TOKENS.link_text_close, goto("link_definition_colon")),
-        ESCAPE_RULE,
-        fallback({ token: TOKENS.link_text }),
-      ],
-    },
-
-    link_definition_colon: {
-      rules: [
-        match(":", TOKENS.punctuation, goto("link_definition_destination")),
-        fallback(goto("inline_content")),
-      ],
-    },
-
-    link_definition_destination: {
-      rules: [
-        on(EOL, goto("block_start")),
-        on(WS),
-        ESCAPE_RULE,
-        EXPRESSION,
-        ...titles(""),
-        fallback({ token: TOKENS.url }),
-      ],
-    },
 
     under_open: {
       rules: [match("_", TOKENS.italic_open, goto("under_body"))],
@@ -902,6 +961,7 @@ export default define_grammar({
     },
 
     ...link_states(""),
+    ...link_states("o_"),
     ...link_states("h_"),
     ...link_title_states,
 

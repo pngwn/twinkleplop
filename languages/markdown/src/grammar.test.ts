@@ -241,7 +241,7 @@ describe("link titles end where the paragraph ends", () => {
     ['> a\r\nb [a](/u "t\r\n> u") after'],
     ['> - a\n[a](/u "t\n> u") after'],
     ['> a\\\n[a](/u "t\n> u") after'],
-    ['> ***b*** [a](/u "t\n> u") after'],
+    ['> ---b [a](/u "t\n> u") after'],
     ['>#x [a](/u "t\n> u") after'],
   ])(
     "a title in a block quote goes on past the next line's `>`, in a list item or a lazy line (%j)",
