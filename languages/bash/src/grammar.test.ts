@@ -210,6 +210,17 @@ describe("backslash escapes outside quotes", () => {
     },
   );
 
+  it.each([['"^foo$"'], ['"a$ b"'], ['"$"'], ['"a$\'"']])(
+    "a lone `$` in %j is string text",
+    (quoted) => {
+      const input = `echo ${quoted}`;
+      expect(read(input)).toEqual([
+        ["builtin", "echo"],
+        ["string", quoted],
+      ]);
+    },
+  );
+
   it("an escaped dollar is not a variable", () => {
     expect(read("echo \\$HOME")).toEqual([
       ["builtin", "echo"],
