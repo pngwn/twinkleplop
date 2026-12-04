@@ -207,8 +207,9 @@ const DOT_FLOAT_STARTS = [".0", ".1", ".2", ".3", ".4", ".5", ".6", ".7", ".8", 
 // ---------------------------------------------------------------------------
 
 const WHITESPACE = on([" ", "\t", "\n", "\r"]);
-// pops at a raw line break without taking it
-const LINE_END = on(["\n", "\r"], leave());
+// pops at a newline without taking it. the spec bans only U+000A in a
+// string or rune, so a raw cr is text
+const LINE_END = on("\n", leave());
 
 // note: we deliberately do NOT use `within()` for comments, strings, or
 // runes. the within() helper expands into a content state whose default
@@ -312,8 +313,8 @@ export default define_grammar({
 
     // -------------------------------------------------------------------
     // interpreted string body — "..." with \-escapes. newlines inside
-    // are a syntax error per spec, so a raw line break ends the string
-    // and an unclosed quote cannot swallow the file.
+    // are a syntax error per spec, so a newline ends the string and an
+    // unclosed quote cannot swallow the file. a raw cr is string text.
     // escapes route through the shared string_escape_start sub-machine
     // so every form (\uNNNN, \UNNNNNNNN, \xNN, \NNN octal, \n / \t /
     // etc.) emits as a distinct `string_escape` token.
