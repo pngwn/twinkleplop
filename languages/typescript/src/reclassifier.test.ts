@@ -1360,18 +1360,62 @@ describe("TypeScript import / export renames", () => {
   });
 });
 
-describe("TypeScript as after a line break", () => {
-  it("as stays a keyword after a line break in a mapped type key, a type-only import or export name, and export as namespace", () => {
-    const kind = (src, word) => type_of(enrich(src), word);
+describe("TypeScript as and satisfies after a line break", () => {
+  const kinds = (src, word) =>
+    enrich(src)
+      .filter((t) => t.value === word)
+      .map((t) => t.type);
+  const breaks = ["\n", "\r\n", "\u2028", "\u2029", "\n  // c\n", "/* a\n */"];
+
+  it("as and satisfies after a line break are names after a finished expression", () => {
     const read = (br) => [
-      kind(`type M<T> = { [K in keyof T${br}as K]: T[K] };`, "as"),
-      kind(`import { type A${br}as B } from "m";`, "as"),
-      kind(`export { type A${br}as B };`, "as"),
-      kind(`export${br}as namespace Foo;`, "as"),
+      kinds(`x = y${br}as${br}T / 2;`, "as"),
+      kinds(`x = y${br}satisfies${br}T / 2;`, "satisfies"),
+      kinds(`x = f()${br}as${br}T;`, "as"),
+      kinds(`x = y as unknown${br}as${br}T;`, "as"),
+      kinds(`x = y as unknown${br}satisfies${br}T;`, "satisfies"),
     ];
-    const breaks = ["\n", "\r\n", "\u2028", "\n  // c\n", "/* a\n */"];
     expect(breaks.map(read)).toEqual(
-      breaks.map(() => ["keyword", "keyword", "keyword", "keyword"]),
+      breaks.map(() => [
+        ["identifier"],
+        ["identifier"],
+        ["identifier"],
+        ["keyword", "identifier"],
+        ["identifier"],
+      ]),
+    );
+  });
+
+  it("as and satisfies after a line break stay keywords where they are not operators, or inside brackets", () => {
+    const read = (br) => [
+      kinds(`import { a${br}as b } from "c";`, "as"),
+      kinds(`export { a,${br}b${br}as c };`, "as"),
+      kinds(`export { "a"${br}as b };`, "as"),
+      kinds(`import *${br}as ns from "c";`, "as"),
+      kinds(`f(a${br}as T);`, "as"),
+      kinds(`f(a${br}satisfies T);`, "satisfies"),
+      kinds(`x = [a${br}as T];`, "as"),
+      kinds(`import { type a${br}as b } from "c";`, "as"),
+      kinds(`export { type a${br}as b };`, "as"),
+      kinds(`export${br}as namespace Foo;`, "as"),
+      kinds(`type M<T> = { [K in keyof T${br}as K]: T[K] };`, "as"),
+      kinds(`type M<T> = { [K in keyof T${br}satisfies K]: T[K] };`, "satisfies"),
+    ];
+    expect(breaks.map(read)).toEqual(
+      breaks.map(() => [
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+      ]),
     );
   });
 });

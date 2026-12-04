@@ -1345,3 +1345,51 @@ describe("may_embed_groups", () => {
     expect(may_embed_groups("styled.div`a {}`")).toBe(false);
   });
 });
+
+describe("JavaScript as and satisfies after a line break", () => {
+  const kinds = (src, word) =>
+    enrich(src)
+      .filter((t) => t.value === word)
+      .map((t) => t.type);
+  const breaks = ["\n", "\r\n", "\u2028", "\u2029", "\n  // c\n", "/* a\n */"];
+
+  it("as and satisfies after a line break are names after a finished expression", () => {
+    const read = (br) => [
+      kinds(`x = y${br}as${br}T / 2;`, "as"),
+      kinds(`x = y${br}satisfies${br}T / 2;`, "satisfies"),
+      kinds(`x = f()${br}as${br}T;`, "as"),
+      kinds(`x = y as unknown${br}as${br}T;`, "as"),
+      kinds(`x = y as unknown${br}satisfies${br}T;`, "satisfies"),
+    ];
+    expect(breaks.map(read)).toEqual(
+      breaks.map(() => [
+        ["identifier"],
+        ["identifier"],
+        ["identifier"],
+        ["keyword", "identifier"],
+        ["identifier"],
+      ]),
+    );
+  });
+
+  it("as and satisfies after a line break stay keywords where they are not operators, or inside brackets", () => {
+    const read = (br) => [
+      kinds(`import { a${br}as b } from "c";`, "as"),
+      kinds(`export { a,${br}b${br}as c };`, "as"),
+      kinds(`export { "a"${br}as b };`, "as"),
+      kinds(`import *${br}as ns from "c";`, "as"),
+      kinds(`f(a${br}as T);`, "as"),
+      kinds(`x = [a${br}as T];`, "as"),
+    ];
+    expect(breaks.map(read)).toEqual(
+      breaks.map(() => [
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+      ]),
+    );
+  });
+});
