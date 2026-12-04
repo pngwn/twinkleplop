@@ -330,21 +330,22 @@ export const classify_reserved_names: Reclassifier = (input, result) =>
 // name before a closer, a `,`, a `;`, a `.`, an `=`, `=>` or another operator,
 // as in `f(a, async)`, `x = module.id` or `type = 1`, except before the
 // punctuation chars and the operators listed with it, which may follow it as a
-// keyword: `async (x) =>`, `let [a] =`, `x as (A | B)`, `import type {`. A
+// keyword: `async (x) =>`, `let [a] =`, `x as (A | B)`, `import type {`. In
+// tsx a `<` that opens an element is punctuation: `for (x of <A />)`. A
 // method named so in a class body or an object was read above. Before any
 // other token it stays a keyword
 const MEMBER_MODIFIER = { punct: "[#", ops: [] as string[] };
-const TYPE_OPERAND = { punct: "([{", ops: ["<", "-"] };
+const TYPE_OPERAND = { punct: "([{<", ops: ["<", "-"] };
 const NONE = { punct: "", ops: [] as string[] };
 const CONTEXTUAL_KEYWORDS: ReadonlyMap<string, { punct: string; ops: string[] }> = new Map(
   Object.entries({
-    async: { punct: "([#", ops: ["*", "<"] },
+    async: { punct: "([#<", ops: ["*", "<"] },
     static: { punct: "[#{", ops: ["*"] },
     get: MEMBER_MODIFIER,
     set: MEMBER_MODIFIER,
     let: { punct: "[{", ops: [] },
     // in a for head an expression follows
-    of: { punct: "([{", ops: ["!", "-", "+", "~", "++", "--", "<"] },
+    of: { punct: "([{<", ops: ["!", "-", "+", "~", "++", "--", "<"] },
     from: NONE,
     as: TYPE_OPERAND,
     satisfies: TYPE_OPERAND,
