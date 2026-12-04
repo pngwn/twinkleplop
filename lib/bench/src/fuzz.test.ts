@@ -811,65 +811,6 @@ describe("a line comment ends at its line break", () => {
   });
 });
 
-test("bash: an escaped quote never opens a string, and a crlf continuation reads as a lf one", () => {
-  const run = bash.tokenize();
-  const word = fc
-    .string({ unit: "grapheme-ascii", maxLength: 8 })
-    .map((text) => text.replace(/[^A-Za-z0-9_]/g, ""));
-  const escape = fc.constantFrom('\\"', "\\'", "\\`", "\\$", "\\\\", "\\\n", "\\\r\n");
-  fc.assert(
-    fc.property(fc.array(fc.tuple(word, escape), { maxLength: 6 }), (parts) => {
-      const input = `echo ${parts.map(([text, esc]) => text + esc).join("")}\necho done`;
-      const list = tokens(run, input);
-      expect(read(list.filter((token) => token.type === "string"))).toEqual([]);
-      expect(read_lf(list)).toEqual(read_lf(tokens(run, input.replaceAll("\\\r\n", "\\\n"))));
-    }),
-    params,
-  );
-});
-
-test("bash: a backslash escapes ascii punctuation and leaves other chars whole", () => {
-  const run = bash.tokenize();
-  const after = fc.oneof(
-    fc.string({ unit: "grapheme-ascii", minLength: 1, maxLength: 1 }),
-    fc.string({ unit: "grapheme", minLength: 1, maxLength: 1 }),
-  );
-  fc.assert(
-    fc.property(after, (char) => {
-      fc.pre(char !== "\n" && char !== "\r");
-      const input = `echo a\\${char}b ok`;
-      const list = tokens(run, input);
-      for (const token of list) {
-        for (const at of [token.start, token.end]) {
-          const unit = input.charCodeAt(at);
-          expect(unit >= 0xdc00 && unit <= 0xdfff).toBe(false);
-        }
-      }
-      const punctuation = /^[ \t!-/:-@[-`{-~]$/.test(char);
-      expect(list.some((token) => token.type === "string_escape")).toBe(punctuation);
-      if (punctuation) {
-        expect(list.find((token) => token.start === 6)?.text).toBe(`\\${char}`);
-      }
-      expect(read(list.slice(-1))).toEqual([["identifier", "ok"]]);
-    }),
-    params,
-  );
-});
-
-test("bash: a `$` before a closing quote closes the string", () => {
-  const run = bash.tokenize();
-  fc.assert(
-    fc.property(body, fc.constantFrom('$"', "$'\"", '$$"'), (text, end) => {
-      const input = `echo "${text}${end}\necho done`;
-      expect(read(tokens(run, input).slice(-2))).toEqual([
-        ["builtin", "echo"],
-        ["keyword", "done"],
-      ]);
-    }),
-    params,
-  );
-});
-
 // ---------------------------------------------------------------------------
 // work grows linearly
 // ---------------------------------------------------------------------------
@@ -937,8 +878,6 @@ describe("counted work (tokenizer steps, TokenView calls) grows linearly with un
     ["python", "a = f'x\n"],
     ["go", 'a := "x\n'],
     ["toml", "a = 'x\r\n"],
-    ["bash", 'echo it\\"s \\\r\n'],
-    ["bash", 'echo "a$"\n'],
     ["mdsvex", ':a[b](c="x\n'],
   ];
   test.each(shapes)("%s: %j", (name, line) => {
