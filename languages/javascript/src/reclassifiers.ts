@@ -326,11 +326,13 @@ const reserved_names_pass = rewrite_types([...reserved_name_rules, ...generator_
 export const classify_reserved_names: Reclassifier = (input, result) =>
   contextual_names(input, reserved_names_pass(input, result));
 
-// `async` and typescript's `module` are names unless what follows makes them
-// a keyword: `async` before a name, `function`, `(`, `[`, `#`, `*` or `<`,
-// `module` before a name or a string. Before a closer, a `,`, a `.`, `=>` or
-// another operator each is a name, as in `f(a, async)` or `x = module.id`
-const CONTEXTUAL_KEEP: Record<string, string> = { async: "([#*<", module: "" };
+// `async`, `static` and typescript's `module` are names unless what follows
+// makes them a keyword: `async` before a name, `function`, `(`, `[`, `#`, `*`
+// or `<`, `static` before a member or `{`, `module` before a name or a
+// string. Before a closer, a `,`, a `.`, `=>` or another operator each is a
+// name, as in `f(a, async)` or `x = module.id`. A method named `static` in a
+// class body was read above
+const CONTEXTUAL_KEEP: Record<string, string> = { async: "([#*<", static: "[#*{", module: "" };
 
 function contextual_names(input: string, result: TokenizeResult): TokenizeResult {
   const { tokens, token_types } = result;
@@ -346,7 +348,7 @@ function contextual_names(input: string, result: TokenizeResult): TokenizeResult
     const s = tokens[i * 3 + 1];
     const e = tokens[i * 3 + 2];
     const c = input.charCodeAt(s);
-    if (c !== 0x61 && c !== 0x6d) continue;
+    if (c !== 0x61 && c !== 0x6d && c !== 0x73) continue;
     const keep = CONTEXTUAL_KEEP[input.slice(s, e)];
     if (keep === undefined) continue;
     let j = i + 1;
