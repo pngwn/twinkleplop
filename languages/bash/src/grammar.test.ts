@@ -180,3 +180,119 @@ describe("heredocs", () => {
     ]);
   });
 });
+
+describe("backslash escapes outside quotes", () => {
+  const read = (input: string) =>
+    get_tokens(input)
+      .map((t) => [t.type, input.slice(t.start, t.end)])
+      .filter(([, text]) => text.trim());
+
+  it("an escaped quote does not open a string", () => {
+    expect(read('echo it\\"s\necho done')).toEqual([
+      ["builtin", "echo"],
+      ["identifier", "it"],
+      ["string_escape", '\\"'],
+      ["identifier", "s"],
+      ["builtin", "echo"],
+      ["keyword", "done"],
+    ]);
+    expect(read("echo it\\'s\necho done").map(([type]) => type)).not.toContain("string");
+  });
+
+  it("an escaped dollar is not a variable", () => {
+    expect(read("echo \\$HOME")).toEqual([
+      ["builtin", "echo"],
+      ["string_escape", "\\$"],
+      ["identifier", "HOME"],
+    ]);
+  });
+
+  it.each([
+    ["\\ls -l", ["ls", "-", "l"]],
+    ["\\rm -f a", ["rm", "-", "f", "a"]],
+    ["foo\\bar", ["foo", "bar"]],
+    ["a\\1", ["a", "1"]],
+    ["x\\é y", ["x", "y"]],
+  ])(
+    "a backslash before a letter, a digit or a non-ascii char in %j is no escape",
+    (input, words) => {
+      expect(read(input).map(([, text]) => text)).toEqual(words);
+      expect(read(input)[0][0]).toBe("identifier");
+    },
+  );
+
+  it("a backslash before an astral char does not split it", () => {
+    const input = "echo \\😀 ok";
+    for (const token of get_tokens(input)) {
+      for (const at of [token.start, token.end]) {
+        const code = input.charCodeAt(at);
+        expect(code >= 0xdc00 && code <= 0xdfff, `token edge at ${at}`).toBe(false);
+      }
+    }
+    expect(read(input).at(-1)).toEqual(["identifier", "ok"]);
+  });
+
+  it.each([["\\ "], ["\\*"], ["\\;"], ["\\|"], ["\\_"], ["\\~"], ["\\\\"]])(
+    "a backslash before %j, a space or a char that is no letter or digit, is an escape",
+    (pair) => {
+      expect(read(`echo a${pair}b`)).toEqual([
+        ["builtin", "echo"],
+        ["identifier", "a"],
+        ["string_escape", pair],
+        ["identifier", "b"],
+      ]);
+    },
+  );
+
+  it("a backslash before the line break is still a line continuation, in crlf too", () => {
+    for (const eol of ["\n", "\r\n"]) {
+      expect(read(`echo a \\${eol}b`)).toEqual([
+        ["builtin", "echo"],
+        ["identifier", "a"],
+        ["operator", `\\${eol}`],
+        ["identifier", "b"],
+      ]);
+    }
+  });
+});
+
+describe("a lone dollar in double quotes", () => {
+  const read = (input: string) =>
+    get_tokens(input)
+      .map((t) => [t.type, input.slice(t.start, t.end)])
+      .filter(([, text]) => text.trim());
+
+  it.each([['echo "a$"'], ['grep "^foo$" x'], ['echo "a$\'"'], ['echo "$"']])(
+    "a `$` before the closing quote in %j does not open a string",
+    (line) => {
+      const input = `${line}\necho done`;
+      expect(read(input).slice(-2)).toEqual([
+        ["builtin", "echo"],
+        ["keyword", "done"],
+      ]);
+    },
+  );
+
+  it.each([['"^foo$"'], ['"a$ b"'], ['"$"'], ['"a$\'"']])(
+    "a lone `$` in %j is string text",
+    (quoted) => {
+      const input = `echo ${quoted}`;
+      expect(read(input)).toEqual([
+        ["builtin", "echo"],
+        ["string", quoted],
+      ]);
+    },
+  );
+
+  it("a `$` before `[` stays an operator, as the old `$[ ]` arithmetic", () => {
+    expect(read('echo "$[1+2]" "a$[x]b"')).toEqual([
+      ["builtin", "echo"],
+      ["string", '"'],
+      ["operator", "$"],
+      ["string", '[1+2]"'],
+      ["string", '"a'],
+      ["operator", "$"],
+      ["string", '[x]b"'],
+    ]);
+  });
+});
