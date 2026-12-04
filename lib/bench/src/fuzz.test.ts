@@ -652,7 +652,13 @@ test.each(["markdown", "mdsvex"])(
       .map((text) => text.replace(/[^A-Za-z0-9 ]/g, "") || "u");
     fc.assert(
       fc.property(
-        fc.constantFrom("[a](/u ", "- [a](/u ", "[a]: /u ", "x ![a](b.png "),
+        // markdown does not read a definition's title
+        fc.constantFrom(
+          "[a](/u ",
+          "- [a](/u ",
+          "x ![a](b.png ",
+          ...(name === "mdsvex" ? ["[a]: /u "] : []),
+        ),
         word,
         fc.constantFrom("\n", "\r\n", "\r"),
         fc.stringMatching(/^[ \t]{0,3}$/),

@@ -184,13 +184,14 @@ describe("link titles end where the paragraph ends", () => {
     }
   });
 
-  it.each([['- [a](/u "t\n  u") after'], ['[a](/u "t\r\n \tu") after'], ['[a]: /u "t\n   u"']])(
-    "a title whose next line starts with spaces is one url_title (%j)",
-    (input) => {
-      const start = input.indexOf('"');
-      expect(titles(input)).toEqual([input.slice(start, input.lastIndexOf('"') + 1)]);
-    },
-  );
+  it.each([
+    ['- [a](/u "t\n  u") after'],
+    ['[a](/u "t\r\n \tu") after'],
+    ['x ![a](b.png "t\n   u")'],
+  ])("a title whose next line starts with spaces is one url_title (%j)", (input) => {
+    const start = input.indexOf('"');
+    expect(titles(input)).toEqual([input.slice(start, input.lastIndexOf('"') + 1)]);
+  });
 
   it.each([["\n\n"], ["\r\n\r\n"], ["\n \t\n"], ["\n>\n"], ["\n> \n"]])(
     "an unclosed title stops at a blank line (%j)",
