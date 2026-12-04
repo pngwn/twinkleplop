@@ -417,3 +417,41 @@ describe("Svelte language — strings end at the line break", () => {
     }
   });
 });
+
+describe("Svelte language — expressions read ahead", () => {
+  // every char but a space is in a token, and the expression braces are the
+  // first `{` and the last `}`
+  const read = (src: string) => {
+    const tokens = enrich(src);
+    const covered = new Array(src.length).fill(false);
+    for (const t of tokens) for (let i = t.start; i < t.end; i++) covered[i] = true;
+    const gaps = [...src].filter((c, i) => !covered[i] && !/\s/.test(c)).join("");
+    const braces = tokens.filter((t) => t.type === "expression").map((t) => [t.start, t.value]);
+    return { gaps, braces };
+  };
+
+  it.each([
+    ['<p>{""`/` + ({ l: f(// `\n) })}</p>'],
+    ["<p>{''`/` + f(// `\n)}</p>"],
+    ['<p>{""`a` + ({ b: "`" })}</p>'],
+  ])("a string that tags a template literal in %j closes at the last `}`", (src) => {
+    const close = src.lastIndexOf("}");
+    expect(read(src)).toEqual({
+      gaps: "",
+      braces: [
+        [3, "{"],
+        [close, "}"],
+      ],
+    });
+  });
+
+  const SPACES = [" ", "﻿", " ", "　", " "];
+
+  it("a space outside ascii is a space, not part of a name", () => {
+    const close = (sp: string) => {
+      const src = `<p>{x =${sp}/}/.test(s)}</p>`;
+      return read(src).braces.map(([at]) => at);
+    };
+    expect(SPACES.map(close)).toEqual(SPACES.map(() => [3, 19]));
+  });
+});
