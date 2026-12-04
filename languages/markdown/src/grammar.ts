@@ -45,6 +45,11 @@
 //     the intraword `_` rule is not enforced. `foo_bar_baz` mis-tokenizes.
 //   - emphasis does not cross a `\n` (soft line break). unclosed emphasis
 //     terminates at end of line rather than at end of paragraph.
+//   - a link title may run over line breaks and ends only before a blank
+//     line. a line that starts another block (a block quote, a heading, a
+//     list item, a fence) does not end it, though it ends the paragraph in
+//     commonmark. so an unclosed title right before a block quote runs into
+//     it until the next blank line.
 //   - code span only recognises single backticks. multi-backtick runs like
 //     ``` ``foo `bar` baz`` ``` fall back to normal inline parsing.
 //   - angle-bracket raw html (`<div>`) is tokenized as autolink. no structural
@@ -53,7 +58,8 @@
 //     (`  - foo` is tokenized as a paragraph, not a list item).
 //   - ordered list markers (`1.`, `1)`) are not recognised. treated as text.
 //   - gfm tables are not specifically recognised. `|` appears as punctuation
-//     inside paragraphs; no header/delimiter row promotion.
+//     inside paragraphs; no header/delimiter row promotion. so a link title
+//     in a table row may run onto the next row.
 //   - html block types 1-7 are not recognised as blocks. `<div>...</div>`
 //     at column 0 begins with an autolink-shaped opening.
 //   - bom stripping, tab expansion, unicode flanking category checks are
@@ -64,7 +70,8 @@
 //     heading-marker / blockquote-marker as style pushes is possible but
 //     deferred.
 
-import { DIGIT, LETTER, enter, fallback, goto, leave, match, on, within } from "@twinkleplop/core";
+import { DIGIT, LETTER, enter, fallback, goto, leave, match, on } from "@twinkleplop/core";
+import type { GrammarState } from "@twinkleplop/core";
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
 
@@ -126,25 +133,196 @@ const HARD_BREAK_UNWIND = on("\\\n", leave());
 // the body states close with matching *-close markers. the same delimiter
 // string appears as both open and close, but they're in DIFFERENT rules
 // and DIFFERENT states, so they can carry different types.
-const LINK_OPENERS = [
-  match("![", TOKENS.link_text_open, enter("link_text")),
-  match("[", TOKENS.link_text_open, enter("link_text")),
+//
+// a heading is one line, so a link title in a heading ends at its line break
+// while one in a paragraph may run on. the states a link can sit in come in
+// two copies, one per prefix (see inline_states).
+const link_openers = (prefix: string) => [
+  match("![", TOKENS.link_text_open, enter(`${prefix}link_text`)),
+  match("[", TOKENS.link_text_open, enter(`${prefix}link_text`)),
   match("<", TOKENS.autolink_open, enter("autolink_body")),
   match("&", TOKENS.entity, enter("entity_body")),
   match("`", TOKENS.code_open, enter("code_body")),
 ];
 
-const EMPH_OPENERS = [
-  match("**", TOKENS.bold_open, enter("bold_star_body")),
-  match("__", TOKENS.bold_open, enter("bold_under_body")),
-  match("~~", TOKENS.strike_open, enter("strike_body")),
-  match("*", TOKENS.italic_open, enter("italic_star_body")),
-  match("_", TOKENS.italic_open, enter("italic_under_body")),
+// delimiter, body state, open token, close token, body token
+const EMPHASIS: readonly (readonly [string, string, string, string, string])[] = [
+  ["**", "bold_star_body", TOKENS.bold_open, TOKENS.bold_close, TOKENS.bold],
+  ["__", "bold_under_body", TOKENS.bold_open, TOKENS.bold_close, TOKENS.bold],
+  ["~~", "strike_body", TOKENS.strike_open, TOKENS.strike_close, TOKENS.strike],
+  ["*", "italic_star_body", TOKENS.italic_open, TOKENS.italic_close, TOKENS.italic],
+  ["_", "italic_under_body", TOKENS.italic_open, TOKENS.italic_close, TOKENS.italic],
 ];
+
+// every emphasis kind but `own`
+const emph_openers = (prefix: string, own?: string) =>
+  EMPHASIS.filter(([delimiter]) => delimiter !== own).map(([delimiter, body, open]) =>
+    match(delimiter, open, enter(`${prefix}${body}`)),
+  );
+
+const LINE_BREAKS = ["\r\n", "\n", "\r"];
+const EOL = ["\n", "\r"];
+
+// `next` reads the line after a line break, a title without one ends there
+function title_body(quote: string, next?: string): GrammarState {
+  return {
+    rules: [
+      match(quote, TOKENS.url_title, leave()),
+      match("\\", TOKENS.url_title, enter("title_escape")),
+      next === undefined ? on(EOL, leave()) : on(LINE_BREAKS, enter(next)),
+      fallback({ token: TOKENS.url_title }),
+    ],
+  };
+}
+
+// the line break, taken one char at a time so it joins the title token, then
+// the next line's start (title_line_start, or title_line_start_q when the
+// line has `>` markers)
+function title_break_states(suffix: "" | "_q"): Record<string, GrammarState> {
+  return {
+    [`title_break${suffix}`]: {
+      rules: [
+        match("\n", TOKENS.url_title, goto(`title_line_start${suffix}`)),
+        match("\r", TOKENS.url_title, goto(`title_break_cr${suffix}`)),
+        fallback(leave()),
+      ],
+    },
+    [`title_break_cr${suffix}`]: {
+      rules: [
+        match("\n", TOKENS.url_title, goto(`title_line_start${suffix}`)),
+        fallback(goto(`title_line_start${suffix}`)),
+      ],
+    },
+  };
+}
+
+// the link title states, mdsvex takes them by name. a title in a paragraph
+// (title_double, title_single) runs over line breaks, as commonmark lets it,
+// past the `>` markers of its next lines, and ends before a blank line. a
+// title in a heading (the _line ones) ends at the line break. the end is not
+// taken: the destination state reads the line break and closes the link there
+const link_title_states: Readonly<Record<string, GrammarState>> = {
+  title_double: title_body('"', "title_next_line"),
+  title_single: title_body("'", "title_next_line"),
+  title_double_line: title_body('"'),
+  title_single_line: title_body("'"),
+
+  // a backslash takes the next char, but never a line break, so a blank
+  // line after it still ends the title
+  title_escape: {
+    rules: [on(EOL, leave()), fallback({ token: TOKENS.url_title, exit: true })],
+  },
+
+  // at a line break in a title, reads the next line's spaces, tabs and `>`
+  // markers. the title ends before the break (title_end) when nothing else
+  // is on the line, and otherwise takes the break and goes on (title_break,
+  // or title_break_q after a `>`). an enter takes the `>`, a tokenless goto
+  // would not, and the probe drops what it pushed when it resolves
+  title_next_line: {
+    mode: "probe",
+    fallback: "title_eof_end",
+    rules: [
+      on(EOL, goto("title_end")),
+      on([" ", "\t"]),
+      on(">", enter("title_next_quoted_line")),
+      fallback(enter("title_break")),
+    ],
+  },
+  title_next_quoted_line: {
+    mode: "probe",
+    fallback: "title_eof_end",
+    rules: [on(EOL, goto("title_end")), on([" ", "\t", ">"]), fallback(enter("title_break_q"))],
+  },
+  title_end: { rules: [fallback(leave())] },
+  // the input ends in a blank line, it is read from block_start
+  title_eof_end: { rules: [fallback(goto("block_start"))] },
+
+  ...title_break_states(""),
+  // a line with no `>`: the spaces before the text are the title's, and
+  // join its token
+  title_line_start: {
+    rules: [match([" ", "\t"], TOKENS.url_title), fallback(leave())],
+  },
+  ...title_break_states("_q"),
+  // a line with `>` markers: they are blockquote_marker, as in a block
+  // quote, and the spaces around them get no token
+  title_line_start_q: {
+    rules: [match(">", TOKENS.blockquote_marker), on([" ", "\t"]), fallback(leave())],
+  },
+};
 
 const LINE_SUB_RULES = [HARD_BREAK_BACKSLASH, ESCAPE_RULE];
 
 const NESTED_SUB_RULES = [HARD_BREAK_UNWIND, ESCAPE_RULE];
+
+type Prefix = "" | "h_";
+const TITLE_SUFFIX: Readonly<Record<Prefix, string>> = { "": "", h_: "_line" };
+
+// the emphasis bodies and link states, named with `prefix`: "" in a
+// paragraph, "h_" in a heading. only the link title differs between them.
+//
+// an emphasis body closes on its own delimiter, takes any other inline
+// content (nesting is composed by the reclassifier), and at a newline pops
+// without consuming so open spans unwind. its fallback emits the body's own
+// class, which the reclassifier dedups against the open marker's.
+//
+// `[text]` and `![alt]` enter link_text. on `]`, link_after_close reads the
+// next char: `(` is an inline link, `[` a reference link, anything else a
+// shortcut reference or plain `[text]`, back to the parent.
+function inline_states(prefix: Prefix): Record<string, GrammarState> {
+  const states: Record<string, GrammarState> = {};
+  for (const [delimiter, body, , close, token] of EMPHASIS) {
+    states[`${prefix}${body}`] = {
+      rules: [
+        match(delimiter, close, leave()),
+        on("\n", leave()),
+        ...NESTED_SUB_RULES,
+        ...link_openers(prefix),
+        ...emph_openers(prefix, delimiter),
+        fallback({ token }),
+      ],
+    };
+  }
+
+  states[`${prefix}link_text`] = {
+    rules: [
+      match("]", TOKENS.link_text_close, goto(`${prefix}link_after_close`)),
+      on("\n", leave()),
+      ...NESTED_SUB_RULES,
+      match("<", TOKENS.autolink_open, enter("autolink_body")),
+      match("&", TOKENS.entity, enter("entity_body")),
+      match("`", TOKENS.code_open, enter("code_body")),
+      ...emph_openers(prefix),
+      fallback({ token: TOKENS.link_text }),
+    ],
+  };
+
+  states[`${prefix}link_after_close`] = {
+    rules: [
+      match("(", TOKENS.url_link, goto(`${prefix}link_destination`)),
+      match("[", TOKENS.url_link, goto("link_reference_label")),
+      fallback(leave()),
+    ],
+  };
+
+  const title = TITLE_SUFFIX[prefix];
+  states[`${prefix}link_destination`] = {
+    rules: [
+      // leave() instead of goto("inline_content") so we pop back to
+      // whatever state was wrapping the link — could be inline_content
+      // at the root, or an emphasis body state if the link was inside
+      // `*...*` / `**...**` / etc. using goto would replace the
+      // current frame and leak the intervening emphasis frames,
+      // breaking the reclassifier's style stack.
+      match(")", TOKENS.url_link, leave()),
+      on(EOL, leave()),
+      match('"', TOKENS.url_title, enter(`title_double${title}`)),
+      match("'", TOKENS.url_title, enter(`title_single${title}`)),
+      fallback({ token: TOKENS.url }),
+    ],
+  };
+  return states;
+}
 
 export default define_grammar({
   name: "markdown",
@@ -243,8 +421,8 @@ export default define_grammar({
       rules: [
         on("\n", goto("block_start")),
         ...LINE_SUB_RULES,
-        ...LINK_OPENERS,
-        ...EMPH_OPENERS,
+        ...link_openers("h_"),
+        ...emph_openers("h_"),
         fallback({ token: TOKENS.heading }),
       ],
     },
@@ -258,96 +436,16 @@ export default define_grammar({
       rules: [
         on("\n", goto("block_start")),
         ...LINE_SUB_RULES,
-        ...LINK_OPENERS,
-        ...EMPH_OPENERS,
+        ...link_openers(""),
+        ...emph_openers(""),
         // paragraph text is untokenized — the generator copies it verbatim.
         fallback({}),
       ],
     },
 
-    // -------------------------------------------------------------------
-    // emphasis body states. each closes on its own delimiter and otherwise
-    // allows arbitrary inline content including other emphasis kinds.
-    // the body fallback emits the construct's own class as a base type;
-    // the reclassifier's stack will already contain that class from the
-    // *-open marker, so the reclassifier dedups when building the
-    // compound class list.
-    //
-    // all five bodies share the same rule shape. the only thing that
-    // differs is the close delimiter pattern. sibling emphasis kinds
-    // are allowed as openers because the reclassifier handles nested
-    // composition without any state-machine work.
-    // every body below exits with leave, at a newline it pops without consuming so open spans unwind
-    // -------------------------------------------------------------------
-    bold_star_body: {
-      rules: [
-        match("**", TOKENS.bold_close, leave()),
-        on("\n", leave()),
-        ...NESTED_SUB_RULES,
-        ...LINK_OPENERS,
-        match("__", TOKENS.bold_open, enter("bold_under_body")),
-        match("~~", TOKENS.strike_open, enter("strike_body")),
-        match("*", TOKENS.italic_open, enter("italic_star_body")),
-        match("_", TOKENS.italic_open, enter("italic_under_body")),
-        fallback({ token: TOKENS.bold }),
-      ],
-    },
-
-    bold_under_body: {
-      rules: [
-        match("__", TOKENS.bold_close, leave()),
-        on("\n", leave()),
-        ...NESTED_SUB_RULES,
-        ...LINK_OPENERS,
-        match("**", TOKENS.bold_open, enter("bold_star_body")),
-        match("~~", TOKENS.strike_open, enter("strike_body")),
-        match("*", TOKENS.italic_open, enter("italic_star_body")),
-        match("_", TOKENS.italic_open, enter("italic_under_body")),
-        fallback({ token: TOKENS.bold }),
-      ],
-    },
-
-    italic_star_body: {
-      rules: [
-        match("*", TOKENS.italic_close, leave()),
-        on("\n", leave()),
-        ...NESTED_SUB_RULES,
-        ...LINK_OPENERS,
-        match("**", TOKENS.bold_open, enter("bold_star_body")),
-        match("__", TOKENS.bold_open, enter("bold_under_body")),
-        match("~~", TOKENS.strike_open, enter("strike_body")),
-        match("_", TOKENS.italic_open, enter("italic_under_body")),
-        fallback({ token: TOKENS.italic }),
-      ],
-    },
-
-    italic_under_body: {
-      rules: [
-        match("_", TOKENS.italic_close, leave()),
-        on("\n", leave()),
-        ...NESTED_SUB_RULES,
-        ...LINK_OPENERS,
-        match("**", TOKENS.bold_open, enter("bold_star_body")),
-        match("__", TOKENS.bold_open, enter("bold_under_body")),
-        match("~~", TOKENS.strike_open, enter("strike_body")),
-        match("*", TOKENS.italic_open, enter("italic_star_body")),
-        fallback({ token: TOKENS.italic }),
-      ],
-    },
-
-    strike_body: {
-      rules: [
-        match("~~", TOKENS.strike_close, leave()),
-        on("\n", leave()),
-        ...NESTED_SUB_RULES,
-        ...LINK_OPENERS,
-        match("**", TOKENS.bold_open, enter("bold_star_body")),
-        match("__", TOKENS.bold_open, enter("bold_under_body")),
-        match("*", TOKENS.italic_open, enter("italic_star_body")),
-        match("_", TOKENS.italic_open, enter("italic_under_body")),
-        fallback({ token: TOKENS.strike }),
-      ],
-    },
+    // emphasis bodies and links, for paragraphs and headings
+    ...inline_states(""),
+    ...inline_states("h_"),
 
     // -------------------------------------------------------------------
     // code span body. single-backtick runs only. newline inside an
@@ -362,51 +460,8 @@ export default define_grammar({
       ],
     },
 
-    // -------------------------------------------------------------------
-    // link / image body.
-    //
-    // `[text]` or `![alt]` both enter link_text. on `]`, we dispatch to
-    // link_after_close, which peeks the next character:
-    //   `(`  -> inline link, goto link_destination
-    //   `[`  -> reference link, goto link_reference_label
-    //   else -> shortcut reference (or plain `[text]`), back to parent
-    // -------------------------------------------------------------------
-    link_text: {
-      rules: [
-        match("]", TOKENS.link_text_close, goto("link_after_close")),
-        on("\n", leave()),
-        ...NESTED_SUB_RULES,
-        match("<", TOKENS.autolink_open, enter("autolink_body")),
-        match("&", TOKENS.entity, enter("entity_body")),
-        match("`", TOKENS.code_open, enter("code_body")),
-        ...EMPH_OPENERS,
-        fallback({ token: TOKENS.link_text }),
-      ],
-    },
-
-    link_after_close: {
-      rules: [
-        match("(", TOKENS.url_link, goto("link_destination")),
-        match("[", TOKENS.url_link, goto("link_reference_label")),
-        fallback(leave()),
-      ],
-    },
-
-    link_destination: {
-      rules: [
-        // leave() instead of goto("inline_content") so we pop back to
-        // whatever state was wrapping the link — could be inline_content
-        // at the root, or an emphasis body state if the link was inside
-        // `*...*` / `**...**` / etc. using goto would replace the
-        // current frame and leak the intervening emphasis frames,
-        // breaking the reclassifier's style stack.
-        match(")", TOKENS.url_link, leave()),
-        on("\n", leave()),
-        within('"', '"', TOKENS.url_title, { escape: "\\", multiline: false }),
-        within("'", "'", TOKENS.url_title, { escape: "\\", multiline: false }),
-        fallback({ token: TOKENS.url }),
-      ],
-    },
+    // link title, see link_title_states
+    ...link_title_states,
 
     link_reference_label: {
       rules: [

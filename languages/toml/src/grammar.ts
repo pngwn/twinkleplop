@@ -116,13 +116,17 @@ const COMMENT = { ...within("#", "\n", TOKENS.comment, { multiline: false }), se
 // the shared esc_* sub-machine defined on the grammar below. Literal
 // variants (`'...'` / `'''...'''`) keep using within() because `\` is a
 // plain content char — no escape tokenisation to do.
+//
+// Single-line strings and keys end at a raw line break (LINE_END, or
+// `multiline: false` on within()) so an unclosed quote cannot swallow the file.
+const LINE_END = on(["\n", "\r"], leave());
 const BASIC_STRING = match('"', TOKENS.string, enter("basic_string_body"));
-const LITERAL_STRING = within("'", "'", TOKENS.string);
+const LITERAL_STRING = within("'", "'", TOKENS.string, { multiline: false });
 const ML_BASIC_STRING = match('"""', TOKENS.string, enter("ml_basic_string_body"));
 const ML_LITERAL_STRING = within("'''", "'''", TOKENS.string);
 
 const BASIC_KEY = match('"', TOKENS.property, enter("basic_key_body"));
-const LITERAL_KEY = within("'", "'", TOKENS.property);
+const LITERAL_KEY = within("'", "'", TOKENS.property, { multiline: false });
 const ML_BASIC_KEY = match('"""', TOKENS.property, enter("ml_basic_key_body"));
 const ML_LITERAL_KEY = within("'''", "'''", TOKENS.property);
 
@@ -570,8 +574,9 @@ export default define_grammar({
       rules: [
         match("\\u", TOKENS.string_escape, enter("esc_u4_d1")),
         match("\\U", TOKENS.string_escape, enter("esc_u8_d1")),
-        match("\\", TOKENS.string_escape, enter("esc_simple")),
+        match("\\", TOKENS.string_escape, enter("esc_simple_line")),
         match('"', TOKENS.string, leave()),
+        LINE_END,
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -590,8 +595,9 @@ export default define_grammar({
       rules: [
         match("\\u", TOKENS.string_escape, enter("esc_u4_d1")),
         match("\\U", TOKENS.string_escape, enter("esc_u8_d1")),
-        match("\\", TOKENS.string_escape, enter("esc_simple")),
+        match("\\", TOKENS.string_escape, enter("esc_simple_line")),
         match('"', TOKENS.property, leave()),
+        LINE_END,
         fallback({ token: TOKENS.property }),
       ],
     },
@@ -618,6 +624,12 @@ export default define_grammar({
     // -----------------------------------------------------------------
     esc_simple: {
       rules: [fallback({ token: TOKENS.string_escape, exit: true })],
+    },
+
+    // single-line basic strings have no line continuation, so a `\` before
+    // the break leaves it for the body, which ends the string there
+    esc_simple_line: {
+      rules: [LINE_END, fallback({ token: TOKENS.string_escape, exit: true })],
     },
 
     esc_u4_d1: {

@@ -297,7 +297,10 @@ export const BOOLEAN_SET = new Set(BOOLEAN_LITERALS);
 // ---------------------------------------------------------------------------
 
 const WS = on([" ", "\t", "\n", "\r"]);
-const LINE_CONTINUATION = match("\\\n", TOKENS.operator);
+const LINE_CONTINUATION = match(["\\\r\n", "\\\n"], TOKENS.operator);
+// outside quotes a backslash quotes the next char, so `\"` and `\$` are
+// literal and never open a string or an expansion
+const BACKSLASH = [LINE_CONTINUATION, match("\\", TOKENS.string_escape, enter("unquoted_escape"))];
 const COMMENT = { ...within("#", "\n", TOKENS.comment), seal: true };
 const SINGLE_STRING = within("'", "'", TOKENS.string);
 const ANSI_STRING = within("$'", "'", TOKENS.string, { escape: "\\" });
@@ -323,11 +326,12 @@ const EXPANSIONS = [
   match(SPECIAL_PARAMS, TOKENS.variable),
   // $<letter|_>: 2-char variable token; continuation handled by reclassifier.
   match(VAR_ENTRIES, TOKENS.variable),
-  // bare $ (not followed by anything meaningful).
-  match("$", TOKENS.operator),
 ];
 
-const EXPANSION_ENTRIES = [...DOLLAR_QUOTES, ...EXPANSIONS];
+// bare $ (not followed by anything meaningful).
+const BARE_DOLLAR = match("$", TOKENS.operator);
+
+const EXPANSION_ENTRIES = [...DOLLAR_QUOTES, ...EXPANSIONS, BARE_DOLLAR];
 
 // string openers shared across command/word contexts.
 const STRING_OPENERS = [
@@ -378,7 +382,7 @@ const cmd_context_rules = (rest: boolean) => [
         match("#", TOKENS.comment, enter("heredoc_rest_comment")),
       ]
     : [WS, COMMENT, match(["<<", "<<-"], TOKENS.operator, enter("heredoc_delim"))]),
-  LINE_CONTINUATION,
+  ...BACKSLASH,
   ...EXPANSION_ENTRIES,
   ...STRING_OPENERS,
   // (( before ( so arith command opens first.
@@ -457,7 +461,7 @@ export default define_grammar({
       rules: [
         match("))", TOKENS.punctuation, leave()),
         WS,
-        LINE_CONTINUATION,
+        ...BACKSLASH,
         ...EXPANSION_ENTRIES,
         ...STRING_OPENERS,
         // `(` for grouping inside arithmetic; recurse the same state.
@@ -491,7 +495,7 @@ export default define_grammar({
       rules: [
         match(")", TOKENS.punctuation, leave()),
         WS,
-        LINE_CONTINUATION,
+        ...BACKSLASH,
         ...EXPANSION_ENTRIES,
         ...STRING_OPENERS,
         match("(", TOKENS.punctuation, enter("arith_group")),
@@ -514,7 +518,7 @@ export default define_grammar({
       rules: [
         keyword(["]]"], leave()),
         WS,
-        LINE_CONTINUATION,
+        ...BACKSLASH,
         ...EXPANSION_ENTRIES,
         ...STRING_OPENERS,
         // `=~` regex match (rhs tokenized as plain words — limitation).
@@ -580,8 +584,10 @@ export default define_grammar({
         // recognized backslash escapes per the manual: \$ \` \" \\ \<newline>.
         // other backslash sequences are literal per bash semantics.
         match(["\\$", "\\`", '\\"', "\\\\", "\\\n"], TOKENS.string_escape),
-        // expansions inside the string.
-        ...EXPANSION_ENTRIES,
+        // expansions inside the string. `$'` and `$"` quote nothing here,
+        // so `"a$"` is a `$` and the closing quote, not a new string, and a
+        // `$` that starts no expansion is string text
+        ...EXPANSIONS,
         // backtick command substitution (atomic — see limitation).
         BACKTICK_STRING,
         fallback({ token: TOKENS.string }),
@@ -745,12 +751,18 @@ export default define_grammar({
         on("\n", leave()),
         match(["\\$", "\\`", "\\\\"], TOKENS.string_escape),
         ...EXPANSIONS,
+        BARE_DOLLAR,
         BACKTICK_STRING,
         fallback({ token: TOKENS.string }),
       ],
     },
     heredoc_body_raw: {
       rules: [on("\n", leave()), fallback({ token: TOKENS.string })],
+    },
+
+    // the one char after an unquoted `\`, joined to it as one escape
+    unquoted_escape: {
+      rules: [fallback({ token: TOKENS.string_escape, exit: true })],
     },
 
     // ===================================================================
@@ -760,7 +772,7 @@ export default define_grammar({
       rules: [
         match("}", TOKENS.punctuation, leave()),
         WS,
-        LINE_CONTINUATION,
+        ...BACKSLASH,
         // nested expansions on rhs.
         ...EXPANSION_ENTRIES,
         ...STRING_OPENERS,
