@@ -1046,26 +1046,56 @@ export const test = [
 	{
 		"type": "string",
 		"start": 2697,
-		"end": 2785,
-		"match": "''''\n\n# From tests/valid/string/multiline-quotes.toml: apostrophe-edge-cases\nlit_one = '"
+		"end": 2701,
+		"match": "''''"
+	},
+	{
+		"type": "comment",
+		"start": 2703,
+		"end": 2774,
+		"match": "# From tests/valid/string/multiline-quotes.toml: apostrophe-edge-cases\n"
+	},
+	{
+		"type": "property",
+		"start": 2774,
+		"end": 2781,
+		"match": "lit_one"
+	},
+	{
+		"type": "operator",
+		"start": 2782,
+		"end": 2783,
+		"match": "="
 	},
 	{
 		"type": "string",
-		"start": 2785,
+		"start": 2784,
 		"end": 2797,
-		"match": "'''one quote"
+		"match": "''''one quote"
 	},
 	{
 		"type": "string",
 		"start": 2797,
-		"end": 2813,
-		"match": "''''\nlit_two = '"
+		"end": 2801,
+		"match": "''''"
+	},
+	{
+		"type": "property",
+		"start": 2802,
+		"end": 2809,
+		"match": "lit_two"
+	},
+	{
+		"type": "operator",
+		"start": 2810,
+		"end": 2811,
+		"match": "="
 	},
 	{
 		"type": "string",
-		"start": 2813,
+		"start": 2812,
 		"end": 2827,
-		"match": "''''two quotes"
+		"match": "'''''two quotes"
 	},
 	{
 		"type": "string",
