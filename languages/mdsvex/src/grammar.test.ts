@@ -340,3 +340,81 @@ describe("stack balance", () => {
     ]);
   });
 });
+
+describe("quotes end where they should", () => {
+  // positions differ between the two inputs, so compare type and text
+  const from = (input: string, cut: number) =>
+    get_tokens(input)
+      .filter((token) => token.start >= cut)
+      .map((token) => [token.type, token.match]);
+
+  it.each([
+    ["<p>{'oops", "}</p>"],
+    ['<p>{"oops', "}</p>"],
+    ["<button onclick={() => f('oops", ")}>x</button>"],
+    ["{#if a === 'oops", "}x{/if}"],
+  ])("an unclosed string in %j ends at the line break, not the expression", (first, second) => {
+    const quote = first.includes('"') ? '"' : "'";
+    for (const eol of ["\n", "\r\n"]) {
+      const rest = `${eol}${second}\n<p>hi</p>`;
+      const open = `${first}${rest}`;
+      const closed = `${first}${quote}${rest}`;
+      expect(from(open, first.length)).toEqual(from(closed, first.length + 1));
+    }
+  });
+
+  it.each([
+    ['<p>{`a "b\nc" d`}</p>'],
+    ["<p class={`x 'y\nz' w`}>q</p>"],
+    ["<p>{`Don't\nstop`}</p>"],
+    ['<p>{`a \\` "b\nc" d`}</p>'],
+    ["<p>{`a ${`b}`} c`}</p>"],
+    ["<p>{`a ${f({ b: `'c\n${d}` })} e`}</p>"],
+    ["{#if `a 'b\nc'`}x{/if}"],
+  ])("a template literal in %j closes where its backtick does", (src) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const head = src.replaceAll("\n", eol);
+      const close = head.lastIndexOf("`") + 1;
+      const next = "<p>{y}</p> _b_";
+      const input = `${head}${eol}${eol}${next}`;
+      expect(get_tokens(input).find((token) => token.start === close)).toMatchObject({
+        type: "expression",
+        match: "}",
+      });
+      expect(from(input, input.length - next.length)).toEqual(pairs(next));
+    }
+  });
+
+  it.each([
+    ["<p>{", "s.replace(/`/g, '')", "}</p>"],
+    ["<p>{", "s.split(/[`'/}]/)", "}</p>"],
+    ["", "{a ? /`/ : /'/", "}"],
+    ["<p class={", "/'/.test(s) ? 'a' : 'b'", "}>q</p>"],
+    ["{#if ", "/`/.test(s)", "}x{/if}"],
+    ["<p>{", "(a + b) / 2 / c", "}</p>"],
+    ["<p>{", "count++ / 2", "}</p>"],
+    ["<p>{", "of / 2", "}</p>"],
+    ["<p>{", "xéin / 2", "}</p>"],
+    ["<p>{", "x as Foo<Bar> / 2", "}</p>"],
+    ["<p>{", "f<T> / 2", "}</p>"],
+    ["<p>{", "x, /a/ / 2", "}<b>{z}</b>"],
+    ["<p>{", "x, /a/gi / 2", "}<b>{z}</b>"],
+  ])("a regex or a division in %j%j%j ends where it should", (open, body, close) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const next = "<div>hi</div>\n\n# Title\n\n*text* _b_";
+      const input = `${open}${body}${close}${eol}${next}`;
+      expect(from(input, input.length - next.length)).toEqual(pairs(next));
+    }
+  });
+
+  it.each([[':a[b](c="oops'], [":a[b](c='oops"], ['::a[b](c="oops']])(
+    "an unclosed directive value in %s ends at the line break",
+    (head) => {
+      for (const eol of ["\n", "\r\n"]) {
+        const next = "next _b_";
+        const input = `${head}${eol}${next}`;
+        expect(from(input, input.length - next.length)).toEqual(pairs(next));
+      }
+    },
+  );
+});

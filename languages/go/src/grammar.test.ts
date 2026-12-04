@@ -70,3 +70,46 @@ describe("stack balance", () => {
     ]);
   });
 });
+
+describe("strings end at the line break", () => {
+  // positions differ between the two inputs, so compare type and text
+  const after_break = (input: string) => {
+    const cut = input.indexOf("\n") + 1;
+    return get_tokens(input)
+      .filter((t) => t.start >= cut)
+      .map((t) => [t.type, input.slice(t.start, t.end)]);
+  };
+  const alone = (line: string) => get_tokens(line).map((t) => [t.type, line.slice(t.start, t.end)]);
+
+  // go has no line continuation, a backslash before the break ends there too
+  it.each([['a := "oops'], ["a := 'x"], ['a := "x\\'], ['a := "oops\r']])(
+    "an unclosed string on %j leaves the next line alone",
+    (first) => {
+      const second = "b := 1";
+      expect(after_break(`${first}\n${second}`)).toEqual(alone(second));
+    },
+  );
+
+  // the spec bans only a newline (U+000A) in these literals, so a raw cr is text
+  it.each([['a := "x\ry"'], ["a := 'x\ry'"], ['a := "x\\\ry"']])(
+    "a raw cr in %j is part of the string",
+    (input) => {
+      const strings = get_tokens(input).filter(
+        (t) => t.type === "string" || t.type === "string_escape",
+      );
+      expect(strings.map((t) => input.slice(t.start, t.end)).join("")).toBe(input.slice(5));
+    },
+  );
+
+  it("an unclosed string in a crlf file takes the cr and ends at the lf", () => {
+    const input = 'a := "oops\r\nb := 1';
+    const strings = get_tokens(input).filter((t) => t.type === "string");
+    expect(strings.map((t) => input.slice(t.start, t.end))).toEqual(['"oops\r']);
+  });
+
+  it("raw strings still cross lines", () => {
+    const input = "a := `x\ny`";
+    const raw = get_tokens(input).filter((t) => t.type === "string");
+    expect(raw.map((t) => input.slice(t.start, t.end)).join("")).toBe("`x\ny`");
+  });
+});
