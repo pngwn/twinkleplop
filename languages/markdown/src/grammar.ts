@@ -176,6 +176,27 @@ function title_body(quote: string, next?: string): GrammarState {
   };
 }
 
+// the line break, taken one char at a time so it joins the title token, then
+// the next line's start (title_line_start, or title_line_start_q in a block
+// quote)
+function title_break_states(suffix: "" | "_q"): Record<string, GrammarState> {
+  return {
+    [`title_break${suffix}`]: {
+      rules: [
+        match("\n", TOKENS.url_title, goto(`title_line_start${suffix}`)),
+        match("\r", TOKENS.url_title, goto(`title_break_cr${suffix}`)),
+        fallback(leave()),
+      ],
+    },
+    [`title_break_cr${suffix}`]: {
+      rules: [
+        match("\n", TOKENS.url_title, goto(`title_line_start${suffix}`)),
+        fallback(goto(`title_line_start${suffix}`)),
+      ],
+    },
+  };
+}
+
 // the link title states, mdsvex takes them by name. a title in a paragraph
 // (title_double, title_single) runs over line breaks, as commonmark lets it,
 // and ends before a blank line or a line that starts a block quote. a title
@@ -206,23 +227,11 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
   // the input ends in a blank line, it is read from block_start
   title_eof_end: { rules: [fallback(goto("block_start"))] },
 
-  // the line break, taken one char at a time so it joins the title token
-  title_break: {
-    rules: [
-      match("\n", TOKENS.url_title, goto("title_line_start")),
-      match("\r", TOKENS.url_title, goto("title_break_cr")),
-      fallback(leave()),
-    ],
-  },
-  title_break_cr: {
-    rules: [
-      match("\n", TOKENS.url_title, goto("title_line_start")),
-      fallback(goto("title_line_start")),
-    ],
-  },
-  // a title in a block quote goes on after the `>` markers of the next line
+  ...title_break_states(""),
+  // the probe ended the title at a `>`, so the spaces before the text are
+  // the title's, and join its token
   title_line_start: {
-    rules: [match(">", TOKENS.blockquote_marker), on([" ", "\t"]), fallback(leave())],
+    rules: [match([" ", "\t"], TOKENS.url_title), fallback(leave())],
   },
 };
 
@@ -234,7 +243,13 @@ const quoted_title_states: Readonly<Record<string, GrammarState>> = {
   title_next_quoted_line: {
     mode: "probe",
     fallback: "title_eof_end",
-    rules: [on(EOL, goto("title_end")), on([" ", "\t", ">"]), fallback(enter("title_break"))],
+    rules: [on(EOL, goto("title_end")), on([" ", "\t", ">"]), fallback(enter("title_break_q"))],
+  },
+  ...title_break_states("_q"),
+  // the title goes on after the `>` markers of the next line. the spaces
+  // around them belong to the markers, so they get no token
+  title_line_start_q: {
+    rules: [match(">", TOKENS.blockquote_marker), on([" ", "\t"]), fallback(leave())],
   },
 };
 
