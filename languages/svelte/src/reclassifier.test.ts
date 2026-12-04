@@ -112,6 +112,27 @@ describe("Svelte language — `{expression}` interpolations", () => {
     const block = enrich("{#if a}b{/if}").filter((t) => t.value === "/");
     expect(block.map((t) => t.type)).toEqual(["punctuation"]);
   });
+
+  it("the as of an each block stays a keyword after a line break", () => {
+    const as_of = (src: string) =>
+      enrich(src)
+        .filter((t) => t.value === "as")
+        .map((t) => t.type);
+    for (const br of ["\n", "\n  // c\n", "\n  /* c */\n", "\u2028"]) {
+      expect(as_of(`{#each xs${br} as item}{item}{/each}`)).toEqual(["keyword"]);
+      expect(as_of(`{#each f(a)${br}as { as }, i (i)}{as}{/each}`)).toEqual([
+        "keyword",
+        "identifier",
+        "identifier",
+      ]);
+      expect(as_of(`{#each as / 2${br}as item}{item}{/each}`)).toEqual(["identifier", "keyword"]);
+    }
+    // the key holds a `}` in a regex, which ends the head early, and a name spelled as after it
+    expect(as_of(`{#each xs as item (/(}|')/g.test(s) +"{)$" > as)}{item}{/each}`)).toEqual([
+      "keyword",
+      "identifier",
+    ]);
+  });
 });
 
 describe("Svelte language — non-ascii content", () => {
