@@ -30,7 +30,7 @@ let scratch_tokens = new Uint32Array(4096);
 const FALLBACK_RULE = 255;
 
 // a failed probe's key, 24 bits for the state and rule under the position, exact
-// for every input length since 2^29 * 2^24 stays within 2^53
+// for inputs below 2^29 chars since 2^29 * 2^24 stays within 2^53
 function probe_key(pos: number, state: number, rule: number): number {
   return pos * 0x1000000 + ((state << 8) | rule);
 }
