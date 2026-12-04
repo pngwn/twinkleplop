@@ -254,6 +254,40 @@ describe("TSX regex after a value", () => {
   });
 });
 
+describe("TSX keywords and names around a regex", () => {
+  const kind = (src: string, word: string) => type_of(src, word);
+
+  // each line, a word in it and the kind that word must read as
+  const cases = [
+    ["{{while(/x/ / 2)1}}", "while", "keyword"],
+    ["{ { while (a) b; } }", "while", "keyword"],
+    ["if (a) { { for (;;) b; } }", "for", "keyword"],
+    ["f(class { m() {} });\nif (a) { while (b) c; }", "while", "keyword"],
+    ["switch (class {}) { case (1): break; }", "case", "keyword"],
+    ["x = `${{ a: 1 }.a}`;", "a", "property"],
+    ["x = { while(a) {} };", "while", "function"],
+    ["f(/a/, async);", "async", "identifier"],
+    ["x = async > {};", "async", "identifier"],
+    ["x = async / 2;", "async", "identifier"],
+    ["x = [async];", "async", "identifier"],
+    ["async function f() {}", "async", "keyword"],
+    ["const f = async (x) => x;", "async", "keyword"],
+    ["const f = async x => x;", "async", "keyword"],
+    ["class A { async *g() {} }", "async", "keyword"],
+    ["class A { async [k]() {} }", "async", "keyword"],
+    ["class A { async #m() {} }", "async", "keyword"],
+    ["f(/a/, module);", "module", "identifier"],
+    ["x = module.id / 2;", "module", "identifier"],
+    ['declare module "a" {}', "module", "keyword"],
+    ["module A {}", "module", "keyword"],
+    ["const f = async <T,>(x: T) => x;", "async", "keyword"],
+  ];
+
+  it("reads each word by what follows it", () => {
+    expect(cases.map(([src, word]) => [src, word, kind(src, word)])).toEqual(cases);
+  });
+});
+
 describe("TSX element type arguments", () => {
   function tokens_of(input: string): string[] {
     const result = language(input);
