@@ -68,6 +68,7 @@ import {
 } from "@twinkleplop/core";
 import { CONTROL_HEAD_KEYWORDS, REGEX_PRECEDING_KEYWORDS } from "@twinkleplop/javascript";
 
+import type { GrammarRule, GrammarState } from "@twinkleplop/core";
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
 
@@ -100,9 +101,19 @@ const ATTR_NAME_CHARS = range([
   ["_", "_"],
 ]);
 
-// Block keyword bodies (no sigil). The compiler sorts each first-char bucket
-// by descending length, so `else if` beats the `else` of block_keyword.
-const BLOCK_KEYWORDS = ["if", "each", "await", "key", "snippet", "else if", "then", "catch"];
+// Block keyword bodies (no sigil). Within a single match() the compiler
+// sorts descending-length per first-char bucket, so `else if` beats `else`.
+const BLOCK_KEYWORDS = [
+  "if",
+  "each",
+  "await",
+  "key",
+  "snippet",
+  "else if",
+  "else",
+  "then",
+  "catch",
+];
 
 // At-directive keyword bodies (no sigil).
 const AT_DIRECTIVES = ["html", "const", "debug", "render"];
@@ -159,166 +170,74 @@ const BEFORE_REGEX = [..."(,=:[&|?;+-*%<>~^"];
 
 const COMMENTS = [within("/*", "*/", RAW, { multiline: true }), within("//", "\n", RAW)];
 
-// the text after a `/` that may start a regex or divide (the `name_either`
-// states and expression_either_brace) reads as it did before regexes were
-// told apart: comments are skipped and braces nest, even across lines. Only
-// a quote differs: it opens a string only when the string closes on its
-// line, as in valid code, and is text otherwise
-const EITHER_RULES = [
-  ...COMMENTS,
-  on('"', enter("expression_either_double")),
-  on("'", enter("expression_either_single")),
-  match("{", RAW, enter("expression_either_brace")),
-];
+const LINE_BREAK = ["\n", "\r"];
 
-// The states of an outermost `{…}` (expression_body) and a nested one
-// (expression_brace), named from `name`. They skip strings, template
-// literals, regex literals and comments, so a `}` in them does not close the
-// expression and a quote in a regex opens nothing.
+// the escapes that change how a string, regex or template literal reads. Any
+// other `\x` reads as two plain chars. CRLF after a backslash is one break
+const STRING_ESCAPES = ["\\\\", '\\"', "\\'", "\\\r\n", "\\\n", "\\\r"];
+const REGEX_ESCAPES = ["\\\\", "\\/", "\\[", "\\]"];
+const CLASS_ESCAPES = ["\\\\", "\\]"];
+const TEMPLATE_ESCAPES = ["\\\\", "\\`", "\\$"];
+
+// The expression states.
+//
+// expression_body holds the `{` of an expression and emits its closing `}`.
+// Before an expression is read, a probe (the `expression_probe` states)
+// reads it ahead the way the `expression_*` states would. When it reaches the
+// closing `}` with every `/` known to be a regex or a division, the
+// expression is read by the `expression_*` states: `'` and `"` strings end
+// at their line, and template literals, regex literals and comments are
+// skipped, so a `}`, quote or backtick in them does not close the
+// expression. Otherwise the expression is read by expression_plain, as it was
+// before regexes and template literals were told apart: braces nest, `'` and
+// `"` strings may cross lines, and a backtick or a `/` opens nothing. That
+// happens when the probe meets:
+//
+//   - a `/` after a `}`, a `)`, a `>` that follows a value, or `of`, which
+//     may start a regex (`if (a) /re/`, `a > /re/`) or divide (`(a) / 2`,
+//     `f<T> / 2`),
+//   - a nested `{`, or a `${` hole in a template literal.
+//
+// The probe cannot count nested braces, since a probe state cannot take one
+// char and move on. So an expression either reads in full the new way or in
+// full the old way, and the new way never reads an expression the old way
+// read right in a different place.
 //
 // A `/` is a regex where an expression may start (`name`, as the javascript
-// grammar's regex_allow), and a division after a value (`name_value`) or in a
-// word (`name_word`). Only the operators and keywords that come before an
-// expression lead back to `name`, so when it is unclear the `/` is a
-// division, as it was before regexes were skipped. A regex (`name_regex`) is
-// a value, so after it and its flags a `/` divides. The `>` of `=>` and `>=`
-// comes after `=`, in `name`.
-//
-// A `'` or `"` string ends at a raw line break, as in JavaScript, so an
-// unclosed quote cannot hold the expression open to the end of the file, and
-// so does a regex. A template literal may cross lines and holds `${…}`
-// holes, so it gets its own state.
-//
-// A statement follows the `)` of an `if`, `while`, `for` (also
-// `for await`) or `with` head, so a `/` there is a regex. The head's parens
-// are an expression_paren, which
-// tracks nested parens, and it pops back to `name`. In `name_value` a word
-// that starts with `i`, `w` or `f` is read from `name`, which reads it the
-// same way but also knows these heads.
-//
-// After a `.`, `?.` or `#` comes a member or private name (`name_member`),
-// even past spaces, line breaks and comments, and it is never a keyword, so
-// `a. return / 2` and `this.#if(a) / 2` divide.
-//
-// After a `}`, a `>` that follows a value, `++`, `--`, `+-`, `-+` or `of`, a
-// `/` may start a regex (`if (a) {} /re/`, `a > /re/`) or divide
-// (`{ a: 1 }.a / 2`, `f<T> / 2`, `a++ / 2`). These lead to `name_maybe`, and
-// a `/` there leads to `name_either`, which reads the rest of the expression
-// (in parens, the rest of the parens) as the grammar did before it told
-// regexes apart (see EITHER_RULES): a backtick and a `/` open nothing. A
-// template literal after a division may cross lines, so the rest of the line
-// would not do.
-function expression_states(name: string, close: string, closer = "}") {
-  const value = `${name}_value`;
-  const word = `${name}_word`;
-  const member = `${name}_member`;
-  const sign = `${name}_sign`;
-  const regex = `${name}_regex`;
-  const maybe = `${name}_maybe`;
-  const either = `${name}_either`;
-  const close_rule = match(closer, close, leave());
-  // in parens, a nested `(` is pushed from `value`, so after its `)` a `/`
-  // divides, as after any value
-  const parens = closer === ")";
-  return {
-    [name]: {
-      rules: [
-        close_rule,
-        ...COMMENTS,
-        match("/", RAW, goto(regex)),
-        keyword(CONTROL_HEAD_KEYWORDS, enter("expression_head"), RAW),
-        keyword(KEYWORDS_BEFORE_REGEX, {}, RAW),
-        keyword(["of"], goto(maybe), RAW),
-        match(IDENTIFIER_CHARS, RAW, goto(word)),
-        match("#", RAW, goto(member)),
-        ...(parens ? [on("(", goto(value))] : []),
-        match([...BEFORE_REGEX, "!", ...WHITESPACE], RAW),
-        fallback(goto(value)),
-      ],
-    },
-    [value]: {
-      rules: [
-        close_rule,
-        ...COMMENTS,
-        match("/", RAW, goto(name)),
-        keyword(KEYWORDS_BEFORE_REGEX, goto(name), RAW),
-        keyword(["of"], goto(maybe), RAW),
-        on(["i", "w", "f"], goto(name)),
-        ...(parens ? [match("(", RAW, enter(name))] : []),
-        match(IDENTIFIER_CHARS, RAW, goto(word)),
-        match([".", "#"], RAW, goto(member)),
-        match(["+", "-"], RAW, goto(sign)),
-        match(">", RAW, goto(maybe)),
-        match(
-          BEFORE_REGEX.filter((char) => char !== "+" && char !== "-" && char !== ">"),
-          RAW,
-          goto(name),
-        ),
-        match("`", RAW, enter("expression_template")),
-        match('"', RAW, enter("expression_string_double")),
-        match("'", RAW, enter("expression_string_single")),
-        on("{", goto(maybe)),
-        fallback({ token: RAW }),
-      ],
-    },
-    [word]: {
-      rules: [match(IDENTIFIER_CHARS, RAW), fallback(goto(value))],
-    },
-    [member]: {
-      rules: [
-        ...COMMENTS,
-        match([...WHITESPACE, "#"], RAW),
-        match(IDENTIFIER_CHARS, RAW, goto(word)),
-        fallback(goto(value)),
-      ],
-    },
-    // a `+` or `-` after a value: a second one makes `++`, `--`, `+-` or
-    // `-+`, and a `/` after those may start a regex or divide. anything else
-    // starts an expression. one char at a time, so the expression stays one
-    // token
-    [sign]: {
-      rules: [match(["+", "-"], RAW, goto(maybe)), fallback(goto(name))],
-    },
-    // a nested `{…}` is pushed from here, so after its `}` this state reads
-    // the `/`, as after a `>` and the others above
-    [maybe]: {
-      rules: [
-        close_rule,
-        ...COMMENTS,
-        match("/", RAW, goto(either)),
-        match("{", RAW, enter("expression_brace")),
-        match(WHITESPACE, RAW),
-        fallback(goto(value)),
-      ],
-    },
-    // in parens, a `(` or `)` in a regex would end the head in the wrong
-    // place, so here parens nest and a regex escape and class are skipped
-    [either]: {
-      rules: [
-        close_rule,
-        ...(parens
-          ? [
-              match("(", RAW, enter(either)),
-              match("\\", RAW, enter("expression_regex_escape")),
-              match("[", RAW, enter("expression_regex_class")),
-            ]
-          : []),
-        ...EITHER_RULES,
-        fallback({ token: RAW }),
-      ],
-    },
-    // a regex literal. it ends at its closing unescaped `/` outside a `[…]`
-    // class, then its flags are a word, or before the line break
-    [regex]: {
-      rules: [
-        match("/", RAW, goto(word)),
-        match("\\", RAW, enter("expression_regex_escape")),
-        match("[", RAW, enter("expression_regex_class")),
-        on(["\n", "\r"], goto(name)),
-        fallback({ token: RAW }),
-      ],
-    },
-  };
+// grammar's regex_allow), and a division after a value (`value`). A regex is
+// a value, so after it and its flags a `/` divides. After a `.`, `?.` or `#`
+// comes a member or private name, even past spaces, line breaks and comments,
+// and it is never a keyword, so `a. return / 2` and `this.#if / 2` divide.
+
+// the old reading of an expression, see expression_plain
+const PLAIN_RULES = [
+  within('"', '"', RAW, { escape: "\\", multiline: true }),
+  within("'", "'", RAW, { escape: "\\", multiline: true }),
+  ...COMMENTS,
+  match("{", RAW, enter("expression_plain_brace")),
+  fallback({ token: RAW }),
+];
+
+// after a value these lead to a regex. `>` may also close type arguments
+// (`f<T> / 2`), see expression_probe_maybe
+const BEFORE_REGEX_AFTER_VALUE = BEFORE_REGEX.filter((char) => char !== ">");
+
+// after `of` (a name outside a `for` head) a `/` may divide or start a regex.
+// After `if`, `while`, `for` or `with` comes their head, and a `/` right after
+// one is a name divided
+const MAYBE_KEYWORDS = ["of", ...CONTROL_HEAD_KEYWORDS];
+
+const PROBE_COMMENTS = [
+  on("/*", enter("expression_probe_block_comment")),
+  on("//", enter("expression_probe_line_comment")),
+];
+
+function probe_states(states: Record<string, GrammarRule[]>): Record<string, GrammarState> {
+  const out: Record<string, GrammarState> = {};
+  for (const [name, rules] of Object.entries(states)) {
+    out[name] = { mode: "probe", fallback: "expression_plain", rules };
+  }
+  return out;
 }
 
 /** @type {import("@twinkleplop/core").Grammar} */
@@ -365,32 +284,7 @@ export default define_grammar({
     block_keyword: {
       rules: [
         match(BLOCK_KEYWORDS, TOKENS.svelte_block, goto("expression_body")),
-        match("else", TOKENS.svelte_block, goto("block_else")),
         fallback(goto("expression_body")),
-      ],
-    },
-
-    // -------------------------------------------------------------------
-    // block_else, block_else_gap, block_else_if — `else` then a gap of any
-    // spaces, tabs and line breaks then `if` is one `else if` keyword, as
-    // Svelte reads it. The probe looks past the gap for the `if`, and
-    // block_else_if takes the gap and the `if` one char at a time, so the
-    // keyword stays one token
-    // -------------------------------------------------------------------
-    block_else: {
-      rules: [on(WHITESPACE, goto("block_else_gap")), fallback(goto("expression_body"))],
-    },
-
-    block_else_gap: {
-      mode: "probe",
-      fallback: "expression_body",
-      rules: [on(WHITESPACE), on("if", goto("block_else_if")), fallback(goto("expression_body"))],
-    },
-
-    block_else_if: {
-      rules: [
-        match("f", TOKENS.svelte_block, goto("expression_body")),
-        match([...WHITESPACE, "i"], TOKENS.svelte_block),
       ],
     },
 
@@ -622,158 +516,240 @@ export default define_grammar({
     },
 
     // -------------------------------------------------------------------
-    // expression_body — inside `{…}` at the outermost level
+    // expression_body — the `{…}` of an expression
     // -------------------------------------------------------------------
     //
-    // A single `}` closes this state and pops back to wherever the `{`
-    // was pushed from (content, tag_attrs, or an attr_string_*).
-    // Nested `{…}` pushes an expression_brace which only pops one
-    // level on its `}`.
-    ...expression_states("expression_body", TOKENS.expression),
+    // It is pushed from wherever the `{` was read (content, tag_attrs, an
+    // attr_string_*, a block or directive keyword) and emits the closing
+    // `}`. The probe below picks how the body between reads; the body states
+    // pop back here before the `}`.
+    expression_body: {
+      rules: [match("}", TOKENS.expression, leave()), fallback(goto("expression_probe"))],
+    },
 
     // -------------------------------------------------------------------
-    // expression_brace — nested `{…}` inside an expression
+    // expression_plain, expression_plain_brace — the old reading
     // -------------------------------------------------------------------
-    ...expression_states("expression_brace", RAW),
+    expression_plain: {
+      rules: [on("}", leave()), ...PLAIN_RULES],
+    },
+
+    expression_plain_brace: {
+      rules: [match("}", RAW, leave()), ...PLAIN_RULES],
+    },
 
     // -------------------------------------------------------------------
-    // expression_head — after `if`, `while`, `for` or `with`, up to `(`
+    // expression_name … expression_string_single — the new reading
     // -------------------------------------------------------------------
-    //
-    // It is pushed from an expression's `name` state and becomes the
-    // expression_paren of the head, whose `)` pops back there.
-    expression_head: {
+    expression_name: {
       rules: [
-        match(WHITESPACE, RAW),
-        // `for await (…)`
-        keyword(["await"], {}, RAW),
-        match("(", RAW, goto("expression_paren")),
-        fallback(leave()),
+        on("}", leave()),
+        ...COMMENTS,
+        match("/", RAW, goto("expression_regex")),
+        keyword(KEYWORDS_BEFORE_REGEX, {}, RAW),
+        match(IDENTIFIER_CHARS, RAW, goto("expression_word")),
+        match("#", RAW, goto("expression_member")),
+        match([...BEFORE_REGEX, "!", ...WHITESPACE], RAW),
+        fallback(goto("expression_value")),
       ],
     },
 
-    // the parens of a head, and the parens nested in them
-    ...expression_states("expression_paren", RAW, ")"),
-
-    // -------------------------------------------------------------------
-    // expression_regex_class, expression_regex_escape — the `[…]` class and
-    // the escapes of a regex literal, pushed from each expression's
-    // `name_regex` state
-    // -------------------------------------------------------------------
-    expression_regex_class: {
+    // a `>` or `)` here is followed by no `/`, or the probe would have
+    // picked the old reading, so it stays a value
+    expression_value: {
       rules: [
-        match("]", RAW, leave()),
-        match("\\", RAW, enter("expression_regex_escape")),
-        on(["\n", "\r"], leave()),
+        on("}", leave()),
+        ...COMMENTS,
+        match("/", RAW, goto("expression_name")),
+        keyword(KEYWORDS_BEFORE_REGEX, goto("expression_name"), RAW),
+        match("...", RAW, goto("expression_name")),
+        match(IDENTIFIER_CHARS, RAW, goto("expression_word")),
+        match([".", "#"], RAW, goto("expression_member")),
+        match(["++", "--"], RAW),
+        match(BEFORE_REGEX_AFTER_VALUE, RAW, goto("expression_name")),
+        match("`", RAW, enter("expression_template")),
+        match('"', RAW, enter("expression_string_double")),
+        match("'", RAW, enter("expression_string_single")),
         fallback({ token: RAW }),
       ],
     },
 
-    expression_regex_escape: {
-      rules: [on(["\n", "\r"], leave()), fallback({ token: RAW, exit: true })],
+    expression_word: {
+      rules: [match(IDENTIFIER_CHARS, RAW), fallback(goto("expression_value"))],
     },
 
-    // -------------------------------------------------------------------
-    // expression_template — a template literal inside an expression
-    // -------------------------------------------------------------------
-    //
-    // It may cross lines, so a quote in it may pair with one on a later
-    // line. A `${` hole is an expression_brace, so its strings, braces and
-    // nested template literals are skipped the same way.
+    expression_member: {
+      rules: [
+        ...COMMENTS,
+        match([...WHITESPACE, "#"], RAW),
+        match(IDENTIFIER_CHARS, RAW, goto("expression_word")),
+        fallback(goto("expression_value")),
+      ],
+    },
+
+    // a regex literal ends at its closing unescaped `/` outside a `[…]`
+    // class, then its flags are a word, or before the line break
+    expression_regex: {
+      rules: [
+        match(REGEX_ESCAPES, RAW),
+        match("/", RAW, goto("expression_word")),
+        match("[", RAW, enter("expression_regex_class")),
+        on(LINE_BREAK, goto("expression_name")),
+        fallback({ token: RAW }),
+      ],
+    },
+
+    expression_regex_class: {
+      rules: [
+        match(CLASS_ESCAPES, RAW),
+        match("]", RAW, leave()),
+        on(LINE_BREAK, leave()),
+        fallback({ token: RAW }),
+      ],
+    },
+
+    // a template literal may cross lines. one with a `${` hole is read the
+    // old way
     expression_template: {
-      rules: [
-        match("`", TOKENS.raw_svelte_expression, leave()),
-        // one char at a time, so the hole stays in one token with its text
-        match("$", TOKENS.raw_svelte_expression, enter("expression_template_dollar")),
-        match("\\", TOKENS.raw_svelte_expression, enter("expression_template_escape")),
-        fallback({ token: TOKENS.raw_svelte_expression }),
-      ],
+      rules: [match(TEMPLATE_ESCAPES, RAW), match("`", RAW, leave()), fallback({ token: RAW })],
     },
 
-    expression_template_dollar: {
-      rules: [
-        match("{", TOKENS.raw_svelte_expression, goto("expression_brace")),
-        fallback(leave()),
-      ],
-    },
-
-    expression_template_escape: {
-      rules: [fallback({ token: TOKENS.raw_svelte_expression, exit: true })],
-    },
-
-    // -------------------------------------------------------------------
-    // expression_string_double, expression_string_single — a `"` or `'`
-    // string in an expression. It ends at its quote or before a raw line
-    // break, and a backslash carries it over a break, CRLF included
-    // -------------------------------------------------------------------
+    // a `"` or `'` string ends at its quote or before a raw line break, and a
+    // backslash carries it over a break, CRLF included
     expression_string_double: {
       rules: [
-        match("\\", RAW, enter("expression_string_escape")),
+        match(STRING_ESCAPES, RAW),
         match('"', RAW, leave()),
-        on(["\n", "\r"], leave()),
+        on(LINE_BREAK, leave()),
         fallback({ token: RAW }),
       ],
     },
 
     expression_string_single: {
       rules: [
-        match("\\", RAW, enter("expression_string_escape")),
+        match(STRING_ESCAPES, RAW),
         match("'", RAW, leave()),
-        on(["\n", "\r"], leave()),
+        on(LINE_BREAK, leave()),
         fallback({ token: RAW }),
       ],
     },
 
-    expression_string_escape: {
-      rules: [
-        match("\r", RAW, goto("expression_string_escape_cr")),
-        fallback({ token: RAW, exit: true }),
+    // -------------------------------------------------------------------
+    // expression_probe … — read the expression ahead, emitting nothing
+    // -------------------------------------------------------------------
+    //
+    // They mirror the states above. A probe state cannot take one char and
+    // move to another state, so a char that ends one is taken by the next:
+    // expression_probe_slash takes the `/` of a division, and
+    // expression_probe_end the closing quote, backtick or `]`. The closing
+    // `}` picks the new reading, and a `{`, a `${` or a `/` in
+    // expression_probe_maybe the old one, and so does the end of the input.
+    ...probe_states({
+      expression_probe: [
+        on("}", enter("expression_name")),
+        on("{", enter("expression_plain")),
+        ...PROBE_COMMENTS,
+        on("/", goto("expression_probe_regex_open")),
+        keyword(KEYWORDS_BEFORE_REGEX, {}, RAW),
+        keyword(MAYBE_KEYWORDS, goto("expression_probe_maybe"), RAW),
+        on([...BEFORE_REGEX, "!", ...WHITESPACE]),
+        fallback(goto("expression_probe_value")),
       ],
-    },
-
-    expression_string_escape_cr: {
-      rules: [match("\n", RAW, leave()), fallback(leave())],
-    },
-
-    // -------------------------------------------------------------------
-    // expression_either_double, expression_either_single,
-    // expression_either_quote — a quote in a `name_either` state. It may be
-    // text in a regex, so it opens a string only when the string closes on
-    // its line. The probes look for the closing quote, then
-    // expression_either_quote takes the opening one. Otherwise
-    // expression_template_escape takes the quote as text
-    // -------------------------------------------------------------------
-    expression_either_double: {
-      mode: "probe",
-      fallback: "expression_template_escape",
-      rules: [
-        on(["\\\\", '\\"', "\\\r\n", "\\\n", "\\\r"]),
-        on('"', enter("expression_either_quote")),
-        on(["\n", "\r"], enter("expression_template_escape")),
+      expression_probe_value: [
+        on("}", enter("expression_name")),
+        on("{", enter("expression_plain")),
+        ...PROBE_COMMENTS,
+        on("/", goto("expression_probe_slash")),
+        keyword(KEYWORDS_BEFORE_REGEX, goto("expression_probe"), RAW),
+        on("...", goto("expression_probe")),
+        keyword(MAYBE_KEYWORDS, goto("expression_probe_maybe"), RAW),
+        on(IDENTIFIER_CHARS, enter("expression_probe_word")),
+        on([".", "#"], enter("expression_probe_member")),
+        on(["++", "--"]),
+        on([">", ")"], goto("expression_probe_maybe")),
+        on(BEFORE_REGEX_AFTER_VALUE, goto("expression_probe")),
+        on("`", enter("expression_probe_template")),
+        on('"', enter("expression_probe_double")),
+        on("'", enter("expression_probe_single")),
         fallback({}),
       ],
-    },
-
-    expression_either_single: {
-      mode: "probe",
-      fallback: "expression_template_escape",
-      rules: [
-        on(["\\\\", "\\'", "\\\r\n", "\\\n", "\\\r"]),
-        on("'", enter("expression_either_quote")),
-        on(["\n", "\r"], enter("expression_template_escape")),
+      // after a `}`, a `)`, a `>` that follows a value, or `of`, a `/` may
+      // start a regex or divide
+      expression_probe_maybe: [
+        on("}", enter("expression_name")),
+        on("{", enter("expression_plain")),
+        ...PROBE_COMMENTS,
+        on("/", enter("expression_plain")),
+        on([">", ")", ...WHITESPACE]),
+        fallback(goto("expression_probe_value")),
+      ],
+      // after a division, and after the opening `/` of a regex, the next char
+      // is never a `/`, since `//` starts a comment
+      expression_probe_slash: [on("/"), fallback(goto("expression_probe"))],
+      expression_probe_regex_open: [on("/"), fallback(goto("expression_probe_regex"))],
+      expression_probe_regex: [
+        on(REGEX_ESCAPES),
+        on("//", goto("expression_probe_regex_line_comment")),
+        on("/*", goto("expression_probe_regex_block_comment")),
+        on("/", goto("expression_probe_regex_close")),
+        on("[", enter("expression_probe_class")),
+        on(LINE_BREAK, goto("expression_probe")),
         fallback({}),
       ],
-    },
-
-    expression_either_brace: {
-      rules: [match("}", RAW, leave()), ...EITHER_RULES, fallback({ token: RAW })],
-    },
-
-    expression_either_quote: {
-      rules: [
-        match('"', RAW, goto("expression_string_double")),
-        match("'", RAW, goto("expression_string_single")),
+      expression_probe_regex_close: [on("/"), fallback(goto("expression_probe_value"))],
+      // a comment right after a regex
+      expression_probe_regex_line_comment: [
+        on("\n", goto("expression_probe_value")),
+        fallback({}),
       ],
-    },
+      expression_probe_regex_block_comment: [
+        on("*/", goto("expression_probe_value")),
+        fallback({}),
+      ],
+      expression_probe_class: [
+        on(CLASS_ESCAPES),
+        on("]", goto("expression_probe_end")),
+        on(LINE_BREAK, leave()),
+        fallback({}),
+      ],
+      // two backticks close a template literal and open one it tags
+      expression_probe_template: [
+        on(TEMPLATE_ESCAPES),
+        on("``"),
+        on("${", enter("expression_plain")),
+        on("`", goto("expression_probe_end")),
+        fallback({}),
+      ],
+      expression_probe_double: [
+        on(STRING_ESCAPES),
+        on('"', goto("expression_probe_end")),
+        on(LINE_BREAK, leave()),
+        fallback({}),
+      ],
+      expression_probe_single: [
+        on(STRING_ESCAPES),
+        on("'", goto("expression_probe_end")),
+        on(LINE_BREAK, leave()),
+        fallback({}),
+      ],
+      // a quote, backtick or `]` that follows the closing one is not valid
+      // code, or regex text, so it may be taken too
+      expression_probe_end: [on(['"', "'", "`", "]"]), fallback(leave())],
+      expression_probe_word: [on(IDENTIFIER_CHARS), fallback(leave())],
+      expression_probe_member: [
+        ...PROBE_COMMENTS,
+        on([...WHITESPACE, "#"]),
+        on(IDENTIFIER_CHARS, goto("expression_probe_word")),
+        fallback(leave()),
+      ],
+      expression_probe_block_comment: [
+        on("*/", goto("expression_probe_pop")),
+        fallback({}),
+      ],
+      // `//` in the new reading takes the line break too, which is a space
+      // to every state a comment is pushed from
+      expression_probe_line_comment: [on("\n", leave()), fallback({})],
+      expression_probe_pop: [fallback(leave())],
+    }),
   },
 });
