@@ -306,6 +306,95 @@ describe("match_within: non-ascii content", () => {
   });
 });
 
+describe("match_within: multiline false", () => {
+  const grammar: Grammar = {
+    name: "match-within-single-line",
+    states: {
+      main: {
+        rules: [
+          {
+            match_within: { start: '"', end: '"', escape: "\\", multiline: false },
+            token: "string",
+          },
+          { range: ["a", "z"], token: "word" },
+        ],
+      },
+    },
+  };
+  const compiled = compile(grammar);
+
+  test("an unclosed string ends at the line break and the next line starts fresh", () => {
+    const src = '"hello\nworld "x"';
+    expect(token_values(tokenize(src, compiled), src)).toEqual([
+      { type: "string", value: '"hello' },
+      { type: "word", value: "world" },
+      { type: "string", value: '"x"' },
+    ]);
+  });
+
+  test("a crlf or a lone cr ends it too, and the cr stays out of the string", () => {
+    for (const eol of ["\r\n", "\r"]) {
+      const src = `"hello${eol}world`;
+      expect(token_values(tokenize(src, compiled), src)).toEqual([
+        { type: "string", value: '"hello' },
+        { type: "word", value: "world" },
+      ]);
+    }
+  });
+
+  test("an escaped line break keeps the string open", () => {
+    for (const eol of ["\n", "\r\n", "\r"]) {
+      const src = `"a\\${eol}b" c`;
+      expect(token_values(tokenize(src, compiled), src)).toEqual([
+        { type: "string", value: `"a\\${eol}b"` },
+        { type: "word", value: "c" },
+      ]);
+    }
+  });
+
+  test("a form that ends at the line break still takes it, crlf included", () => {
+    const comment = compile({
+      name: "match-within-line-comment",
+      states: {
+        main: {
+          rules: [
+            { match_within: { start: "#", end: "\n", multiline: false }, token: "comment" },
+            { range: ["a", "z"], token: "word" },
+          ],
+        },
+      },
+    });
+    for (const eol of ["\n", "\r\n"]) {
+      const src = `# a${eol}b`;
+      expect(token_values(tokenize(src, comment), src)).toEqual([
+        { type: "comment", value: `# a${eol}` },
+        { type: "word", value: "b" },
+      ]);
+    }
+  });
+
+  test("multiline true and the default still cross lines", () => {
+    for (const multiline of [true, undefined]) {
+      const spanning = compile({
+        name: "match-within-multi-line",
+        states: {
+          main: {
+            rules: [
+              { match_within: { start: '"', end: '"', multiline }, token: "string" },
+              { range: ["a", "z"], token: "word" },
+            ],
+          },
+        },
+      });
+      const src = '"a\nb" c';
+      expect(token_values(tokenize(src, spanning), src)).toEqual([
+        { type: "string", value: '"a\nb"' },
+        { type: "word", value: "c" },
+      ]);
+    }
+  });
+});
+
 // ---------------------------------------------------------------------------
 // M3 — "No token → no advance" claim in grammar.md is wrong
 // ---------------------------------------------------------------------------
@@ -617,69 +706,40 @@ describe("Q6: Sideways transition cursor behavior", () => {
 });
 
 // ---------------------------------------------------------------------------
-// C2 — match_within multiline: ignored silently
+// C2 — match_within multiline
 // ---------------------------------------------------------------------------
 
 describe("C2: match_within multiline property", () => {
-  test("strings span newlines by default — multiline flag has no effect", () => {
-    // The JS grammar uses { match_within: { ..., multiline: true } }
-    // but the types.ts has no multiline field. The compiler ignores it.
-    // Content state uses range: [0, 127] which includes \n (code 10).
-    const grammar = {
-      name: "multiline-test",
-      states: {
-        main: {
-          rules: [
-            {
-              match_within: { start: '"', end: '"', escape: "\\" },
-              token: "string",
-            },
-            { range: ["a", "z"], token: "word" },
-          ],
-        },
+  const string_grammar = (multiline?: boolean): Grammar => ({
+    name: "multiline-test",
+    states: {
+      main: {
+        rules: [
+          {
+            match_within: { start: '"', end: '"', escape: "\\", multiline },
+            token: "string",
+          },
+          { range: ["a", "z"], token: "word" },
+        ],
       },
-    } as Grammar;
+    },
+  });
+  const input = '"hello\nworld"';
+  const read = (multiline?: boolean) =>
+    token_values(tokenize(input, compile(string_grammar(multiline))), input);
 
-    const compiled = compile(grammar);
+  test("a string spans line breaks when multiline is left out or true", () => {
+    expect(read()).toEqual([{ type: "string", value: '"hello\nworld"' }]);
+    expect(read(true)).toEqual(read());
+  });
 
-    // String spanning a newline — works because [0,127] includes \n
-    const input = '"hello\nworld"';
-    const result = tokenize(input, compiled);
-    const tokens = token_values(result, input);
-
-    const str_tokens = tokens.filter((t) => t.type === "string");
-    expect(str_tokens[0]?.value).toBe('"hello\nworld"');
-
-    // Now with the multiline flag (silently ignored — same behavior)
-    const grammar_with_flag = {
-      name: "multiline-flag-test",
-      states: {
-        main: {
-          rules: [
-            {
-              match_within: {
-                start: '"',
-                end: '"',
-                escape: "\\",
-                multiline: true, // silently ignored
-              } as any,
-              token: "string",
-            },
-            { range: ["a", "z"], token: "word" },
-          ],
-        },
-      },
-    } as Grammar;
-
-    const compiled2 = compile(grammar_with_flag);
-    const result2 = tokenize(input, compiled2);
-    const tokens2 = token_values(result2, input);
-
-    // Behavior is identical — multiline flag has no effect
-    expect(tokens2).toEqual(tokens);
-
-    // DESIRED (after fix implementing A2):
-    // multiline: false → string ends at \n; multiline: true (or omitted) → spans newlines
+  test("with multiline: false a string ends at the line break", () => {
+    // more cases in "match_within: multiline false"
+    expect(read(false)).toEqual([
+      { type: "string", value: '"hello' },
+      { type: "word", value: "world" },
+      { type: "string", value: '"' },
+    ]);
   });
 });
 

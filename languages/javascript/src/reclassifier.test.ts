@@ -1199,3 +1199,45 @@ describe("may_embed_groups", () => {
     expect(may_embed_groups("styled.div`a {}`")).toBe(false);
   });
 });
+
+describe("JavaScript strings end at the line break", () => {
+  // positions differ between the two inputs, so compare type and text
+  const after_break = (input) => {
+    const cut = input.indexOf("\n") + 1;
+    return enrich(input)
+      .filter((t) => t.start >= cut)
+      .map((t) => [t.type, t.value]);
+  };
+  const alone = (line) => enrich(line).map((t) => [t.type, t.value]);
+  const string_text = (input) =>
+    enrich(input)
+      .filter((t) => t.type === "string" || t.type === "string_escape")
+      .map((t) => t.value)
+      .join("");
+
+  it.each([
+    ["const a = 'oops;"],
+    ['const a = "oops;'],
+    ["f('a, b"],
+    ["const a = 'x\\u{12"],
+    ["const a = 'oops;\r"],
+  ])("an unclosed string on %j leaves the next line alone", (first) => {
+    const second = "const b = 1;";
+    expect(after_break(`${first}\n${second}`)).toEqual(alone(second));
+  });
+
+  it("an escaped line break keeps the string open", () => {
+    expect(string_text("const a = 'x\\\ny';")).toBe("'x\\\ny'");
+    expect(string_text('const a = "x\\\r\ny";')).toBe('"x\\\r\ny"');
+  });
+
+  it("a template literal still crosses lines", () => {
+    const tokens = enrich("const a = `x\ny`;");
+    expect(
+      tokens
+        .filter((t) => t.type === "template")
+        .map((t) => t.value)
+        .join(""),
+    ).toBe("`x\ny`");
+  });
+});

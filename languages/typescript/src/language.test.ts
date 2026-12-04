@@ -211,3 +211,11 @@ describe("typescript const declarations", () => {
     expect(type_of(input, "b")).toBe("constant");
   });
 });
+
+describe("typescript strings end at the line break", () => {
+  it("an unclosed string does not color the next line", () => {
+    const html = language()("const a = 'oops;\nconst b = 1;");
+    expect(html.split("\n")[1]).not.toContain("tok string");
+    expect(html.split("\n")[1]).toContain('<span class="tok keyword">const</span>');
+  });
+});
