@@ -296,8 +296,10 @@ export const LITERAL_STARTS = ['"', "'", "`"];
 // in `${…}` a number is pushed and pops back too. Where an expression starts
 // a `.` opens a number like .5 or a spread, which tmpl_division reads too
 export const TMPL_LITERAL_STARTS = [...LITERAL_STARTS, DIGIT, "."];
-export const literal_value = (division: string, starts: object[] = LITERAL_STARTS) =>
-  on(starts, goto(division));
+export const literal_value = (
+  division: string,
+  starts: Parameters<typeof on>[0] = LITERAL_STARTS,
+) => on(starts, goto(division));
 export const regex_literal = (pattern: string) => match("/", TOKENS.regex, goto(pattern));
 
 export const REGEX_FLAGS = ["g", "i", "m", "s", "u", "y", "d"];
