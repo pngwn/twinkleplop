@@ -245,33 +245,21 @@ const LINE_SUB_RULES = [HARD_BREAK_BACKSLASH, ESCAPE_RULE];
 
 const NESTED_SUB_RULES = [HARD_BREAK_UNWIND, ESCAPE_RULE];
 
-// the states a link can sit in, named with `prefix`: "" in a paragraph, "q_"
-// in a paragraph in a block quote, "h_" in a heading, where a link title ends
-// at the line break.
-//
-// emphasis body states. each closes on its own delimiter and otherwise
-// allows arbitrary inline content including other emphasis kinds.
-// the body fallback emits the construct's own class as a base type;
-// the reclassifier's stack will already contain that class from the
-// *-open marker, so the reclassifier dedups when building the
-// compound class list.
-//
-// all five bodies share the same rule shape. the only thing that
-// differs is the close delimiter pattern. sibling emphasis kinds
-// are allowed as openers because the reclassifier handles nested
-// composition without any state-machine work.
-// every body exits with leave, at a newline it pops without consuming so open spans unwind
-//
-// link / image body.
-//
-// `[text]` or `![alt]` both enter link_text. on `]`, we dispatch to
-// link_after_close, which peeks the next character:
-//   `(`  -> inline link, goto link_destination
-//   `[`  -> reference link, goto link_reference_label
-//   else -> shortcut reference (or plain `[text]`), back to parent
 type Prefix = "" | "q_" | "h_";
 const TITLE_SUFFIX: Readonly<Record<Prefix, string>> = { "": "", q_: "_q", h_: "_line" };
 
+// the emphasis bodies and link states, named with `prefix`: "" in a
+// paragraph, "q_" in a block quote, "h_" in a heading. only the link title
+// differs between them.
+//
+// an emphasis body closes on its own delimiter, takes any other inline
+// content (nesting is composed by the reclassifier), and at a newline pops
+// without consuming so open spans unwind. its fallback emits the body's own
+// class, which the reclassifier dedups against the open marker's.
+//
+// `[text]` and `![alt]` enter link_text. on `]`, link_after_close reads the
+// next char: `(` is an inline link, `[` a reference link, anything else a
+// shortcut reference or plain `[text]`, back to the parent.
 function inline_states(prefix: Prefix): Record<string, GrammarState> {
   const states: Record<string, GrammarState> = {};
   for (const [delimiter, body, , close, token] of EMPHASIS) {
