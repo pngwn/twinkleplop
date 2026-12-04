@@ -383,6 +383,36 @@ const CONTEXTUAL_KEYWORDS: ReadonlyMap<string, { punct: string; ops: string[] }>
   }),
 );
 
+// `as` and `satisfies` join an expression only on the line it ends on, so
+// after a line break they are names (`x = y\nas\nT`), except in an import or
+// export list, where a name or `*` comes before them: `{ a\n as b }`
+const SAME_LINE_OPERATORS: ReadonlySet<string> = new Set(["as", "satisfies"]);
+const is_line_break = (c: number) => c === 10 || c === 13 || c === 0x2028 || c === 0x2029;
+const has_line_break = (input: string, start: number, end: number): boolean => {
+  for (let k = start; k < end; k++) if (is_line_break(input.charCodeAt(k))) return true;
+  return false;
+};
+const prev_non_comment = (tokens: Uint32Array, comment_id: number, i: number): number => {
+  let p = i - 1;
+  while (p >= 0 && tokens[p * 3] === comment_id) p--;
+  return p;
+};
+const in_specifier_list = (
+  input: string,
+  tokens: Uint32Array,
+  ids: { punctuation: number; operator: number; comment: number },
+  i: number,
+): boolean => {
+  const p = prev_non_comment(tokens, ids.comment, i);
+  if (p < 0) return false;
+  if (tokens[p * 3] === ids.operator) return input.charAt(tokens[p * 3 + 1]) === "*";
+  if (tokens[p * 3] === ids.punctuation) return false;
+  const q = prev_non_comment(tokens, ids.comment, p);
+  if (q < 0 || tokens[q * 3] !== ids.punctuation) return false;
+  const last = input.charAt(tokens[q * 3 + 2] - 1);
+  return last === "{" || last === ",";
+};
+
 function contextual_names(input: string, result: TokenizeResult): TokenizeResult {
   const { tokens, token_types } = result;
   const keyword_id = token_types.indexOf("keyword");
@@ -390,15 +420,24 @@ function contextual_names(input: string, result: TokenizeResult): TokenizeResult
   const punctuation_id = token_types.indexOf("punctuation");
   const operator_id = token_types.indexOf("operator");
   const comment_id = token_types.indexOf("comment");
+  const ids = { punctuation: punctuation_id, operator: operator_id, comment: comment_id };
   const n = tokens.length / 3;
   let identifier_id = -1;
   for (let i = 0; i < n; i++) {
     if (tokens[i * 3] !== keyword_id) continue;
-    const word = CONTEXTUAL_KEYWORDS.get(input.slice(tokens[i * 3 + 1], tokens[i * 3 + 2]));
+    const text = input.slice(tokens[i * 3 + 1], tokens[i * 3 + 2]);
+    const word = CONTEXTUAL_KEYWORDS.get(text);
     if (word === undefined) continue;
+    let own_line = false;
+    if (SAME_LINE_OPERATORS.has(text)) {
+      const p = prev_non_comment(tokens, comment_id, i);
+      own_line =
+        has_line_break(input, p < 0 ? 0 : tokens[p * 3 + 2], tokens[i * 3 + 1]) &&
+        !in_specifier_list(input, tokens, ids, i);
+    }
     let j = i + 1;
     while (j < n && tokens[j * 3] === comment_id) j++;
-    if (j < n) {
+    if (j < n && !own_line) {
       const t = tokens[j * 3];
       if (t !== punctuation_id && t !== operator_id) continue;
       const s = tokens[j * 3 + 1];

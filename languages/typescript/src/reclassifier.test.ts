@@ -1114,6 +1114,37 @@ describe("TypeScript regex after a value", () => {
     ];
     expect(SPACES.map(read)).toEqual(SPACES.map(() => ["keyword", "keyword", ["/a/g"]]));
   });
+
+  it("a tab, vertical tab, form feed or space or line break outside ascii reads as a space between tokens", () => {
+    const kind = (src, word) => type_of(enrich(src), word);
+    const read = (sp) => [
+      kind(`for${sp}(const x of y) {}`, "of"),
+      regexes(`for${sp}(x of /a/.x) {}`),
+      regexes(`if${sp}(a)${sp}/b/.test(s);`),
+      regexes(`while${sp}(a)${sp}/b/.test(s);`),
+      regexes(`f(a${sp}, /b/);`),
+    ];
+    const spaces = ["\t", "\v", "\f", ...SPACES];
+    expect(spaces.map(read)).toEqual(
+      spaces.map(() => ["keyword", ["/a/"], ["/b/"], ["/b/"], ["/b/"]]),
+    );
+  });
+
+  it("as and satisfies after a line break are names, except in an import or export list", () => {
+    const kind = (src, word) => type_of(enrich(src), word);
+    const read = (br) => [
+      kind(`x = y${br}as${br}T / 2;`, "as"),
+      kind(`x = y${br}satisfies${br}T / 2;`, "satisfies"),
+      kind(`import { a${br}as b } from "c";`, "as"),
+      kind(`export { a,${br}b${br}as c };`, "as"),
+      kind(`import *${br}as ns from "c";`, "as"),
+      kind(`x = y as T;`, "as"),
+    ];
+    const breaks = ["\n", "\r\n", "\u2028", "\u2029", "/* a\n */"];
+    expect(breaks.map(read)).toEqual(
+      breaks.map(() => ["identifier", "identifier", "keyword", "keyword", "keyword", "keyword"]),
+    );
+  });
 });
 
 describe("TypeScript keywords and names around a regex", () => {

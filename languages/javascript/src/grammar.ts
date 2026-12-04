@@ -41,6 +41,19 @@ export const NON_ASCII_NAME = range([
   [0x3001, 0xfefe],
   [0xff00, 0xffff],
 ]);
+// the spaces and line breaks of JavaScript: tab, vertical tab, form feed,
+// space, lf, cr and the non-ascii ones a name leaves out above
+export const NON_ASCII_SPACE = range([
+  [0xa0, 0xa0],
+  [0x1680, 0x1680],
+  [0x2000, 0x200a],
+  [0x2028, 0x2029],
+  [0x202f, 0x202f],
+  [0x205f, 0x205f],
+  [0x3000, 0x3000],
+  [0xfeff, 0xfeff],
+]);
+export const JS_SPACE = [" ", "\t", "\n", "\r", "\v", "\f", NON_ASCII_SPACE];
 export const NAME_START = ["_", "$", LETTER, NON_ASCII_NAME];
 export const NAME_CHARS = ["_", "$", ALNUM, NON_ASCII_NAME];
 
@@ -215,10 +228,7 @@ export const PROBE_OPERATORS = [
 // call". Used by both identifier_probe and identifier_probe_tmpl.
 export const IDENTIFIER_TERMINATORS = [
   ".",
-  " ",
-  "\t",
-  "\n",
-  "\r",
+  ...JS_SPACE,
   ")",
   "[",
   "]",
@@ -256,7 +266,7 @@ export const TEMPLATE_LITERAL = match("`", TOKENS.template, enter("template_lite
 
 export const js_comments = [SINGLE_LINE_COMMENT, MULTI_LINE_COMMENT];
 export const js_strings = [STRING_DOUBLE, STRING_SINGLE, TEMPLATE_LITERAL];
-export const js_whitespace = [on([" ", "\t", "\n", "\r"])];
+export const js_whitespace = [on(JS_SPACE)];
 
 // a leading dot number like .5, longer than the member access dot so it wins
 const DOT_DIGIT = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => `.${d}`);
@@ -354,7 +364,7 @@ export const tmpl_line_end = [
   on(["\n", "\r"], goto("tmpl_block_brace")),
 ];
 export const tmpl_block_brace_state = (division_rules: object[]) => ({
-  rules: [on("{", goto("tmpl_regex_allow")), ...js_whitespace, ...division_rules],
+  rules: [on("{", goto("tmpl_regex_allow")), ...division_rules],
 });
 
 // Member access. After a `.` or `?.` only a name can follow, so the
@@ -368,7 +378,7 @@ export const member_access = (dest: string, probe: string) => ({
   rules: [
     ...js_comments,
     // `a\n  .b`, `a . b`, `a./* note */b`
-    on([" ", "\t", "\n", "\r"]),
+    on(JS_SPACE),
     on(NAME_START, goto(probe)),
     fallback(goto(dest)),
   ],
@@ -381,7 +391,7 @@ export const member_access = (dest: string, probe: string) => ({
 export const member_access_paren = {
   rules: [
     ...js_comments,
-    on([" ", "\t", "\n", "\r"]),
+    on(JS_SPACE),
     match(NAME_CHARS, TOKENS.identifier),
     fallback(goto("paren_value")),
   ],
@@ -711,7 +721,7 @@ export const head_identifier_state = {
     match(POSTFIX_OPERATORS, TOKENS.operator, goto("head_division")),
     HEAD_ARROW,
     match([...OP_AFTER_VALUE, "/"], TOKENS.operator, goto("head_regex_allow")),
-    on([" ", "\t", "\n", "\r"], goto("head_division")),
+    on(JS_SPACE, goto("head_division")),
   ],
 };
 
@@ -800,7 +810,7 @@ export default define_grammar({
       rules: [
         match(NAME_CHARS, TOKENS.function),
         match("(", TOKENS.punctuation, goto("function_body")),
-        on([" ", "\t"]),
+        on(JS_SPACE),
       ],
     },
 
@@ -860,7 +870,7 @@ export default define_grammar({
         match(NAME_CHARS, TOKENS.function),
         match("(", TOKENS.punctuation, enter("head_regex_allow")),
         match(")", TOKENS.punctuation, goto("head_division")),
-        on([" ", "\t"]),
+        on(JS_SPACE),
       ],
     },
     head_identifier: head_identifier_state,
@@ -951,7 +961,7 @@ export default define_grammar({
         // every other operator goes sideways to regex_allow, / and /= included
         match([...OP_AFTER_VALUE, "/"], TOKENS.operator, goto("regex_allow")),
         // Whitespace after identifier → switch to division context
-        on([" ", "\t", "\n", "\r"], goto("division")),
+        on(JS_SPACE, goto("division")),
       ],
     },
 
@@ -1062,8 +1072,6 @@ export default define_grammar({
         match("\\x", TOKENS.string_escape, enter("esc_hex_d1")),
         match("\\", TOKENS.string_escape, enter("esc_simple")),
         match('"', TOKENS.string, leave()),
-        // a raw line break ends the string so an unclosed quote cannot swallow the file
-        on(["\n", "\r"], leave()),
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -1075,7 +1083,6 @@ export default define_grammar({
         match("\\x", TOKENS.string_escape, enter("esc_hex_d1")),
         match("\\", TOKENS.string_escape, enter("esc_simple")),
         match("'", TOKENS.string, leave()),
-        on(["\n", "\r"], leave()),
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -1089,15 +1096,7 @@ export default define_grammar({
     // consuming, so the parent body re-processes the char normally.
     // -------------------------------------------------------------------------
     esc_simple: {
-      rules: [
-        match("\r", TOKENS.string_escape, goto("esc_cr")),
-        fallback({ token: TOKENS.string_escape, exit: true }),
-      ],
-    },
-
-    // take the lf of a crlf so a line continuation reads the same in crlf and lf files
-    esc_cr: {
-      rules: [match("\n", TOKENS.string_escape, leave()), fallback(leave())],
+      rules: [fallback({ token: TOKENS.string_escape, exit: true })],
     },
 
     esc_hex_d1: {
@@ -1212,7 +1211,7 @@ export default define_grammar({
       rules: [
         match(NAME_CHARS, TOKENS.function),
         match("(", TOKENS.punctuation, goto("function_body_tmpl")),
-        on([" ", "\t"]),
+        on(JS_SPACE),
       ],
     },
 
@@ -1270,7 +1269,7 @@ export default define_grammar({
         ...member_access_entry("member_access_tmpl"),
         match(POSTFIX_OPERATORS, TOKENS.operator, goto("tmpl_division")),
         match([...OP_AFTER_VALUE, "/"], TOKENS.operator, goto("tmpl_regex_allow")),
-        on([" ", "\t", "\n", "\r"], goto("tmpl_division")),
+        on(JS_SPACE, goto("tmpl_division")),
       ],
     },
 
