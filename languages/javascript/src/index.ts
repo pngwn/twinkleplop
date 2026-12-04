@@ -105,6 +105,7 @@ export {
   function_body_state,
   control_head_state,
   head_regex_allow_state,
+  HEAD_BLOCK_OPEN,
   after_of,
   after_of_state,
   head_division_state,

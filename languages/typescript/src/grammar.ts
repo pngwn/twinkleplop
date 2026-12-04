@@ -53,6 +53,7 @@ import {
   function_body_state,
   head_division_state,
   head_regex_allow_state,
+  HEAD_BLOCK_OPEN,
   after_of,
   js_common,
   member_access_entry,
@@ -210,6 +211,11 @@ export default define_grammar({
     head_regex_allow: head_regex_allow_state(
       ts_keywords_literals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
       [match(OP_EXPRESSION_START, TOKENS.operator)],
+    ),
+    head_statement: head_regex_allow_state(
+      ts_keywords_literals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      [match(OP_EXPRESSION_START, TOKENS.operator)],
+      HEAD_BLOCK_OPEN,
     ),
     head_division: head_division_state(
       ts_keywords_literals("head_regex_allow", null, "head_control_head", REGEX_PRECEDING_KEYWORDS),
