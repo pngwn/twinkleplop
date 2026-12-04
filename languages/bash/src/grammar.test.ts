@@ -283,4 +283,16 @@ describe("a lone dollar in double quotes", () => {
       ]);
     },
   );
+
+  it("a `$` before `[` stays an operator, as the old `$[ ]` arithmetic", () => {
+    expect(read('echo "$[1+2]" "a$[x]b"')).toEqual([
+      ["builtin", "echo"],
+      ["string", '"'],
+      ["operator", "$"],
+      ["string", '[1+2]"'],
+      ["string", '"a'],
+      ["operator", "$"],
+      ["string", '[x]b"'],
+    ]);
+  });
 });
