@@ -1269,6 +1269,24 @@ describe("JavaScript a slash after an object literal in a control head", () => {
   });
 });
 
+describe("JavaScript keywords in a static block", () => {
+  const kind = (src, word) => type_of(enrich(src), word);
+
+  // each line, a word in it and the kind that word must read as
+  const cases = [
+    ["class C { static { if (/a/ / 2) b = 1; } }", "if", "keyword"],
+    ["class C { static { while (a) b = 1; } }", "while", "keyword"],
+    ["class C { static { for (;;) b = 1; } }", "for", "keyword"],
+    ["class C { static { if (a) { b = 1; } } }", "if", "keyword"],
+    ["class C { static() {} }", "static", "function"],
+    ["class C { static if() {} }", "if", "function"],
+  ];
+
+  it("reads each word by what follows it", () => {
+    expect(cases.map(([src, word]) => [src, word, kind(src, word)])).toEqual(cases);
+  });
+});
+
 describe("JavaScript comparisons", () => {
   it("angles around a logical operator are comparisons", () => {
     const tokens = enrich("if (a < b && c > (d + 1)) { go(); }");
