@@ -896,8 +896,14 @@ export const test = [
 	{
 		"type": "raw_svelte_expression",
 		"start": 525,
+		"end": 528,
+		"match": " x "
+	},
+	{
+		"type": "raw_svelte_expression",
+		"start": 528,
 		"end": 542,
-		"match": " x instanceof Foo"
+		"match": "instanceof Foo"
 	},
 	{
 		"type": "expression",

@@ -34,20 +34,31 @@
 //
 // Known limitations:
 //   - Inside a `raw_svelte_expression` body, `{` / `}` nesting is tracked
-//     via the `expression_brace` state with string skipping (`"` / `'`)
-//     and comment skipping (`//…\n`, `/*…*/`), but template literals
-//     (`` ` ``) with `${…}` interpolation are not escape-aware here — the
-//     JS sub-language handles them correctly once the outer `}` is located,
-//     which only works because template literals in real Svelte expressions
-//     do not contain unescaped `}` at the outer nesting level in practice.
-//   - Regex literals are not recognized — a regex containing `}` closes the
-//     expression early, and a regex whose first `/` sits immediately after
-//     `{` is read as the close-block sigil shared with `{/if}` / `{/each}`.
+//     via the `expression_brace` state with string skipping (`"` / `'` /
+//     `` ` ``, with `${…}` holes), regex skipping and comment skipping
+//     (`//…\n`, `/*…*/`).
+//   - A `/` is a regex only after an operator, an opening bracket or a
+//     keyword such as `return` or `typeof`, and a division otherwise. So a
+//     regex right after a `}`, or right after `+-` as in `a +-/re/`, is read
+//     as a division. A regex whose first `/` sits immediately after `{` is
+//     read as the close-block sigil shared with `{/if}` / `{/each}`.
 //   - Dangling sigils (e.g. `{#notARealBlock}`) emit `#` as punctuation
 //     and treat the remainder as a JS expression — the grammar does not
 //     validate that the keyword after the sigil is a known block.
 
-import { enter, fallback, goto, keyword, leave, match, on, range, within } from "@twinkleplop/core";
+import {
+  ALNUM,
+  enter,
+  fallback,
+  goto,
+  keyword,
+  leave,
+  match,
+  on,
+  range,
+  within,
+} from "@twinkleplop/core";
+import { CONTROL_HEAD_KEYWORDS, REGEX_PRECEDING_KEYWORDS } from "@twinkleplop/javascript";
 
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
@@ -128,18 +139,100 @@ const insideTagRules = [
   match(ATTR_NAME_CHARS, TOKENS.attr_name),
 ];
 
-// Rules shared by expression_body (outermost `{…}`) and expression_brace
-// (nested `{…}` inside an expression). Both skip string contents so `}`
-// inside a string does not close the expression, and both push
-// expression_brace on a nested `{`.
-const expressionBodyRules = [
-  within('"', '"', TOKENS.raw_svelte_expression, { escape: "\\", multiline: true }),
-  within("'", "'", TOKENS.raw_svelte_expression, { escape: "\\", multiline: true }),
-  within("/*", "*/", TOKENS.raw_svelte_expression, { multiline: true }),
-  within("//", "\n", TOKENS.raw_svelte_expression),
-  match("{", TOKENS.raw_svelte_expression, enter("expression_brace")),
-  fallback({ token: TOKENS.raw_svelte_expression }),
-];
+const RAW = TOKENS.raw_svelte_expression;
+
+// a name may hold any non-ascii char, astral ones as their two halves
+const IDENTIFIER_CHARS = [ALNUM, "_", "$", range([[0x80, 0xffff]])];
+
+// the keywords after which a `/` starts a regex. `of` is a keyword only in a
+// `for` head, elsewhere it is a name, so `{of / 2}` divides
+const KEYWORDS_BEFORE_REGEX = REGEX_PRECEDING_KEYWORDS.filter((word) => word !== "of");
+
+const WHITESPACE = [" ", "\t", "\n", "\r"];
+
+// after these a `/` starts a regex, as in the javascript grammar's
+// regex_allow state. after a value a `!` is typescript's non-null assertion,
+// so only a `!` that starts an expression leads to a regex
+const BEFORE_REGEX = [..."(,=:[&|?;+-*%<>~^"];
+
+const COMMENTS = [within("/*", "*/", RAW, { multiline: true }), within("//", "\n", RAW)];
+
+// The states of an outermost `{…}` (expression_body) and a nested one
+// (expression_brace), named from `name`. They skip strings, template
+// literals, regex literals and comments, so a `}` in them does not close the
+// expression and a quote in a regex opens nothing.
+//
+// A `/` is a regex where an expression may start (`name`, as the javascript
+// grammar's regex_allow), and a division after a value (`name_value`) or in a
+// word (`name_word`). Only the operators and keywords that come before an
+// expression lead back to `name`, so when it is unclear the `/` is a
+// division, as it was before regexes were skipped.
+//
+// A `'` or `"` string ends at a raw line break, as in JavaScript, so an
+// unclosed quote cannot hold the expression open to the end of the file, and
+// so does a regex. A template literal may cross lines and holds `${…}`
+// holes, so it gets its own state.
+//
+// A statement follows the `)` of an `if`, `while`, `for` or `with` head, so a
+// `/` there is a regex. The head's parens are an expression_paren, which
+// tracks nested parens, and it pops back to `name`. In `name_value` a word
+// that starts with `i`, `w` or `f` is read from `name`, which reads it the
+// same way but also knows these heads.
+function expression_states(name: string, close: string, closer = "}") {
+  const value = `${name}_value`;
+  const word = `${name}_word`;
+  const sign = `${name}_sign`;
+  const close_rule = match(closer, close, leave());
+  // in parens, a nested `(` is pushed from `value`, so after its `)` a `/`
+  // divides, as after any value
+  const parens = closer === ")";
+  return {
+    [name]: {
+      rules: [
+        close_rule,
+        ...COMMENTS,
+        match("/", RAW, enter("expression_regex")),
+        keyword(CONTROL_HEAD_KEYWORDS, enter("expression_head"), RAW),
+        keyword(KEYWORDS_BEFORE_REGEX, {}, RAW),
+        match(IDENTIFIER_CHARS, RAW, goto(word)),
+        ...(parens ? [on("(", goto(value))] : []),
+        match([...BEFORE_REGEX, "!", ...WHITESPACE], RAW),
+        fallback(goto(value)),
+      ],
+    },
+    [value]: {
+      rules: [
+        close_rule,
+        ...COMMENTS,
+        match("/", RAW, goto(name)),
+        keyword(KEYWORDS_BEFORE_REGEX, goto(name), RAW),
+        on(["i", "w", "f"], goto(name)),
+        ...(parens ? [match("(", RAW, enter(name))] : []),
+        match([...IDENTIFIER_CHARS, "."], RAW, goto(word)),
+        match(["+", "-"], RAW, goto(sign)),
+        match(
+          BEFORE_REGEX.filter((char) => char !== "+" && char !== "-"),
+          RAW,
+          goto(name),
+        ),
+        match("`", RAW, enter("expression_template")),
+        within('"', '"', RAW, { escape: "\\", multiline: false }),
+        within("'", "'", RAW, { escape: "\\", multiline: false }),
+        match("{", RAW, enter("expression_brace")),
+        fallback({ token: RAW }),
+      ],
+    },
+    [word]: {
+      rules: [match(IDENTIFIER_CHARS, RAW), fallback(goto(value))],
+    },
+    // a `+` or `-` after a value: a second one is `++` or `--` after the
+    // value, so `a++ / 2` divides, and anything else starts an expression.
+    // one char at a time, so the expression stays one token
+    [sign]: {
+      rules: [match(["+", "-"], RAW, goto(value)), fallback(goto(name))],
+    },
+  };
+}
 
 /** @type {import("@twinkleplop/core").Grammar} */
 export default define_grammar({
@@ -424,15 +517,81 @@ export default define_grammar({
     // was pushed from (content, tag_attrs, or an attr_string_*).
     // Nested `{…}` pushes an expression_brace which only pops one
     // level on its `}`.
-    expression_body: {
-      rules: [match("}", TOKENS.expression, leave()), ...expressionBodyRules],
-    },
+    ...expression_states("expression_body", TOKENS.expression),
 
     // -------------------------------------------------------------------
     // expression_brace — nested `{…}` inside an expression
     // -------------------------------------------------------------------
-    expression_brace: {
-      rules: [match("}", TOKENS.raw_svelte_expression, leave()), ...expressionBodyRules],
+    ...expression_states("expression_brace", RAW),
+
+    // -------------------------------------------------------------------
+    // expression_head — after `if`, `while`, `for` or `with`, up to `(`
+    // -------------------------------------------------------------------
+    //
+    // It is pushed from an expression's `name` state and becomes the
+    // expression_paren of the head, whose `)` pops back there.
+    expression_head: {
+      rules: [match(WHITESPACE, RAW), match("(", RAW, goto("expression_paren")), fallback(leave())],
+    },
+
+    // the parens of a head, and the parens nested in them
+    ...expression_states("expression_paren", RAW, ")"),
+
+    // -------------------------------------------------------------------
+    // expression_regex — a regex literal inside an expression
+    // -------------------------------------------------------------------
+    //
+    // It ends at its closing unescaped `/` outside a `[…]` class, or before
+    // the line break.
+    expression_regex: {
+      rules: [
+        match("/", RAW, leave()),
+        match("\\", RAW, enter("expression_regex_escape")),
+        match("[", RAW, enter("expression_regex_class")),
+        on(["\n", "\r"], leave()),
+        fallback({ token: RAW }),
+      ],
+    },
+
+    expression_regex_class: {
+      rules: [
+        match("]", RAW, leave()),
+        match("\\", RAW, enter("expression_regex_escape")),
+        on(["\n", "\r"], leave()),
+        fallback({ token: RAW }),
+      ],
+    },
+
+    expression_regex_escape: {
+      rules: [on(["\n", "\r"], leave()), fallback({ token: RAW, exit: true })],
+    },
+
+    // -------------------------------------------------------------------
+    // expression_template — a template literal inside an expression
+    // -------------------------------------------------------------------
+    //
+    // It may cross lines, so a quote in it may pair with one on a later
+    // line. A `${` hole is an expression_brace, so its strings, braces and
+    // nested template literals are skipped the same way.
+    expression_template: {
+      rules: [
+        match("`", TOKENS.raw_svelte_expression, leave()),
+        // one char at a time, so the hole stays in one token with its text
+        match("$", TOKENS.raw_svelte_expression, enter("expression_template_dollar")),
+        match("\\", TOKENS.raw_svelte_expression, enter("expression_template_escape")),
+        fallback({ token: TOKENS.raw_svelte_expression }),
+      ],
+    },
+
+    expression_template_dollar: {
+      rules: [
+        match("{", TOKENS.raw_svelte_expression, goto("expression_brace")),
+        fallback(leave()),
+      ],
+    },
+
+    expression_template_escape: {
+      rules: [fallback({ token: TOKENS.raw_svelte_expression, exit: true })],
     },
   },
 });
