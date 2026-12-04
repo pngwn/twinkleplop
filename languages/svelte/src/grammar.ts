@@ -34,12 +34,8 @@
 //
 // Known limitations:
 //   - Inside a `raw_svelte_expression` body, `{` / `}` nesting is tracked
-//     via the `expression_brace` state with string skipping (`"` / `'`)
-//     and comment skipping (`//…\n`, `/*…*/`), but template literals
-//     (`` ` ``) with `${…}` interpolation are not escape-aware here — the
-//     JS sub-language handles them correctly once the outer `}` is located,
-//     which only works because template literals in real Svelte expressions
-//     do not contain unescaped `}` at the outer nesting level in practice.
+//     via the `expression_brace` state with string skipping (`"` / `'` /
+//     `` ` ``, with `${…}` holes) and comment skipping (`//…\n`, `/*…*/`).
 //   - Regex literals are not recognized — a regex containing `}` closes the
 //     expression early, and a regex whose first `/` sits immediately after
 //     `{` is read as the close-block sigil shared with `{/if}` / `{/each}`.
@@ -133,8 +129,10 @@ const insideTagRules = [
 // inside a string does not close the expression, and both push
 // expression_brace on a nested `{`. A `'` or `"` string ends at a raw line
 // break, as in JavaScript, so an unclosed quote cannot hold the expression
-// open to the end of the file.
+// open to the end of the file. A template literal may cross lines and holds
+// `${…}` holes, so it gets its own state.
 const expressionBodyRules = [
+  match("`", TOKENS.raw_svelte_expression, enter("expression_template")),
   within('"', '"', TOKENS.raw_svelte_expression, { escape: "\\", multiline: false }),
   within("'", "'", TOKENS.raw_svelte_expression, { escape: "\\", multiline: false }),
   within("/*", "*/", TOKENS.raw_svelte_expression, { multiline: true }),
@@ -435,6 +433,34 @@ export default define_grammar({
     // -------------------------------------------------------------------
     expression_brace: {
       rules: [match("}", TOKENS.raw_svelte_expression, leave()), ...expressionBodyRules],
+    },
+
+    // -------------------------------------------------------------------
+    // expression_template — a template literal inside an expression
+    // -------------------------------------------------------------------
+    //
+    // It may cross lines, so a quote in it may pair with one on a later
+    // line. A `${` hole is an expression_brace, so its strings, braces and
+    // nested template literals are skipped the same way.
+    expression_template: {
+      rules: [
+        match("`", TOKENS.raw_svelte_expression, leave()),
+        // one char at a time, so the hole stays in one token with its text
+        match("$", TOKENS.raw_svelte_expression, enter("expression_template_dollar")),
+        match("\\", TOKENS.raw_svelte_expression, enter("expression_template_escape")),
+        fallback({ token: TOKENS.raw_svelte_expression }),
+      ],
+    },
+
+    expression_template_dollar: {
+      rules: [
+        match("{", TOKENS.raw_svelte_expression, goto("expression_brace")),
+        fallback(leave()),
+      ],
+    },
+
+    expression_template_escape: {
+      rules: [fallback({ token: TOKENS.raw_svelte_expression, exit: true })],
     },
   },
 });

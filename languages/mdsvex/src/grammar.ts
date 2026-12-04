@@ -69,6 +69,9 @@ const SVELTE_STATES = [
   "attr_string_single",
   "expression_body",
   "expression_brace",
+  "expression_template",
+  "expression_template_dollar",
+  "expression_template_escape",
 ];
 
 function borrow(
