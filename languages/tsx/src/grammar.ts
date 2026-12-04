@@ -84,6 +84,7 @@ import {
   js_common,
   js_tmpl_start_common,
   js_whitespace,
+  JS_SPACE,
   TMPL_LITERAL_STARTS,
   literal_value,
   regex_literal,
@@ -167,10 +168,7 @@ const tsx_keywords_literals = (
 // only, so anything not listed keeps scanning until a match — we must
 // enumerate every non-jsx dispatch char explicitly.
 const LT_NON_JSX_CHARS = [
-  " ",
-  "\t",
-  "\n",
-  "\r",
+  ...JS_SPACE,
   "=",
   "<",
   "!",
@@ -368,7 +366,7 @@ export default define_grammar({
       rules: [
         on(",", enter("jsx_lt_emit")),
         keyword(["extends"], enter("jsx_lt_emit")),
-        on([" ", "\t", "\n", "\r"], enter("jsx_after_name_probe")),
+        on(JS_SPACE, enter("jsx_after_name_probe")),
         // a < after the name opens type arguments, whose commas are not a generic arrow
         on(
           [">", "/", "=", "{", ":", ".", "(", ")", "[", "]", "}", ";", "<"],
@@ -425,7 +423,7 @@ export default define_grammar({
         match("<", TOKENS.operator, enter("jsx_type_args")),
         match("/>", TOKENS.punctuation, leave()),
         match(">", TOKENS.punctuation, goto("jsx_children")),
-        on([" ", "\t", "\n", "\r"], goto("jsx_tag_attrs")),
+        on(JS_SPACE, goto("jsx_tag_attrs")),
       ],
     },
 
@@ -457,7 +455,7 @@ export default define_grammar({
     // -------------------------------------------------------------------
     jsx_tag_attrs: {
       rules: [
-        on([" ", "\t", "\n", "\r"]),
+        on(JS_SPACE),
         SINGLE_LINE_COMMENT,
         MULTI_LINE_COMMENT,
 
@@ -482,7 +480,7 @@ export default define_grammar({
     // -------------------------------------------------------------------
     jsx_attr_value: {
       rules: [
-        on([" ", "\t", "\n", "\r"]),
+        on(JS_SPACE),
         match('"', TOKENS.string, goto("jsx_attr_string_double")),
         match("'", TOKENS.string, goto("jsx_attr_string_single")),
         match("{", TOKENS.punctuation, goto("tmpl_regex_allow")),
@@ -559,7 +557,7 @@ export default define_grammar({
       rules: [
         match([LETTER, DIGIT, "_", "$", "-"], TOKENS.tag_name),
         match([".", ":"], TOKENS.punctuation),
-        on([" ", "\t", "\n", "\r"]),
+        on(JS_SPACE),
         match(">", TOKENS.punctuation, leave()),
       ],
     },
