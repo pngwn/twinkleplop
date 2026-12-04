@@ -180,3 +180,63 @@ describe("heredocs", () => {
     ]);
   });
 });
+
+describe("backslash escapes outside quotes", () => {
+  const read = (input: string) =>
+    get_tokens(input)
+      .map((t) => [t.type, input.slice(t.start, t.end)])
+      .filter(([, text]) => text.trim());
+
+  it("an escaped quote does not open a string", () => {
+    expect(read('echo it\\"s\necho done')).toEqual([
+      ["builtin", "echo"],
+      ["identifier", "it"],
+      ["string_escape", '\\"'],
+      ["identifier", "s"],
+      ["builtin", "echo"],
+      ["keyword", "done"],
+    ]);
+    expect(read("echo it\\'s\necho done").map(([type]) => type)).not.toContain("string");
+  });
+
+  it.each([['echo "a$"'], ['grep "^foo$" x'], ['echo "a$\'"'], ['echo "$"']])(
+    "a `$` before the closing quote in %j does not open a string",
+    (line) => {
+      const input = `${line}\necho done`;
+      expect(read(input).slice(-2)).toEqual([
+        ["builtin", "echo"],
+        ["keyword", "done"],
+      ]);
+    },
+  );
+
+  it.each([['"^foo$"'], ['"a$ b"'], ['"$"'], ['"a$\'"']])(
+    "a lone `$` in %j is string text",
+    (quoted) => {
+      const input = `echo ${quoted}`;
+      expect(read(input)).toEqual([
+        ["builtin", "echo"],
+        ["string", quoted],
+      ]);
+    },
+  );
+
+  it("an escaped dollar is not a variable", () => {
+    expect(read("echo \\$HOME")).toEqual([
+      ["builtin", "echo"],
+      ["string_escape", "\\$"],
+      ["identifier", "HOME"],
+    ]);
+  });
+
+  it("a backslash before the line break is still a line continuation, in crlf too", () => {
+    for (const eol of ["\n", "\r\n"]) {
+      expect(read(`echo a \\${eol}b`)).toEqual([
+        ["builtin", "echo"],
+        ["identifier", "a"],
+        ["operator", `\\${eol}`],
+        ["identifier", "b"],
+      ]);
+    }
+  });
+});

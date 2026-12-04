@@ -52,3 +52,47 @@ describe("TOML Grammar", () => {
     });
   }
 });
+
+describe("strings end at the line break", () => {
+  // positions differ between the two inputs, so compare type and text
+  const after_break = (input: string) => {
+    const cut = input.indexOf("\n") + 1;
+    return get_tokens(input)
+      .filter((t) => t.start >= cut)
+      .map((t) => [t.type, t.match]);
+  };
+  const alone = (line: string) => get_tokens(line).map((t) => [t.type, t.match]);
+  const string_text = (input: string) =>
+    get_tokens(input)
+      .filter((t) => t.type === "string" || t.type === "string_escape")
+      .map((t) => t.match)
+      .join("");
+
+  // single-line toml strings have no line continuation
+  it.each([
+    ['a = "oops'],
+    ["a = 'oops"],
+    ['"oops = 1'],
+    ["'oops = 1"],
+    ['a = "x\\'],
+    ['a = "oops\r'],
+  ])("an unclosed string on %j leaves the next line alone", (first) => {
+    const second = "b = 1";
+    expect(after_break(`${first}\n${second}`)).toEqual(alone(second));
+  });
+
+  it.each([["a = 'x"], ['a = "x'], ["'k"], ['"k']])(
+    "the cr of a crlf after %j stays out of the string",
+    (first) => {
+      const input = `${first}\r\nz = 1`;
+      const quoted = get_tokens(input).filter((t) => t.type === "string" || t.type === "property");
+      expect(quoted.map((t) => t.match).filter((text) => text.includes("\r"))).toEqual([]);
+    },
+  );
+
+  it("multi-line strings still cross lines", () => {
+    expect(string_text('a = """x\ny"""')).toBe('"""x\ny"""');
+    expect(string_text("a = '''x\ny'''")).toBe("'''x\ny'''");
+    expect(string_text('a = """x\\\ny"""')).toBe('"""x\\\ny"""');
+  });
+});
