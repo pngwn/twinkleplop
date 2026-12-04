@@ -287,6 +287,8 @@ describe("TSX keywords and names around a regex", () => {
     ["x = `${a > /=/.test(s)}`;", "/=/", "regex"],
     ["x = `${of /= 2}`;", "/=", "operator"],
     ["if (of /= 2) b;", "/=", "operator"],
+    ["if (of! /= 2) b;", "/=", "operator"],
+    ["x = `${of! /= 2}`;", "/=", "operator"],
     ["f(let);", "let", "identifier"],
     ["x = get.y;", "get", "identifier"],
     ["if (a < of) b;", "of", "identifier"],
