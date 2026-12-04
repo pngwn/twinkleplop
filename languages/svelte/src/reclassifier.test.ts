@@ -118,6 +118,11 @@ describe("Svelte language — `{expression}` interpolations", () => {
       ]);
       expect(as_of(`{#each as / 2${br}as item}{item}{/each}`)).toEqual(["identifier", "keyword"]);
     }
+    // the key holds a `}` in a regex, which ends the head early, and a name spelled as after it
+    expect(as_of(`{#each xs as item (/(}|')/g.test(s) +"{)$" > as)}{item}{/each}`)).toEqual([
+      "keyword",
+      "identifier",
+    ]);
   });
 });
 
