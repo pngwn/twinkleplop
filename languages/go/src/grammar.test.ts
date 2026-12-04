@@ -90,6 +90,23 @@ describe("strings end at the line break", () => {
     },
   );
 
+  // the spec bans only a newline (U+000A) in these literals, so a raw cr is text
+  it.each([['a := "x\ry"'], ["a := 'x\ry'"], ['a := "x\\\ry"']])(
+    "a raw cr in %j is part of the string",
+    (input) => {
+      const strings = get_tokens(input).filter(
+        (t) => t.type === "string" || t.type === "string_escape",
+      );
+      expect(strings.map((t) => input.slice(t.start, t.end)).join("")).toBe(input.slice(5));
+    },
+  );
+
+  it("an unclosed string in a crlf file takes the cr and ends at the lf", () => {
+    const input = 'a := "oops\r\nb := 1';
+    const strings = get_tokens(input).filter((t) => t.type === "string");
+    expect(strings.map((t) => input.slice(t.start, t.end))).toEqual(['"oops\r']);
+  });
+
   it("raw strings still cross lines", () => {
     const input = "a := `x\ny`";
     const raw = get_tokens(input).filter((t) => t.type === "string");

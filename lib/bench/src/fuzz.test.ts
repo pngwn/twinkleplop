@@ -419,7 +419,12 @@ const LINE_CASES: Readonly<Record<string, LineCase>> = {
     python.tokenize(),
     opens(["a = ", "f(", "a = r", "a = b", "a = f", "a = rf"], QUOTES),
   ),
-  go: { ...code_line(go.tokenize(), opens(["a := ", "f("], QUOTES)), continues: false },
+  // go bans only a lf in these strings, a raw cr is string text
+  go: {
+    ...code_line(go.tokenize(), opens(["a := ", "f("], QUOTES)),
+    ends: ["\n"],
+    continues: false,
+  },
   toml: {
     run: toml.tokenize(),
     opens: opens(["a = ", "a = [1, ", "", "a.", "t = { k = "], QUOTES),
