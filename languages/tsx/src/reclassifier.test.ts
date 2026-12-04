@@ -228,6 +228,30 @@ describe("TSX regex after a value", () => {
     expect(type_of("x = of / 2;", "of")).toBe("identifier");
     expect(type_of("for (const x of xs) y;", "of")).toBe("keyword");
   });
+
+  // the spaces and line breaks of JavaScript outside ascii
+  const SPACES = [
+    "\u00a0",
+    "\ufeff",
+    "\u1680",
+    "\u2000",
+    "\u200a",
+    "\u202f",
+    "\u205f",
+    "\u3000",
+    "\u2028",
+    "\u2029",
+  ];
+
+  it("a space or line break outside ascii is not part of a name", () => {
+    const kind = (src: string, word: string) => type_of(src, word);
+    const read = (sp: string) => [
+      kind(`${sp}import x from 'y';`, "import"),
+      kind(`return${sp}x;`, "return"),
+      regexes(`x${sp}=${sp}/a/g.test(s);`),
+    ];
+    expect(SPACES.map(read)).toEqual(SPACES.map(() => ["keyword", "keyword", ["/a/g"]]));
+  });
 });
 
 describe("TSX element type arguments", () => {
