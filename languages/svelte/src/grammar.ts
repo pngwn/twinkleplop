@@ -41,12 +41,13 @@
 //     an `if`, `while`, `for` or `with`, or a keyword such as `return` or
 //     `typeof`, and a division after a value. After a `}`, a `>` that
 //     follows a value, `++`, `--`, `+-`, `-+` or `of` it may be either, and
-//     the rest of that line is read as before regexes were told apart:
+//     the rest of the expression is read as before regexes were told apart:
 //     braces nest, a backtick is text, and a quote opens a string only when
 //     the string closes on its line. So a regex there is not skipped, but it
 //     does not hold the expression open either. In an `if`, `while`, `for`
-//     or `with` head such a regex may still end the head early when a quote
-//     in it pairs with one around a `)`. A regex whose first `/` sits
+//     or `with` head this lasts to the head's `)`, and such a regex may
+//     still end the head early when a quote in it pairs with one around a
+//     `)`, or a template literal in it holds a `)`. A regex whose first `/` sits
 //     immediately after `{` is read as the close-block sigil shared with
 //     `{/if}` / `{/each}`.
 //   - Dangling sigils (e.g. `{#notARealBlock}`) emit `#` as punctuation
@@ -202,10 +203,11 @@ const EITHER_RULES = [
 // After a `}`, a `>` that follows a value, `++`, `--`, `+-`, `-+` or `of`, a
 // `/` may start a regex (`if (a) {} /re/`, `a > /re/`) or divide
 // (`{ a: 1 }.a / 2`, `f<T> / 2`, `a++ / 2`). These lead to `name_maybe`, and
-// a `/` there leads to `name_either`, which reads the rest of the line as the
-// grammar did before it told regexes apart (see EITHER_RULES): a backtick
-// and a `/` open nothing. A regex cannot cross a line, so on the next line
-// the `/` was a division.
+// a `/` there leads to `name_either`, which reads the rest of the expression
+// (in parens, the rest of the parens) as the grammar did before it told
+// regexes apart (see EITHER_RULES): a backtick and a `/` open nothing. A
+// template literal after a division may cross lines, so the rest of the line
+// would not do.
 function expression_states(name: string, close: string, closer = "}") {
   const value = `${name}_value`;
   const word = `${name}_word`;
@@ -302,7 +304,6 @@ function expression_states(name: string, close: string, closer = "}") {
             ]
           : []),
         ...EITHER_RULES,
-        on(["\n", "\r"], goto(value)),
         fallback({ token: RAW }),
       ],
     },
