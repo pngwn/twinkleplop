@@ -442,6 +442,16 @@ describe("quotes end where they should", () => {
     }
   });
 
+  it.each([['\n    > u")'], ['\n\t> u")'], ['\n  \t> u")'], ['\r\n     > u")']])(
+    "a `>` after 4 or more columns of indent starts no block quote, the title goes on (%j)",
+    (rest) => {
+      for (const head of ["[a](/u ", "x [a](/u ", "[a]: /u "]) {
+        const input = `${head}"t${rest} after`;
+        expect(titles(input)).toEqual([`"t${rest.slice(0, -1)}`]);
+      }
+    },
+  );
+
   it.each([["| [a](/u "], ["| x | ![a](/u "]])(
     "a title in a table row after %j ends at the row's end, a row is one line",
     (head) => {

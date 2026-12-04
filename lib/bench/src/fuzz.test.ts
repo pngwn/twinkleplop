@@ -733,6 +733,10 @@ test.each(["markdown", "mdsvex"])(
   },
 );
 
+// the column a line's indent reaches, a tab goes on to the next multiple of 4
+const columns = (indent: string) =>
+  [...indent].reduce((column, char) => (char === "\t" ? column + 4 - (column % 4) : column + 1), 0);
+
 test.each(["markdown", "mdsvex"])(
   "%s: outside a block quote, a title ends before a line that starts one",
   (name) => {
@@ -742,8 +746,10 @@ test.each(["markdown", "mdsvex"])(
         body,
         body,
         fc.constantFrom("\n", "\r\n"),
-        fc.constantFrom("", " ", "  "),
+        fc.stringMatching(/^[ \t]{0,6}$/),
         (first, second, eol, indent) => {
+          // past 3 columns of indent a `>` starts no block quote
+          fc.pre(columns(indent) < 4);
           const next = `${indent}> ${second}`;
           const input = `[a](/u "${first}${eol}${next}`;
           const cut = input.length - next.length;
@@ -755,6 +761,34 @@ test.each(["markdown", "mdsvex"])(
             next.slice(token.start, token.end),
           ]);
           expect(after).toEqual(alone);
+        },
+      ),
+      params,
+    );
+  },
+);
+
+test.each(["markdown", "mdsvex"])(
+  "%s: a `>` after 4 or more columns of indent starts no block quote, a title goes on over it",
+  (name) => {
+    const language = run.get(name)!;
+    const word = fc
+      .string({ unit: "grapheme-ascii", minLength: 1, maxLength: 8 })
+      .map((text) => text.replace(/[^A-Za-z0-9 ]/g, "") || "u");
+    fc.assert(
+      fc.property(
+        fc.constantFrom("[a](/u ", "x [a](/u ", "- [a](/u "),
+        word,
+        fc.constantFrom("\n", "\r\n", "\r"),
+        fc.stringMatching(/^[ \t]{0,6}$/),
+        word,
+        (head, first, eol, indent, second) => {
+          fc.pre(columns(indent) >= 4);
+          const title = `"${first}${eol}${indent}> ${second}"`;
+          const list = tokens(language, `${head}${title} after`);
+          expect(read(list.filter((token) => token.type === "url_title"))).toEqual([
+            ["url_title", title],
+          ]);
         },
       ),
       params,

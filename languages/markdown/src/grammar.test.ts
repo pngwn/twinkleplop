@@ -233,6 +233,14 @@ describe("link titles end where the paragraph ends", () => {
     },
   );
 
+  it.each([['\n    > u")'], ['\n\t> u")'], ['\n  \t> u")'], ['\n     > u")'], ['\r\n    > u")']])(
+    "a `>` after 4 or more columns of indent starts no block quote, the title goes on (%j)",
+    (rest) => {
+      const input = `[a](/u "t${rest} after`;
+      expect(titles(input)).toEqual([`"t${rest.slice(0, -1)}`]);
+    },
+  );
+
   it.each([[">     code\n"], ["> a\n\n"]])(
     "a line after a block quote (%j) is outside it again",
     (quote) => {
