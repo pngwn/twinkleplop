@@ -68,3 +68,32 @@ describe("stack balance", () => {
     ]);
   });
 });
+
+describe("strings end at the line break", () => {
+  // positions differ between the two inputs, so compare type and text
+  const after_break = (input: string) => {
+    const cut = input.indexOf("\n") + 1;
+    return get_tokens(input)
+      .filter((t) => t.start >= cut)
+      .map((t) => [t.type, t.match]);
+  };
+  const alone = (line: string) => get_tokens(line).map((t) => [t.type, t.match]);
+
+  it.each([['{ "a": "oops,'], ['{ "a": "oops,\r'], ['{ "a": "\\u12'], ['{ "oops: 1,']])(
+    "an unclosed string on %j leaves the next line alone",
+    (first) => {
+      const second = '  "b": 1 }';
+      expect(after_break(`${first}\n${second}`)).toEqual(alone(second));
+    },
+  );
+
+  it("an escaped line break keeps the string open, as in jsonc", () => {
+    const strings = (input: string) =>
+      get_tokens(input)
+        .filter((t) => t.type === "string" || t.type === "string_escape")
+        .map((t) => t.match)
+        .join("");
+    expect(strings('["a\\\nb"]')).toBe('"a\\\nb"');
+    expect(strings('["a\\\r\nb"]')).toBe('"a\\\r\nb"');
+  });
+});
