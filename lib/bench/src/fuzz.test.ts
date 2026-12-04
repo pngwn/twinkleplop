@@ -370,7 +370,7 @@ interface LineCase {
   opens: fc.Arbitrary<[string, string]>;
   // the types the quoted text may have
   types: readonly string[];
-  // what ends the quote
+  // what ends the quote: a line break, or a blank line for markdown titles
   ends: readonly string[];
   // a backslash before the line break carries the quote on to the next line
   continues: boolean;
@@ -385,6 +385,7 @@ const opens = (prefixes: string[], quotes: string[], after = "") =>
 const QUOTES = ["'", '"'];
 const JS = ["const a = ", "f(", "x = [1, ", "return "];
 const LINE_ENDS = ["\n", "\r\n", "\r"];
+const BLANK_LINES = ["\n\n", "\r\n\r\n", "\r\r", "\n \n", "\n\t\n", "\n>\n", "\n> \n", "\r\n>\r\n"];
 const STRING = ["string", "string_escape"];
 const TEMPLATE = fc.oneof(
   opens(["<p>{", "{#if a === ", "{@html "], QUOTES, "}</p>\n"),
@@ -428,6 +429,34 @@ const LINE_CASES: Readonly<Record<string, LineCase>> = {
     run: toml.tokenize(),
     opens: opens(["a = ", "a = [1, ", "", "a.", "t = { k = "], QUOTES),
     types: [...STRING, "property"],
+    ends: ["\n", "\r\n"],
+    continues: false,
+  },
+  markdown: {
+    run: markdown.tokenize(),
+    opens: opens(["[a](http://x ", "![a](b.png ", "> [a](/u "], QUOTES),
+    types: ["url_title"],
+    ends: BLANK_LINES,
+    continues: false,
+  },
+  "markdown heading": {
+    run: markdown.tokenize(),
+    opens: opens(["# [a](http://x ", "## ![a](b.png ", "### *[a](/u "], QUOTES),
+    types: ["url_title", "italic url_title"],
+    ends: ["\n", "\r\n"],
+    continues: false,
+  },
+  mdsvex: {
+    run: mdsvex.tokenize(),
+    opens: opens(["[a](http://x ", "[a]: /u ", "> [a](/u "], QUOTES),
+    types: ["url_title"],
+    ends: BLANK_LINES,
+    continues: false,
+  },
+  "mdsvex heading": {
+    run: mdsvex.tokenize(),
+    opens: opens(["# [a](http://x ", "## ![a](b.png "], QUOTES),
+    types: ["url_title"],
     ends: ["\n", "\r\n"],
     continues: false,
   },
@@ -727,6 +756,107 @@ test("bash: a `$` before a closing quote closes the string", () => {
   );
 });
 
+test.each(["markdown", "mdsvex"])(
+  "%s: a title goes on past the next line's `>`, in or out of a block quote",
+  (name) => {
+    const language = run.get(name)!;
+    fc.assert(
+      fc.property(
+        fc.constantFrom(
+          "",
+          "x ",
+          "- ",
+          "- > ",
+          "1. > x ",
+          "> ",
+          "> x ",
+          "> - ",
+          "> * x ",
+          "> a\n",
+          "> a\r\nb ",
+          "> - a\n",
+        ),
+        body,
+        body,
+        fc.constantFrom("\n", "\r\n"),
+        fc.constantFrom("> ", ">", ">   ", " > ", "    > ", "\t> ", "> > "),
+        (head, first, second, eol, marker) => {
+          fc.pre(second.trim() !== "" && !second.trimStart().startsWith(">"));
+          const input = `${head}[a](/u "${first}${eol}${marker}${second}") after`;
+          const close = input.lastIndexOf(")");
+          const list = tokens(language, input);
+          expect(list.find((token) => token.start === close)?.type).toBe("url_link");
+        },
+      ),
+      params,
+    );
+  },
+);
+
+test.each(["markdown", "mdsvex"])(
+  "%s: on a title's next line a `>` after 4 or more columns of indent is title text",
+  (name) => {
+    const language = run.get(name)!;
+    // spaces and tabs that fill 4 or more columns, with a tab or not
+    const indent = fc
+      .tuple(fc.stringMatching(/^ {0,3}$/), fc.stringMatching(/^[ \t]{0,3}$/), fc.boolean())
+      .map(([lead, rest, tab]) => (tab ? `${lead}\t${rest}` : `    ${lead}${rest}`));
+    fc.assert(
+      fc.property(
+        fc.constantFrom("", "x ", "- ", "1. ", "> ", "> x ", "> > "),
+        body,
+        fc.constantFrom("\n", "\r\n"),
+        fc.constantFrom("", ">", "> ", ">  > "),
+        indent,
+        (head, first, eol, markers, gap) => {
+          // after a marker its optional space is one more column
+          const input = `${head}[a](/u "${first}${eol}${markers}${markers ? " " : ""}${gap}> u") after`;
+          const at = input.lastIndexOf(">");
+          const list = tokens(language, input);
+          expect(list.find((token) => token.start <= at && at < token.end)?.type).toBe("url_title");
+          const close = input.lastIndexOf(")");
+          expect(list.find((token) => token.start === close)?.type).toBe("url_link");
+        },
+      ),
+      params,
+    );
+  },
+);
+
+test.each(["markdown", "mdsvex"])(
+  "%s: a closed title over two lines is one url_title, spaces at the line start included",
+  (name) => {
+    const language = run.get(name)!;
+    const word = fc
+      .string({ unit: "grapheme-ascii", minLength: 1, maxLength: 8 })
+      .map((text) => text.replace(/[^A-Za-z0-9 ]/g, "") || "u");
+    fc.assert(
+      fc.property(
+        // markdown does not read a definition's title
+        fc.constantFrom(
+          "[a](/u ",
+          "- [a](/u ",
+          "x ![a](b.png ",
+          ...(name === "mdsvex" ? ["[a]: /u "] : []),
+        ),
+        word,
+        fc.constantFrom("\n", "\r\n", "\r"),
+        fc.stringMatching(/^[ \t]{0,3}$/),
+        word,
+        (head, first, eol, indent, second) => {
+          fc.pre(second.trim() !== "");
+          const title = `"${first}${eol}${indent}${second}"`;
+          const list = tokens(language, `${head}${title} after`);
+          expect(read(list.filter((token) => token.type === "url_title"))).toEqual([
+            ["url_title", title],
+          ]);
+        },
+      ),
+      params,
+    );
+  },
+);
+
 // ---------------------------------------------------------------------------
 // work grows linearly
 // ---------------------------------------------------------------------------
@@ -796,6 +926,15 @@ describe("counted work (tokenizer steps, TokenView calls) grows linearly with un
     ["toml", "a = 'x\r\n"],
     ["bash", 'echo it\\"s \\\r\n'],
     ["bash", 'echo "a$"\n'],
+    ["markdown", '[a](http://x "t\nu\n\n'],
+    ["markdown", '> [a](http://x "t\n> u\n>\n'],
+    ["markdown", '# [a](http://x "t\n'],
+    ["markdown", '[a](http://x "t\n- - x\n'],
+    ["markdown", '> [a](http://x "t\n>     > u\n    > v\n'],
+    ["mdsvex", '> [a](http://x "t\n>     > u\n\t> v\n'],
+    ["mdsvex", '[a](http://x "t\nu\n\n'],
+    ["mdsvex", '# [a](http://x "t\n'],
+    ["mdsvex", '| [a](http://x "t |\n'],
     ["mdsvex", ':a[b](c="x\n'],
   ];
   test.each(shapes)("%s: %j", (name, line) => {
