@@ -39,7 +39,7 @@
 //     (`//…\n`, `/*…*/`).
 //   - A `/` is a regex only after an operator, an opening bracket or a
 //     keyword such as `return` or `typeof`, and a division otherwise, so a
-//     regex after `+`, `-` or a `}` is read as a division. A regex whose
+//     regex after a `}` or right after `+-` is read as a division. A regex whose
 //     first `/` sits immediately after `{` is read as the close-block sigil
 //     shared with `{/if}` / `{/each}`.
 //   - Dangling sigils (e.g. `{#notARealBlock}`) emit `#` as punctuation
@@ -170,6 +170,7 @@ const COMMENTS = [within("/*", "*/", RAW, { multiline: true }), within("//", "\n
 function expression_states(name: string, close: string) {
   const value = `${name}_value`;
   const word = `${name}_word`;
+  const sign = `${name}_sign`;
   const close_rule = match("}", close, leave());
   return {
     [name]: {
@@ -190,7 +191,7 @@ function expression_states(name: string, close: string) {
         match("/", RAW, goto(name)),
         keyword(REGEX_PRECEDING_KEYWORDS, goto(name), RAW),
         match([...IDENTIFIER_CHARS, "."], RAW, goto(word)),
-        // after a value, `+` and `-` stay here, so `a++ / 2` divides
+        match(["+", "-"], RAW, goto(sign)),
         match(
           BEFORE_REGEX.filter((char) => char !== "+" && char !== "-"),
           RAW,
@@ -205,6 +206,12 @@ function expression_states(name: string, close: string) {
     },
     [word]: {
       rules: [match(IDENTIFIER_CHARS, RAW), fallback(goto(value))],
+    },
+    // a `+` or `-` after a value: a second one is `++` or `--` after the
+    // value, so `a++ / 2` divides, and anything else starts an expression.
+    // one char at a time, so the expression stays one token
+    [sign]: {
+      rules: [match(["+", "-"], RAW, goto(value)), fallback(goto(name))],
     },
   };
 }
