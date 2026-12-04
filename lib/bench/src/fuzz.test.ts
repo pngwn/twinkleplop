@@ -626,26 +626,25 @@ describe("a regex in a template expression skips its quotes and backticks", () =
   });
 });
 
-// a line comment, then the next line: that line reads as it does alone
-const COMMENTS: readonly [string, LanguageFn, string][] = [
-  ["javascript", javascript.tokenize(), "// "],
-  ["typescript", typescript.tokenize(), "x(); // "],
-  ["tsx", tsx.tokenize(), "// "],
-  ["svelte script", svelte.tokenize(), "<script>\n// "],
-  ["python", python.tokenize(), "# "],
-  ["go", go.tokenize(), "x := 1 // "],
-  ["toml", toml.tokenize(), "# "],
-  ["bash", bash.tokenize(), "echo a # "],
+// code, a line comment, then the next line: that line reads as it does after
+// the same code with no comment
+const COMMENTS: readonly [string, LanguageFn, string, string][] = [
+  ["javascript", javascript.tokenize(), "", "// "],
+  ["typescript", typescript.tokenize(), "x(); ", "// "],
+  ["tsx", tsx.tokenize(), "", "// "],
+  ["svelte script", svelte.tokenize(), "<script>\n", "// "],
+  ["python", python.tokenize(), "", "# "],
+  ["go", go.tokenize(), "x := 1 ", "// "],
+  ["toml", toml.tokenize(), "", "# "],
+  ["bash", bash.tokenize(), "echo a ", "# "],
 ];
 
 describe("a line comment ends at its line break", () => {
-  test.each(COMMENTS)("%s", (_name, run, opener) => {
+  test.each(COMMENTS)("%s", (_name, run, head, marker) => {
     fc.assert(
       fc.property(body, fc.constantFrom("\n", "\r\n"), code, (text, end, next) => {
-        // the next line is read where a line of this grammar starts
-        const head = opener.startsWith("<script>") ? "<script>\n" : "";
-        const input = opener + text + end + next;
-        const cut = opener.length + text.length + end.length;
+        const input = head + marker + text + end + next;
+        const cut = input.length - next.length;
         const alone = head + "\n" + next;
         expect(read(tokens(run, input, cut))).toEqual(read(tokens(run, alone, head.length + 1)));
       }),
