@@ -181,9 +181,14 @@ const COMMENTS = [within("/*", "*/", RAW, { multiline: true }), within("//", "\n
 // tracks nested parens, and it pops back to `name`. In `name_value` a word
 // that starts with `i`, `w` or `f` is read from `name`, which reads it the
 // same way but also knows these heads.
+//
+// After a `.`, `?.` or `#` comes a member or private name (`name_member`),
+// even past spaces and line breaks, and it is never a keyword, so
+// `a. return / 2` and `this.#if(a) / 2` divide.
 function expression_states(name: string, close: string, closer = "}") {
   const value = `${name}_value`;
   const word = `${name}_word`;
+  const member = `${name}_member`;
   const sign = `${name}_sign`;
   const regex = `${name}_regex`;
   const close_rule = match(closer, close, leave());
@@ -199,6 +204,7 @@ function expression_states(name: string, close: string, closer = "}") {
         keyword(CONTROL_HEAD_KEYWORDS, enter("expression_head"), RAW),
         keyword(KEYWORDS_BEFORE_REGEX, {}, RAW),
         match(IDENTIFIER_CHARS, RAW, goto(word)),
+        match("#", RAW, goto(member)),
         ...(parens ? [on("(", goto(value))] : []),
         match([...BEFORE_REGEX, "!", ...WHITESPACE], RAW),
         fallback(goto(value)),
@@ -212,7 +218,8 @@ function expression_states(name: string, close: string, closer = "}") {
         keyword(KEYWORDS_BEFORE_REGEX, goto(name), RAW),
         on(["i", "w", "f"], goto(name)),
         ...(parens ? [match("(", RAW, enter(name))] : []),
-        match([...IDENTIFIER_CHARS, "."], RAW, goto(word)),
+        match(IDENTIFIER_CHARS, RAW, goto(word)),
+        match([".", "#"], RAW, goto(member)),
         match(["+", "-"], RAW, goto(sign)),
         match(
           BEFORE_REGEX.filter((char) => char !== "+" && char !== "-" && char !== ">"),
@@ -228,6 +235,13 @@ function expression_states(name: string, close: string, closer = "}") {
     },
     [word]: {
       rules: [match(IDENTIFIER_CHARS, RAW), fallback(goto(value))],
+    },
+    [member]: {
+      rules: [
+        match([...WHITESPACE, "#"], RAW),
+        match(IDENTIFIER_CHARS, RAW, goto(word)),
+        fallback(goto(value)),
+      ],
     },
     // a `+` or `-` after a value: a second one is `++` or `--` after the
     // value, so `a++ / 2` divides, and anything else starts an expression.
