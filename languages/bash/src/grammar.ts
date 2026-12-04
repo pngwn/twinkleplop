@@ -691,7 +691,10 @@ export default define_grammar({
 
     // \cX — control character (any one char after \c).
     ansi_esc_control: {
-      rules: [fallback({ token: TOKENS.string_escape, exit: true })],
+      rules: [
+        match(HIGH_SURROGATE, TOKENS.string_escape, goto("ansi_esc_low_surrogate")),
+        fallback({ token: TOKENS.string_escape, exit: true }),
+      ],
     },
 
     // \NNN octal — 1 to 3 octal digits. first digit consumed by
