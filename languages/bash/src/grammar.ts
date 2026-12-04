@@ -595,13 +595,22 @@ export default define_grammar({
         match(["\\$", "\\`", '\\"', "\\\\", "\\\n"], TOKENS.string_escape),
         // expansions inside the string. `$'` and `$"` quote nothing here,
         // so `"a$"` is a `$` and the closing quote, not a new string, and a
-        // `$` that starts no expansion is string text
+        // `$` that starts no expansion is string text, but before `[` it
+        // is the operator of the old `$[ ]` arithmetic, as outside quotes
         ...EXPANSIONS,
+        on("$", goto("double_string_dollar_probe")),
         // backtick command substitution (atomic — see limitation).
         BACKTICK_STRING,
         fallback({ token: TOKENS.string }),
       ],
     },
+    double_string_dollar_probe: {
+      mode: "probe",
+      fallback: "double_string_dollar_text",
+      rules: [on("$[", goto("double_string_dollar")), fallback(goto("double_string_dollar_text"))],
+    },
+    double_string_dollar: { rules: [match("$", TOKENS.operator, goto("double_string"))] },
+    double_string_dollar_text: { rules: [match("$", TOKENS.string, goto("double_string"))] },
 
     // ===================================================================
     // ansi_string_state — $'...' with escape sub-tokenization.
