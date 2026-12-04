@@ -188,6 +188,12 @@ describe("an escape takes a whole astral char", () => {
     expect(escapes.map((t) => t.match)).toEqual(["\\😀"]);
   });
 
+  it("an astral char after \\c in $'...' is one escape, not split between its halves", () => {
+    const input = "echo $'\\c😀'";
+    const escapes = get_tokens(input).filter((t) => t.type === "string_escape");
+    expect(escapes.map((t) => t.match)).toEqual(["\\c😀"]);
+  });
+
   it("a lone high half after a backslash is still taken alone", () => {
     const input = "echo $'\\\ud83dx'";
     const escapes = get_tokens(input).filter((t) => t.type === "string_escape");
