@@ -60,9 +60,11 @@ const high = fc.integer({ min: 0xd800, max: 0xdbff }).map((unit) => String.fromC
 // what may follow a lone high half: anything but a low half
 const not_low = fc.constantFrom("a", "x", " ", "1", "é", "\ud83d", "😀");
 
-// a backslash and the text around it, in each kind of quote that takes escapes
-const ESCAPES: readonly [string, string, string][] = [
+// an escape lead (a backslash unless named) and the text around it, in each
+// kind of quote that takes escapes
+const ESCAPES: readonly [string, string, string, string?][] = [
   ["bash", "echo $'", "'"],
+  ["bash", "echo $'", "'", "\\c"],
   ["javascript", "a = '", "'"],
   ["javascript", 'a = "', '"'],
   ["javascript", "a = `", "`"],
@@ -84,36 +86,40 @@ const ESCAPES: readonly [string, string, string][] = [
   ["toml", 'a = """', '"""'],
 ];
 
+const ESCAPE_CASES = ESCAPES.map(
+  ([name, before, after, lead = "\\"]) => [name, lead, before, after] as const,
+);
+
 describe("an escape takes a whole astral char", () => {
-  test.each(ESCAPES)(
-    "%s: no token edge between the halves after `\\` in %j",
-    (name, before, after) => {
+  test.each(ESCAPE_CASES)(
+    "%s: no token edge between the halves after %j in %j",
+    (name, lead, before, after) => {
       fc.assert(
         fc.property(astral, (char) => {
-          const input = `${before}\\${char}${after}`;
-          const low = before.length + 2;
+          const input = `${before}${lead}${char}${after}`;
+          const low = before.length + lead.length + 1;
           for (const token of tokens(name, input)) {
             expect(token.start === low || token.end === low).toBe(false);
           }
           // and the escape is one token, the backslash and both halves
           const escape = tokens(name, input).find((token) => token.start === before.length);
           expect(escape?.type).toBe("string_escape");
-          expect(escape?.end).toBe(before.length + 3);
+          expect(escape?.end).toBe(before.length + lead.length + 2);
         }),
         params,
       );
     },
   );
 
-  test.each(ESCAPES)(
-    "%s: a lone high half after `\\` in %j is taken alone",
-    (name, before, after) => {
+  test.each(ESCAPE_CASES)(
+    "%s: a lone high half after %j in %j is taken alone",
+    (name, lead, before, after) => {
       fc.assert(
         fc.property(high, not_low, (half, next) => {
-          const input = `${before}\\${half}${next}${after}`;
+          const input = `${before}${lead}${half}${next}${after}`;
           const escape = tokens(name, input).find((token) => token.start === before.length);
           expect(escape?.type).toBe("string_escape");
-          expect(escape?.end).toBe(before.length + 2);
+          expect(escape?.end).toBe(before.length + lead.length + 1);
         }),
         params,
       );
