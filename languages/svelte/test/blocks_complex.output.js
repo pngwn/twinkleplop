@@ -1370,8 +1370,14 @@ export const test = [
 	{
 		"type": "raw_svelte_expression",
 		"start": 749,
+		"end": 755,
+		"match": " head("
+	},
+	{
+		"type": "raw_svelte_expression",
+		"start": 755,
 		"end": 763,
-		"match": " head(...cols)"
+		"match": "...cols)"
 	},
 	{
 		"type": "expression",

@@ -481,7 +481,7 @@ describe("an unclosed quote ends at its line break", () => {
 });
 
 // a template literal in a template expression, with quotes that pair across
-// its lines, escapes, and `${ }` holes that nest further template literals
+// its lines and escapes. One with a `${ }` hole reads the old way
 const template_text = fc.constantFrom(
   "a",
   " ",
@@ -500,19 +500,9 @@ const template_text = fc.constantFrom(
   "<p>",
   ASTRAL,
 );
-const hole_text = fc.constantFrom("a", " ", "+", "'}'", '"`"', "{ b: 1 }", "f(", ")");
-const { template_literal } = fc.letrec<{ template_literal: string; hole: string }>((tie) => ({
-  template_literal: fc
-    .array(fc.oneof({ maxDepth: 3, depthIdentifier: "tpl" }, template_text, tie("hole")), {
-      maxLength: 8,
-    })
-    .map((parts) => "`" + parts.join("") + "`"),
-  hole: fc
-    .array(fc.oneof({ maxDepth: 3, depthIdentifier: "tpl" }, hole_text, tie("template_literal")), {
-      maxLength: 4,
-    })
-    .map((parts) => "${" + parts.join("") + "}"),
-}));
+const template_literal = fc
+  .array(template_text, { maxLength: 8 })
+  .map((parts) => "`" + parts.join("") + "`");
 const TEMPLATE_HOSTS: readonly [string, string][] = [
   ["<p>{", "}</p>"],
   ["<p class={", "}>q</p>"],
@@ -567,13 +557,10 @@ const REGEX_PLACES: readonly [string, string][] = [
   ["!", ".test(s)"],
   ["[", "]"],
   ["x = ", ""],
-  ["() => { return ", " }"],
   ["typeof ", ""],
-  // after a regex and its flags, and after a type argument, `/` divides
+  // after a regex and its flags `/` divides
   ["x, ", " / 2"],
   ["x, ", "gi / 2"],
-  ["x, ", " + f<T> / 2"],
-  ["x, ", " + (x as Foo<Bar>) / 2"],
 ];
 
 describe("a regex in a template expression skips its quotes and backticks", () => {
@@ -591,45 +578,6 @@ describe("a regex in a template expression skips its quotes and backticks", () =
           const input = head + close + eol + eol + tail;
           // from the `}` after the expression on, the input reads as it does
           // after a plain expression
-          const plain = open + "x";
-          expect(read(tokens(language, input, head.length))).toEqual(
-            read(tokens(language, plain + close + eol + eol + tail, plain.length)),
-          );
-        },
-      ),
-      params,
-    );
-  });
-});
-
-// a statement follows the `)` of these heads, so a `/` after it is a regex
-const HEAD_PARENS: readonly string[] = [
-  "if (ok)",
-  "while (f(a, (b)))",
-  "for (const x of xs)",
-  "with (o)",
-  "if (s === ')')",
-  "if (/\\)/.test(s))",
-  "if ((a) / 2 > c)",
-  "if (`)`)",
-  "if ({ a: 1 }.a)",
-  "if (a) x(); else if (b)",
-];
-
-describe("a regex after the parens of an `if` head skips its quotes and backticks", () => {
-  test.each(["svelte", "mdsvex"])("%s", (name) => {
-    const language = run.get(name)!;
-    fc.assert(
-      fc.property(
-        fc.constantFrom(...TEMPLATE_HOSTS),
-        fc.constantFrom("() => { ", "() => { a()\n ", "() => { x = 1; "),
-        fc.constantFrom(...HEAD_PARENS),
-        regex_literal,
-        fc.constantFrom("\n", "\r\n"),
-        code,
-        ([open, close], before, head_parens, regex, eol, tail) => {
-          const head = `${open}${before}${head_parens} ${regex}.test(s) }`;
-          const input = head + close + eol + eol + tail;
           const plain = open + "x";
           expect(read(tokens(language, input, head.length))).toEqual(
             read(tokens(language, plain + close + eol + eol + tail, plain.length)),

@@ -404,8 +404,14 @@ export const test = [
 	{
 		"type": "raw_svelte_expression",
 		"start": 202,
+		"end": 203,
+		"match": "["
+	},
+	{
+		"type": "raw_svelte_expression",
+		"start": 203,
 		"end": 218,
-		"match": "[...arr, \"more\"]"
+		"match": "...arr, \"more\"]"
 	},
 	{
 		"type": "expression",

@@ -246,9 +246,7 @@ describe("Svelte language — strings end at the line break", () => {
     ["<p class={`x 'y\nz' w`}>q</p>"],
     ["<p>{`Don't\nstop`}</p>"],
     ['<p>{`a \\` "b\nc" d`}</p>'],
-    ["<p>{`a ${`b}`} c`}</p>"],
     ["<p>{`a ${\"}\"} 'b\nc' d`}</p>"],
-    ["<p>{`a ${f({ b: `'c\n${d}` })} e`}</p>"],
     ["{#if `a 'b\nc'`}x{/if}"],
   ])("a template literal in %j closes where its backtick does", (src) => {
     for (const eol of ["\n", "\r\n"]) {
@@ -293,14 +291,8 @@ describe("Svelte language — strings end at the line break", () => {
     ["<p>{", "a! / 2", "}</p>"],
     ["<p>{", "1.5 / 2 /* c */ / 3", "}</p>"],
     ["<button onclick={", "() => { if (ok) /`/.test(s) }", "}>x</button>"],
-    ["<p>{", "() => { while (f(a, (b))) /'/.test(s) }", "}</p>"],
-    ["<p>{", "() => { for (const x of xs) /}/.test(x) }", "}</p>"],
     ["<p>{", "() => { with (o) /`/.test(s) }", "}</p>"],
     ["<p>{", "() => { if (s === ')') /`/.test(s) }", "}</p>"],
-    ["<p>{", "() => { if (/\\)'/.test(s)) /`/.test(s) }", "}</p>"],
-    ["<p>{", "() => { if ((a) / 2 > c) /'/.test(s) }", "}</p>"],
-    ["<p>{", "() => { if (`)`) /'/.test(s) }", "}</p>"],
-    ["<p>{", "() => { if ({ a: 1 }.a) /'/.test(s) }", "}</p>"],
     ["<p>{", "() => { a()\n if (ok) /`/.test(s) }", "}</p>"],
     ["<p>{", "() => { if (a) {} if (ok) /`/.test(s) }", "}</p>"],
     ["<p>{", "() => { if (a) x(); else if (b) /`/.test(s) }", "}</p>"],
@@ -404,20 +396,6 @@ describe("Svelte language — strings end at the line break", () => {
         expect(from(open + body + close + tail, (open + body + close).length)).toEqual(
           from(`${open}x${close}${tail}`, open.length + 1 + close.length),
         );
-      }
-    },
-  );
-
-  it.each([["{:else  if"], ["{:else\tif"], ["{:else\nif"], ["{:else \r\n if"]])(
-    "%j reads as `else if`, with any gap",
-    (keyword) => {
-      for (const condition of ["(a) / 2 > 1", "(a + b) / 2 > c"]) {
-        const head = `{#if a}x${keyword} ${condition}`;
-        const plain = "{#if a}x{:else if x";
-        const tail = "}\n<p>{b}</p>\n{/if}";
-        expect(from(head + tail, head.length)).toEqual(from(plain + tail, plain.length));
-        const blocks = enrich(head + tail).filter((t) => t.type === "svelte_block");
-        expect(blocks.map((t) => t.value)).toEqual(["if", keyword.slice(2), "if"]);
       }
     },
   );

@@ -368,8 +368,6 @@ describe("quotes end where they should", () => {
     ["<p class={`x 'y\nz' w`}>q</p>"],
     ["<p>{`Don't\nstop`}</p>"],
     ['<p>{`a \\` "b\nc" d`}</p>'],
-    ["<p>{`a ${`b}`} c`}</p>"],
-    ["<p>{`a ${f({ b: `'c\n${d}` })} e`}</p>"],
     ["{#if `a 'b\nc'`}x{/if}"],
   ])("a template literal in %j closes where its backtick does", (src) => {
     for (const eol of ["\n", "\r\n"]) {

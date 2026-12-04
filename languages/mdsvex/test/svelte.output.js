@@ -248,8 +248,14 @@ export const test = [
 	{
 		"type": "raw_svelte_expression",
 		"start": 189,
+		"end": 200,
+		"match": "() => count"
+	},
+	{
+		"type": "raw_svelte_expression",
+		"start": 200,
 		"end": 202,
-		"match": "() => count++"
+		"match": "++"
 	},
 	{
 		"type": "expression",

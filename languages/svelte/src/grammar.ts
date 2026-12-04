@@ -33,23 +33,17 @@
 //     namespace in the post-pass.
 //
 // Known limitations:
-//   - Inside a `raw_svelte_expression` body, `{` / `}` nesting is tracked
-//     via the `expression_brace` state with string skipping (`"` / `'` /
-//     `` ` ``, with `${…}` holes), regex skipping and comment skipping
-//     (`//…\n`, `/*…*/`).
-//   - A `/` is a regex after an operator, an opening bracket, the head of
-//     an `if`, `while`, `for` or `with`, or a keyword such as `return` or
-//     `typeof`, and a division after a value. After a `}`, a `>` that
-//     follows a value, `++`, `--`, `+-`, `-+` or `of` it may be either, and
-//     the rest of the expression is read as before regexes were told apart:
-//     braces nest, a backtick is text, and a quote opens a string only when
-//     the string closes on its line. So a regex there is not skipped, but it
-//     does not hold the expression open either. In an `if`, `while`, `for`
-//     or `with` head this lasts to the head's `)`, and such a regex may
-//     still end the head early when a quote in it pairs with one around a
-//     `)`, or a template literal in it holds a `)`. A regex whose first `/` sits
-//     immediately after `{` is read as the close-block sigil shared with
-//     `{/if}` / `{/each}`.
+//   - Inside a `raw_svelte_expression` body, strings (`"` / `'`), template
+//     literals, regex literals and comments (`//…\n`, `/*…*/`) are skipped,
+//     so a `}` in them does not close the expression. This holds only for
+//     an expression with no nested `{`, no `${…}` hole, and no `/` after a
+//     `}`, a `)`, a `>` that follows a value, or `of`, where it may start a
+//     regex or divide. Any other expression is read as before: braces nest,
+//     strings are skipped (across lines too), and a backtick or a regex is
+//     plain text, so a `}` or a quote in it can close the expression early
+//     or hold it open. See expression_body.
+//   - A regex whose first `/` sits immediately after `{` is read as the
+//     close-block sigil shared with `{/if}` / `{/each}`.
 //   - Dangling sigils (e.g. `{#notARealBlock}`) emit `#` as punctuation
 //     and treat the remainder as a JS expression — the grammar does not
 //     validate that the keyword after the sigil is a known block.
