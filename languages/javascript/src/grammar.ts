@@ -27,10 +27,22 @@ import * as TOKENS from "@twinkleplop/core/tokens";
 // Keyword / literal sets
 // ---------------------------------------------------------------------------
 
-// a name may also hold any non-ascii char, as in `é / 2`, astral ones as their
-// two halves
-export const NAME_START = ["_", "$", LETTER, range([[0x80, 0xffff]])];
-export const NAME_CHARS = ["_", "$", ALNUM, range([[0x80, 0xffff]])];
+// a name may also hold a non-ascii char, as in `é / 2`, astral ones as their
+// two halves, but not a space or line break: U+00A0, U+1680, U+2000-U+200A,
+// U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF (a byte order mark)
+export const NON_ASCII_NAME = range([
+  [0x80, 0x9f],
+  [0xa1, 0x167f],
+  [0x1681, 0x1fff],
+  [0x200b, 0x2027],
+  [0x202a, 0x202e],
+  [0x2030, 0x205e],
+  [0x2060, 0x2fff],
+  [0x3001, 0xfefe],
+  [0xff00, 0xffff],
+]);
+export const NAME_START = ["_", "$", LETTER, NON_ASCII_NAME];
+export const NAME_CHARS = ["_", "$", ALNUM, NON_ASCII_NAME];
 
 export const KEYWORDS = [
   // Control flow
