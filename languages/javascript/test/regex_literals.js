@@ -10,319 +10,459 @@ export default [
 		"end": 34
 	},
 	{
-		"type": "regex",
-		"start": 35,
-		"end": 48
+		"type": "punctuation",
+		"start": 34,
+		"end": 35
 	},
 	{
 		"type": "regex",
+		"start": 36,
+		"end": 49
+	},
+	{
+		"type": "punctuation",
 		"start": 49,
-		"end": 54
+		"end": 50
 	},
 	{
 		"type": "regex",
-		"start": 55,
-		"end": 62
+		"start": 51,
+		"end": 56
+	},
+	{
+		"type": "punctuation",
+		"start": 56,
+		"end": 57
+	},
+	{
+		"type": "regex",
+		"start": 58,
+		"end": 65
+	},
+	{
+		"type": "punctuation",
+		"start": 65,
+		"end": 66
 	},
 	{
 		"type": "comment",
-		"start": 64,
-		"end": 84
+		"start": 68,
+		"end": 88
 	},
 	{
 		"type": "regex",
-		"start": 84,
-		"end": 95
+		"start": 88,
+		"end": 99
+	},
+	{
+		"type": "punctuation",
+		"start": 99,
+		"end": 100
 	},
 	{
 		"type": "regex",
-		"start": 96,
-		"end": 105
+		"start": 101,
+		"end": 110
+	},
+	{
+		"type": "punctuation",
+		"start": 110,
+		"end": 111
 	},
 	{
 		"type": "regex",
-		"start": 106,
-		"end": 116
+		"start": 112,
+		"end": 122
+	},
+	{
+		"type": "punctuation",
+		"start": 122,
+		"end": 123
 	},
 	{
 		"type": "regex",
-		"start": 117,
-		"end": 126
+		"start": 124,
+		"end": 133
+	},
+	{
+		"type": "punctuation",
+		"start": 133,
+		"end": 134
 	},
 	{
 		"type": "regex",
-		"start": 127,
-		"end": 136
+		"start": 135,
+		"end": 144
+	},
+	{
+		"type": "punctuation",
+		"start": 144,
+		"end": 145
 	},
 	{
 		"type": "comment",
-		"start": 138,
-		"end": 159
+		"start": 147,
+		"end": 168
 	},
 	{
 		"type": "regex",
-		"start": 159,
-		"end": 166
-	},
-	{
-		"type": "regex",
-		"start": 167,
+		"start": 168,
 		"end": 175
 	},
 	{
-		"type": "regex",
-		"start": 176,
-		"end": 183
+		"type": "punctuation",
+		"start": 175,
+		"end": 176
 	},
 	{
 		"type": "regex",
-		"start": 184,
+		"start": 177,
+		"end": 185
+	},
+	{
+		"type": "punctuation",
+		"start": 185,
+		"end": 186
+	},
+	{
+		"type": "regex",
+		"start": 187,
 		"end": 194
 	},
 	{
+		"type": "punctuation",
+		"start": 194,
+		"end": 195
+	},
+	{
 		"type": "regex",
-		"start": 195,
-		"end": 203
+		"start": 196,
+		"end": 206
+	},
+	{
+		"type": "punctuation",
+		"start": 206,
+		"end": 207
+	},
+	{
+		"type": "regex",
+		"start": 208,
+		"end": 216
+	},
+	{
+		"type": "punctuation",
+		"start": 216,
+		"end": 217
 	},
 	{
 		"type": "comment",
-		"start": 205,
-		"end": 220
-	},
-	{
-		"type": "regex",
-		"start": 220,
-		"end": 224
-	},
-	{
-		"type": "regex",
-		"start": 225,
-		"end": 229
-	},
-	{
-		"type": "regex",
-		"start": 230,
+		"start": 219,
 		"end": 234
 	},
 	{
 		"type": "regex",
-		"start": 235,
-		"end": 241
+		"start": 234,
+		"end": 238
+	},
+	{
+		"type": "punctuation",
+		"start": 238,
+		"end": 239
 	},
 	{
 		"type": "regex",
-		"start": 242,
+		"start": 240,
+		"end": 244
+	},
+	{
+		"type": "punctuation",
+		"start": 244,
+		"end": 245
+	},
+	{
+		"type": "regex",
+		"start": 246,
 		"end": 250
 	},
 	{
+		"type": "punctuation",
+		"start": 250,
+		"end": 251
+	},
+	{
 		"type": "regex",
-		"start": 251,
+		"start": 252,
 		"end": 258
 	},
 	{
-		"type": "comment",
+		"type": "punctuation",
+		"start": 258,
+		"end": 259
+	},
+	{
+		"type": "regex",
 		"start": 260,
-		"end": 271
+		"end": 268
+	},
+	{
+		"type": "punctuation",
+		"start": 268,
+		"end": 269
 	},
 	{
 		"type": "regex",
-		"start": 271,
-		"end": 279
+		"start": 270,
+		"end": 277
 	},
 	{
-		"type": "regex",
+		"type": "punctuation",
+		"start": 277,
+		"end": 278
+	},
+	{
+		"type": "comment",
 		"start": 280,
-		"end": 286
+		"end": 291
 	},
 	{
 		"type": "regex",
-		"start": 287,
-		"end": 297
+		"start": 291,
+		"end": 299
+	},
+	{
+		"type": "punctuation",
+		"start": 299,
+		"end": 300
 	},
 	{
 		"type": "regex",
-		"start": 298,
+		"start": 301,
 		"end": 307
 	},
 	{
-		"type": "comment",
+		"type": "punctuation",
+		"start": 307,
+		"end": 308
+	},
+	{
+		"type": "regex",
 		"start": 309,
-		"end": 335
+		"end": 319
+	},
+	{
+		"type": "punctuation",
+		"start": 319,
+		"end": 320
 	},
 	{
 		"type": "regex",
-		"start": 335,
-		"end": 344
+		"start": 321,
+		"end": 330
+	},
+	{
+		"type": "punctuation",
+		"start": 330,
+		"end": 331
+	},
+	{
+		"type": "comment",
+		"start": 333,
+		"end": 359
 	},
 	{
 		"type": "regex",
-		"start": 345,
-		"end": 364
+		"start": 359,
+		"end": 368
+	},
+	{
+		"type": "punctuation",
+		"start": 368,
+		"end": 369
 	},
 	{
 		"type": "regex",
-		"start": 365,
-		"end": 382
+		"start": 370,
+		"end": 389
+	},
+	{
+		"type": "punctuation",
+		"start": 389,
+		"end": 390
 	},
 	{
 		"type": "regex",
-		"start": 383,
-		"end": 392
-	},
-	{
-		"type": "regex",
-		"start": 393,
+		"start": 391,
 		"end": 408
 	},
 	{
+		"type": "punctuation",
+		"start": 408,
+		"end": 409
+	},
+	{
 		"type": "regex",
-		"start": 409,
-		"end": 423
+		"start": 410,
+		"end": 419
+	},
+	{
+		"type": "punctuation",
+		"start": 419,
+		"end": 420
+	},
+	{
+		"type": "regex",
+		"start": 421,
+		"end": 436
+	},
+	{
+		"type": "punctuation",
+		"start": 436,
+		"end": 437
+	},
+	{
+		"type": "regex",
+		"start": 438,
+		"end": 452
+	},
+	{
+		"type": "punctuation",
+		"start": 452,
+		"end": 453
 	},
 	{
 		"type": "comment",
-		"start": 425,
-		"end": 445
-	},
-	{
-		"type": "regex",
-		"start": 445,
-		"end": 449
-	},
-	{
-		"type": "regex",
-		"start": 450,
-		"end": 454
-	},
-	{
-		"type": "regex",
 		"start": 455,
-		"end": 459
+		"end": 475
 	},
 	{
 		"type": "regex",
-		"start": 460,
-		"end": 464
+		"start": 475,
+		"end": 479
 	},
 	{
-		"type": "regex",
-		"start": 465,
-		"end": 471
-	},
-	{
-		"type": "regex",
-		"start": 472,
+		"type": "punctuation",
+		"start": 479,
 		"end": 480
 	},
 	{
+		"type": "regex",
+		"start": 481,
+		"end": 485
+	},
+	{
+		"type": "punctuation",
+		"start": 485,
+		"end": 486
+	},
+	{
+		"type": "regex",
+		"start": 487,
+		"end": 491
+	},
+	{
+		"type": "punctuation",
+		"start": 491,
+		"end": 492
+	},
+	{
+		"type": "regex",
+		"start": 493,
+		"end": 497
+	},
+	{
+		"type": "punctuation",
+		"start": 497,
+		"end": 498
+	},
+	{
+		"type": "regex",
+		"start": 499,
+		"end": 505
+	},
+	{
+		"type": "punctuation",
+		"start": 505,
+		"end": 506
+	},
+	{
+		"type": "regex",
+		"start": 507,
+		"end": 515
+	},
+	{
+		"type": "punctuation",
+		"start": 515,
+		"end": 516
+	},
+	{
 		"type": "comment",
-		"start": 482,
-		"end": 502
+		"start": 518,
+		"end": 538
 	},
 	{
 		"type": "regex",
-		"start": 502,
-		"end": 544
+		"start": 538,
+		"end": 580
+	},
+	{
+		"type": "punctuation",
+		"start": 580,
+		"end": 581
 	},
 	{
 		"type": "regex",
-		"start": 545,
-		"end": 595
+		"start": 582,
+		"end": 632
+	},
+	{
+		"type": "punctuation",
+		"start": 632,
+		"end": 633
 	},
 	{
 		"type": "regex",
-		"start": 596,
-		"end": 638
+		"start": 634,
+		"end": 676
 	},
 	{
-		"type": "comment",
-		"start": 640,
-		"end": 660
-	},
-	{
-		"type": "keyword",
-		"start": 660,
-		"end": 665
-	},
-	{
-		"type": "identifier",
-		"start": 666,
-		"end": 673
-	},
-	{
-		"type": "operator",
-		"start": 674,
-		"end": 675
-	},
-	{
-		"type": "regex",
+		"type": "punctuation",
 		"start": 676,
-		"end": 683
+		"end": 677
 	},
 	{
-		"type": "punctuation",
-		"start": 683,
-		"end": 684
+		"type": "comment",
+		"start": 679,
+		"end": 699
 	},
 	{
 		"type": "keyword",
-		"start": 685,
-		"end": 687
-	},
-	{
-		"type": "punctuation",
-		"start": 688,
-		"end": 689
-	},
-	{
-		"type": "regex",
-		"start": 689,
-		"end": 696
-	},
-	{
-		"type": "punctuation",
-		"start": 696,
-		"end": 697
-	},
-	{
-		"type": "function",
-		"start": 697,
-		"end": 701
-	},
-	{
-		"type": "punctuation",
-		"start": 701,
-		"end": 702
+		"start": 699,
+		"end": 704
 	},
 	{
 		"type": "identifier",
-		"start": 702,
-		"end": 707
-	},
-	{
-		"type": "punctuation",
-		"start": 707,
-		"end": 709
-	},
-	{
-		"type": "punctuation",
-		"start": 710,
+		"start": 705,
 		"end": 712
 	},
 	{
-		"type": "identifier",
+		"type": "operator",
 		"start": 713,
-		"end": 719
+		"end": 714
+	},
+	{
+		"type": "regex",
+		"start": 715,
+		"end": 722
 	},
 	{
 		"type": "punctuation",
-		"start": 719,
-		"end": 720
+		"start": 722,
+		"end": 723
 	},
 	{
-		"type": "function",
-		"start": 720,
-		"end": 727
+		"type": "keyword",
+		"start": 724,
+		"end": 726
 	},
 	{
 		"type": "punctuation",
@@ -332,196 +472,251 @@ export default [
 	{
 		"type": "regex",
 		"start": 728,
-		"end": 734
-	},
-	{
-		"type": "punctuation",
-		"start": 734,
 		"end": 735
 	},
 	{
-		"type": "string",
+		"type": "punctuation",
+		"start": 735,
+		"end": 736
+	},
+	{
+		"type": "function",
 		"start": 736,
-		"end": 741
+		"end": 740
 	},
 	{
 		"type": "punctuation",
-		"start": 741,
-		"end": 743
+		"start": 740,
+		"end": 741
 	},
 	{
 		"type": "identifier",
-		"start": 744,
+		"start": 741,
+		"end": 746
+	},
+	{
+		"type": "punctuation",
+		"start": 746,
 		"end": 748
 	},
 	{
 		"type": "punctuation",
-		"start": 748,
-		"end": 749
-	},
-	{
-		"type": "function",
 		"start": 749,
-		"end": 754
-	},
-	{
-		"type": "punctuation",
-		"start": 754,
-		"end": 755
-	},
-	{
-		"type": "regex",
-		"start": 755,
-		"end": 761
-	},
-	{
-		"type": "punctuation",
-		"start": 761,
-		"end": 763
+		"end": 751
 	},
 	{
 		"type": "identifier",
-		"start": 764,
-		"end": 768
+		"start": 752,
+		"end": 758
 	},
 	{
 		"type": "punctuation",
-		"start": 768,
-		"end": 769
+		"start": 758,
+		"end": 759
 	},
 	{
 		"type": "function",
-		"start": 769,
+		"start": 759,
+		"end": 766
+	},
+	{
+		"type": "punctuation",
+		"start": 766,
+		"end": 767
+	},
+	{
+		"type": "regex",
+		"start": 767,
+		"end": 773
+	},
+	{
+		"type": "punctuation",
+		"start": 773,
 		"end": 774
 	},
 	{
+		"type": "string",
+		"start": 775,
+		"end": 780
+	},
+	{
 		"type": "punctuation",
-		"start": 774,
-		"end": 775
+		"start": 780,
+		"end": 782
+	},
+	{
+		"type": "identifier",
+		"start": 783,
+		"end": 787
+	},
+	{
+		"type": "punctuation",
+		"start": 787,
+		"end": 788
+	},
+	{
+		"type": "function",
+		"start": 788,
+		"end": 793
+	},
+	{
+		"type": "punctuation",
+		"start": 793,
+		"end": 794
 	},
 	{
 		"type": "regex",
-		"start": 775,
-		"end": 784
+		"start": 794,
+		"end": 800
 	},
 	{
 		"type": "punctuation",
-		"start": 784,
-		"end": 786
+		"start": 800,
+		"end": 802
+	},
+	{
+		"type": "identifier",
+		"start": 803,
+		"end": 807
+	},
+	{
+		"type": "punctuation",
+		"start": 807,
+		"end": 808
+	},
+	{
+		"type": "function",
+		"start": 808,
+		"end": 813
+	},
+	{
+		"type": "punctuation",
+		"start": 813,
+		"end": 814
+	},
+	{
+		"type": "regex",
+		"start": 814,
+		"end": 823
+	},
+	{
+		"type": "punctuation",
+		"start": 823,
+		"end": 825
 	},
 	{
 		"type": "comment",
-		"start": 788,
-		"end": 829
-	},
-	{
-		"type": "keyword",
-		"start": 829,
-		"end": 834
-	},
-	{
-		"type": "identifier",
-		"start": 835,
-		"end": 841
-	},
-	{
-		"type": "operator",
-		"start": 842,
-		"end": 843
-	},
-	{
-		"type": "number",
-		"start": 844,
-		"end": 846
-	},
-	{
-		"type": "operator",
-		"start": 847,
-		"end": 848
-	},
-	{
-		"type": "number",
-		"start": 849,
-		"end": 850
-	},
-	{
-		"type": "punctuation",
-		"start": 850,
-		"end": 851
-	},
-	{
-		"type": "keyword",
-		"start": 852,
-		"end": 857
-	},
-	{
-		"type": "identifier",
-		"start": 858,
-		"end": 862
-	},
-	{
-		"type": "operator",
-		"start": 863,
-		"end": 864
-	},
-	{
-		"type": "identifier",
-		"start": 865,
-		"end": 866
-	},
-	{
-		"type": "operator",
-		"start": 867,
+		"start": 827,
 		"end": 868
 	},
 	{
-		"type": "identifier",
-		"start": 869,
-		"end": 870
-	},
-	{
-		"type": "operator",
-		"start": 871,
-		"end": 872
+		"type": "keyword",
+		"start": 868,
+		"end": 873
 	},
 	{
 		"type": "identifier",
-		"start": 873,
-		"end": 874
-	},
-	{
-		"type": "punctuation",
 		"start": 874,
-		"end": 875
-	},
-	{
-		"type": "identifier",
-		"start": 876,
-		"end": 877
+		"end": 880
 	},
 	{
 		"type": "operator",
-		"start": 878,
-		"end": 879
-	},
-	{
-		"type": "identifier",
-		"start": 880,
-		"end": 881
-	},
-	{
-		"type": "operator",
-		"start": 882,
-		"end": 884
+		"start": 881,
+		"end": 882
 	},
 	{
 		"type": "number",
-		"start": 885,
-		"end": 886
+		"start": 883,
+		"end": 885
+	},
+	{
+		"type": "operator",
+		"start": 886,
+		"end": 887
+	},
+	{
+		"type": "number",
+		"start": 888,
+		"end": 889
 	},
 	{
 		"type": "punctuation",
-		"start": 886,
-		"end": 887
+		"start": 889,
+		"end": 890
+	},
+	{
+		"type": "keyword",
+		"start": 891,
+		"end": 896
+	},
+	{
+		"type": "identifier",
+		"start": 897,
+		"end": 901
+	},
+	{
+		"type": "operator",
+		"start": 902,
+		"end": 903
+	},
+	{
+		"type": "identifier",
+		"start": 904,
+		"end": 905
+	},
+	{
+		"type": "operator",
+		"start": 906,
+		"end": 907
+	},
+	{
+		"type": "identifier",
+		"start": 908,
+		"end": 909
+	},
+	{
+		"type": "operator",
+		"start": 910,
+		"end": 911
+	},
+	{
+		"type": "identifier",
+		"start": 912,
+		"end": 913
+	},
+	{
+		"type": "punctuation",
+		"start": 913,
+		"end": 914
+	},
+	{
+		"type": "identifier",
+		"start": 915,
+		"end": 916
+	},
+	{
+		"type": "operator",
+		"start": 917,
+		"end": 918
+	},
+	{
+		"type": "identifier",
+		"start": 919,
+		"end": 920
+	},
+	{
+		"type": "operator",
+		"start": 921,
+		"end": 923
+	},
+	{
+		"type": "number",
+		"start": 924,
+		"end": 925
+	},
+	{
+		"type": "punctuation",
+		"start": 925,
+		"end": 926
 	}
 ];
