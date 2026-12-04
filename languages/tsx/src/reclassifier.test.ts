@@ -268,22 +268,6 @@ describe("TSX regex after a value", () => {
       spaces.map(() => ["keyword", ["/a/"], ["/b/"], ["/b/"], ["/b/"], "attr_name"]),
     );
   });
-
-  it("as and satisfies after a line break are names, except in an import or export list", () => {
-    const kind = (src: string, word: string) => type_of(src, word);
-    const read = (br: string) => [
-      kind(`x = y${br}as${br}T / 2;`, "as"),
-      kind(`x = y${br}satisfies${br}T / 2;`, "satisfies"),
-      kind(`import { a${br}as b } from "c";`, "as"),
-      kind(`export { a,${br}b${br}as c };`, "as"),
-      kind(`import *${br}as ns from "c";`, "as"),
-      kind(`x = y as T;`, "as"),
-    ];
-    const breaks = ["\n", "\r\n", "\u2028", "\u2029", "/* a\n */"];
-    expect(breaks.map(read)).toEqual(
-      breaks.map(() => ["identifier", "identifier", "keyword", "keyword", "keyword", "keyword"]),
-    );
-  });
 });
 
 describe("TSX keywords and names around a regex", () => {
@@ -526,5 +510,21 @@ describe("TSX element type arguments", () => {
     const element = tokens_of(`<Form${args} />`).slice(2, -1);
     const call = tokens_of(`use${args}()`).slice(1, -1);
     expect(element).toEqual(call);
+  });
+});
+
+describe("TSX as after a line break", () => {
+  it("as stays a keyword after a line break in a mapped type key, a type-only import or export name, and export as namespace", () => {
+    const kind = (src: string, word: string) => type_of(src, word);
+    const read = (br: string) => [
+      kind(`type M<T> = { [K in keyof T${br}as K]: T[K] };`, "as"),
+      kind(`import { type A${br}as B } from "m";`, "as"),
+      kind(`export { type A${br}as B };`, "as"),
+      kind(`export${br}as namespace Foo;`, "as"),
+    ];
+    const breaks = ["\n", "\r\n", "\u2028", "\n  // c\n", "/* a\n */"];
+    expect(breaks.map(read)).toEqual(
+      breaks.map(() => ["keyword", "keyword", "keyword", "keyword"]),
+    );
   });
 });

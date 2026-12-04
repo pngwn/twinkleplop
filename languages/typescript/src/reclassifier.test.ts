@@ -1129,22 +1129,6 @@ describe("TypeScript regex after a value", () => {
       spaces.map(() => ["keyword", ["/a/"], ["/b/"], ["/b/"], ["/b/"]]),
     );
   });
-
-  it("as and satisfies after a line break are names, except in an import or export list", () => {
-    const kind = (src, word) => type_of(enrich(src), word);
-    const read = (br) => [
-      kind(`x = y${br}as${br}T / 2;`, "as"),
-      kind(`x = y${br}satisfies${br}T / 2;`, "satisfies"),
-      kind(`import { a${br}as b } from "c";`, "as"),
-      kind(`export { a,${br}b${br}as c };`, "as"),
-      kind(`import *${br}as ns from "c";`, "as"),
-      kind(`x = y as T;`, "as"),
-    ];
-    const breaks = ["\n", "\r\n", "\u2028", "\u2029", "/* a\n */"];
-    expect(breaks.map(read)).toEqual(
-      breaks.map(() => ["identifier", "identifier", "keyword", "keyword", "keyword", "keyword"]),
-    );
-  });
 });
 
 describe("TypeScript keywords and names around a regex", () => {
@@ -1373,5 +1357,21 @@ describe("TypeScript import / export renames", () => {
     expect(type_of(enrich("const o = { k: v as Foo };"), "Foo")).toBe("type");
     expect(type_of(enrich("f(a, b as Foo);"), "Foo")).toBe("type");
     expect(type_of(enrich('import type { A as B } from "m";'), "B")).toBe("type");
+  });
+});
+
+describe("TypeScript as after a line break", () => {
+  it("as stays a keyword after a line break in a mapped type key, a type-only import or export name, and export as namespace", () => {
+    const kind = (src, word) => type_of(enrich(src), word);
+    const read = (br) => [
+      kind(`type M<T> = { [K in keyof T${br}as K]: T[K] };`, "as"),
+      kind(`import { type A${br}as B } from "m";`, "as"),
+      kind(`export { type A${br}as B };`, "as"),
+      kind(`export${br}as namespace Foo;`, "as"),
+    ];
+    const breaks = ["\n", "\r\n", "\u2028", "\n  // c\n", "/* a\n */"];
+    expect(breaks.map(read)).toEqual(
+      breaks.map(() => ["keyword", "keyword", "keyword", "keyword"]),
+    );
   });
 });

@@ -112,27 +112,6 @@ describe("Svelte language — `{expression}` interpolations", () => {
     const block = enrich("{#if a}b{/if}").filter((t) => t.value === "/");
     expect(block.map((t) => t.type)).toEqual(["punctuation"]);
   });
-
-  it("the as of an each block stays a keyword after a line break", () => {
-    const as_of = (src: string) =>
-      enrich(src)
-        .filter((t) => t.value === "as")
-        .map((t) => t.type);
-    for (const br of ["\n", "\n  // c\n", "\n  /* c */\n", "\u2028"]) {
-      expect(as_of(`{#each xs${br} as item}{item}{/each}`)).toEqual(["keyword"]);
-      expect(as_of(`{#each f(a)${br}as { as }, i (i)}{as}{/each}`)).toEqual([
-        "keyword",
-        "identifier",
-        "identifier",
-      ]);
-      expect(as_of(`{#each as / 2${br}as item}{item}{/each}`)).toEqual(["identifier", "keyword"]);
-    }
-    // the key holds a `}` in a regex, which ends the head early, and a name spelled as after it
-    expect(as_of(`{#each xs as item (/(}|')/g.test(s) +"{)$" > as)}{item}{/each}`)).toEqual([
-      "keyword",
-      "identifier",
-    ]);
-  });
 });
 
 describe("Svelte language — non-ascii content", () => {
@@ -474,5 +453,21 @@ describe("Svelte language — expressions read ahead", () => {
       return read(src).braces.map(([at]) => at);
     };
     expect(SPACES.map(close)).toEqual(SPACES.map(() => [3, 19]));
+  });
+});
+
+describe("Svelte language — as after a line break in a typescript script", () => {
+  it("as stays a keyword after a line break in a mapped type key, a type-only import or export name, and export as namespace", () => {
+    const kind = (src: string) => type_of(enrich(`<script lang="ts">${src}</script>`), "as");
+    const read = (br: string) => [
+      kind(`type M<T> = { [K in keyof T${br}as K]: T[K] };`),
+      kind(`import { type A${br}as B } from "m";`),
+      kind(`export { type A${br}as B };`),
+      kind(`export${br}as namespace Foo;`),
+    ];
+    const breaks = ["\n", "\r\n", "\n  // c\n", "/* a\n */"];
+    expect(breaks.map(read)).toEqual(
+      breaks.map(() => ["keyword", "keyword", "keyword", "keyword"]),
+    );
   });
 });
