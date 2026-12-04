@@ -430,16 +430,40 @@ describe("quotes end where they should", () => {
     },
   );
 
-  // as with emphasis, a title cannot tell a quoted paragraph from a new quote
-  it.each([[""], ["> "]])("a title after %j ends before a line that starts with `>`", (quote) => {
-    for (const head of ["[a](/u ", "[a]: /u "]) {
+  it.each([["[a](/u "], ["[a]: /u "], ["x [a](/u "], ["- [a](/u "]])(
+    "a title after %j ends before a line that starts with `>`",
+    (head) => {
       for (const eol of ["\n", "\r\n"]) {
         const next = "> u _b_";
-        const input = `${quote}${head}"t${eol}${next}`;
+        const input = `${head}"t${eol}${next}`;
         expect(titles(input)).toEqual(['"t']);
         expect(from(input, input.length - next.length)).toEqual(pairs(next));
       }
-    }
+    },
+  );
+
+  it.each([
+    ['> [a](/u "t\n> u") after'],
+    ['> x [a](/u "t\r\n> u") after'],
+    ['> - [a](/u "t\n>   u") after'],
+    ['> 1. [a](/u "t\n>    u") after'],
+    ['> *[a](/u "t\n> u")* after'],
+    ['> [^1]: [a](/u "t\n> u") after'],
+    ['> a\n[a](/u "t\n> u") after'],
+    ['> - a\n[a](/u "t\n> u") after'],
+    ['> a\\\n[a](/u "t\n> u") after'],
+  ])(
+    "a title in a block quote goes on past the next line's `>`, in a list item or a lazy line (%j)",
+    (input) => {
+      const eol = input.includes("\r\n") ? "\r\n" : "\n";
+      expect(titles(input).join("")).toBe(`"t${eol}u"`);
+      const close = input.lastIndexOf(")");
+      expect(get_tokens(input).find((token) => token.start === close)?.type).toBe("url_link");
+    },
+  );
+
+  it("a link definition's title in a block quote goes on past the next line's `>`", () => {
+    expect(titles('> [a]: /u "t\n> u"').join("")).toBe('"t\nu"');
   });
 
   it.each([['\n    > u")'], ['\n\t> u")'], ['\n  \t> u")'], ['\r\n     > u")']])(

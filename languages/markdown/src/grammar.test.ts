@@ -233,6 +233,26 @@ describe("link titles end where the paragraph ends", () => {
     },
   );
 
+  it.each([
+    ['> - [a](/u "t\n>   u") after'],
+    ['> - [a](/u "t\n> u") after'],
+    ['> - [ ] [a](/u "t\n>   u") after'],
+    ['> a\n[a](/u "t\n> u") after'],
+    ['> a\r\nb [a](/u "t\r\n> u") after'],
+    ['> - a\n[a](/u "t\n> u") after'],
+    ['> a\\\n[a](/u "t\n> u") after'],
+    ['> ***b*** [a](/u "t\n> u") after'],
+    ['>#x [a](/u "t\n> u") after'],
+  ])(
+    "a title in a block quote goes on past the next line's `>`, in a list item or a lazy line (%j)",
+    (input) => {
+      const eol = input.includes("\r\n") ? "\r\n" : "\n";
+      expect(titles(input).join("")).toBe(`"t${eol}u"`);
+      const close = input.lastIndexOf(")");
+      expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+    },
+  );
+
   it.each([['\n    > u")'], ['\n\t> u")'], ['\n  \t> u")'], ['\n     > u")'], ['\r\n    > u")']])(
     "a `>` after 4 or more columns of indent starts no block quote, the title goes on (%j)",
     (rest) => {

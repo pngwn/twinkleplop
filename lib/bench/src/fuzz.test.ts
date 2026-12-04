@@ -685,19 +685,29 @@ test("bash: a `$` before a closing quote closes the string", () => {
   );
 });
 
-// mdsvex ends it at the `>`, as it does emphasis
-test("markdown: a title in a block quote goes on past the next line's `>`", () => {
-  fc.assert(
-    fc.property(body, body, fc.constantFrom("\n", "\r\n"), (first, second, eol) => {
-      fc.pre(second.trim() !== "" && !second.trimStart().startsWith(">"));
-      const input = `> [a](/u "${first}${eol}> ${second}") after`;
-      const close = input.lastIndexOf(")");
-      const list = tokens(run.get("markdown")!, input);
-      expect(list.find((token) => token.start === close)?.type).toBe("url_link");
-    }),
-    params,
-  );
-});
+test.each(["markdown", "mdsvex"])(
+  "%s: a title in a block quote goes on past the next line's `>`, in a list item or a lazy line",
+  (name) => {
+    const language = run.get(name)!;
+    fc.assert(
+      fc.property(
+        fc.constantFrom("> ", "> x ", "> - ", "> * x ", "> a\n", "> a\r\nb ", "> - a\n"),
+        body,
+        body,
+        fc.constantFrom("\n", "\r\n"),
+        fc.constantFrom("> ", ">", ">   ", " > "),
+        (head, first, second, eol, marker) => {
+          fc.pre(second.trim() !== "" && !second.trimStart().startsWith(">"));
+          const input = `${head}[a](/u "${first}${eol}${marker}${second}") after`;
+          const close = input.lastIndexOf(")");
+          const list = tokens(language, input);
+          expect(list.find((token) => token.start === close)?.type).toBe("url_link");
+        },
+      ),
+      params,
+    );
+  },
+);
 
 test.each(["markdown", "mdsvex"])(
   "%s: a closed title over two lines is one url_title, spaces at the line start included",
