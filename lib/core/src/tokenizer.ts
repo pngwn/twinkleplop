@@ -147,7 +147,7 @@ export function tokenize(
   let failed_probes: Set<number> | null = null;
   let has_failed_probes = false;
   // the last position holding a failed probe, -1 when none, so the chars after it
-  // skip the key lookup
+  // skip the key lookup and may take the run fast path
   let failed_hi = -1;
 
   // earliest probe decided close enough to the end of an open input to decide otherwise later
@@ -384,7 +384,7 @@ export function tokenize(
         if (
           run_kind !== RUN_NONE &&
           matched_length === 0 &&
-          !has_failed_probes &&
+          pos > failed_hi &&
           !(INTROSPECTION && introspector)
         ) {
           // a tokenless run is skipped outright, the slow path also leaves the

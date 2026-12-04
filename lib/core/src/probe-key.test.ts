@@ -76,6 +76,36 @@ describe("a failed probe skips only its own rule", () => {
     expect(() => compile(grammar(257))).toThrow(/max 255/);
   });
 
+  test("and the runs before and after a failed probe read the same", () => {
+    // each "@" opens a probe that fails at the end, the letter and space runs
+    // around them are self loops
+    const grammar: Grammar = {
+      name: "runs",
+      states: {
+        main: {
+          rules: [
+            { match: "@", state: "probing" },
+            { range: [97, 122], token: "word" },
+            { match: " ", token: "space" },
+          ],
+        },
+        probing: { mode: "probe", rules: [{ match: "!", state: "found" }, { any: true }] },
+        found: { rules: [{ any: true, token: "found", state: "main" }] },
+      },
+    };
+    const compiled = compile(grammar);
+    const input = "@ab  cd@ ef  gh";
+    expect(values(tokenize(input, compiled), input)).toEqual([
+      { type: "word", value: "ab" },
+      { type: "space", value: "  " },
+      { type: "word", value: "cd" },
+      { type: "space", value: " " },
+      { type: "word", value: "ef" },
+      { type: "space", value: "  " },
+      { type: "word", value: "gh" },
+    ]);
+  });
+
   test("in an input longer than 65536 chars", () => {
     // the probe from pos 0 runs into "#" and fails at the end of the input. the
     // same rule at pos 65536 sees "!" first and opens
