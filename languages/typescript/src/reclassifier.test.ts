@@ -1212,6 +1212,32 @@ describe("TypeScript contextual keywords before each token they may stand before
   });
 });
 
+describe("TypeScript a slash after an object literal in a control head", () => {
+  const regexes = (src) =>
+    enrich(src)
+      .filter((t) => t.type === "regex")
+      .map((t) => t.value);
+
+  // the regexes each line must read, and no other
+  const cases = [
+    ["if ({ b: c } / d) { x = 1; }", []],
+    ["if (a & { b: c } / d) { x = 1; }", []],
+    ["while (a & { b: c } /d) { x = 1; }", []],
+    ["while (f({ b: 1 } / d)) x = 1;", []],
+    ["for (;{ b: c } / d;) {}", []],
+    ["if ((a) => ({ b: c }) / d) x = 1;", []],
+    ["if (function () {} / 2) x = 1;", []],
+    ["if (() => { {} /b/.test(s); }) c;", ["/b/"]],
+    ["if (() => { if (a) {} /b/.test(s); }) c;", ["/b/"]],
+    ["if (x => { {} /b/.test(s); }) c;", ["/b/"]],
+    ["if (() => { if (a) { {} /b/.test(s); } }) c;", ["/b/"]],
+  ];
+
+  it("divides after an object, and opens a regex after a block", () => {
+    expect(cases.map(([src]) => [src, regexes(src)])).toEqual(cases);
+  });
+});
+
 describe("TypeScript comparisons that look like type arguments", () => {
   it("a logical operator between the angles", () => {
     const tokens = enrich("if (a < b && c > (d + 1)) { go(); }");
