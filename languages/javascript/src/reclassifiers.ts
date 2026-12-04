@@ -48,6 +48,7 @@ import type {
   Reclassifier,
   Region,
   RewriteRule,
+  TokenizeResult,
   TokenView,
 } from "@twinkleplop/core";
 
@@ -323,7 +324,52 @@ const reserved_names_pass = rewrite_types([...reserved_name_rules, ...generator_
   trivia: ["comment"],
 });
 export const classify_reserved_names: Reclassifier = (input, result) =>
-  reserved_names_pass(input, result);
+  contextual_names(input, reserved_names_pass(input, result));
+
+// `async` and typescript's `module` are names unless what follows makes them
+// a keyword: `async` before a name, `function`, `(`, `[`, `#`, `*` or `<`,
+// `module` before a name or a string. Before a closer, a `,`, a `.`, `=>` or
+// another operator each is a name, as in `f(a, async)` or `x = module.id`
+const CONTEXTUAL_KEEP: Record<string, string> = { async: "([#*<", module: "" };
+
+function contextual_names(input: string, result: TokenizeResult): TokenizeResult {
+  const { tokens, token_types } = result;
+  const keyword_id = token_types.indexOf("keyword");
+  if (keyword_id < 0) return result;
+  const punctuation_id = token_types.indexOf("punctuation");
+  const operator_id = token_types.indexOf("operator");
+  const comment_id = token_types.indexOf("comment");
+  const n = tokens.length / 3;
+  let identifier_id = -1;
+  for (let i = 0; i < n; i++) {
+    if (tokens[i * 3] !== keyword_id) continue;
+    const s = tokens[i * 3 + 1];
+    const e = tokens[i * 3 + 2];
+    const c = input.charCodeAt(s);
+    if (c !== 0x61 && c !== 0x6d) continue;
+    const keep = CONTEXTUAL_KEEP[input.slice(s, e)];
+    if (keep === undefined) continue;
+    let j = i + 1;
+    while (j < n && tokens[j * 3] === comment_id) j++;
+    if (j < n) {
+      const t = tokens[j * 3];
+      if (t !== punctuation_id && t !== operator_id) continue;
+      const next = input.charAt(tokens[j * 3 + 1]);
+      // `=>` starts with `=`, so only a lone `*` or `<` keeps the keyword
+      const whole = tokens[j * 3 + 2] - tokens[j * 3 + 1] === 1 || t === punctuation_id;
+      if (whole && keep.includes(next)) continue;
+    }
+    if (identifier_id < 0) {
+      identifier_id = token_types.indexOf("identifier");
+      if (identifier_id < 0) {
+        identifier_id = token_types.length;
+        token_types.push("identifier");
+      }
+    }
+    tokens[i * 3] = identifier_id;
+  }
+  return result;
+}
 
 export const claim_property_scope: ClaimingReclassifier = rewrite_types(property_scope_rules, {
   trivia: ["comment"],
@@ -440,7 +486,11 @@ export const js_frame_spec: FrameSpec = {
       { prev_type: "punctuation", prev_last_char_in: ";", kind: "block" },
       // `${` in a template: the brace opens an interpolated expression.
       // it shares a token with the `$`, so this matches on that character.
-      { prev_type: "punctuation", prev_last_char_in: "$", kind: "block" },
+      // it holds what a block holds, but a `{` right inside it opens an
+      // object, as in `${{ a: 1 }.a}`
+      { prev_type: "punctuation", prev_last_char_in: "$", kind: "template_hole" },
+      // a brace right inside a block is a block too: `{ { while (a) b; } }`
+      { prev_type: "punctuation", prev_last_char_in: "{", in_kinds: ["block"], kind: "block" },
       // a switch label ends in `:` too -- `case "bytes": { ... }` opens a
       // block, not the annotation type literal the next rule reads a bare
       // `:` as. the walk steps back over the label expression to the
@@ -451,7 +501,7 @@ export const js_frame_spec: FrameSpec = {
       {
         prev_type: "punctuation",
         prev_texts: [":"],
-        in_kinds: ["block"],
+        in_kinds: ["block", "template_hole"],
         scan_back: CASE_LABEL_SCAN,
         kind: "block",
       },

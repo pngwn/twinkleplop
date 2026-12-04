@@ -637,6 +637,23 @@ function group_open_before(
   return -1;
 }
 
+// a body marker is consumed by the first `{` at the nesting it was armed at,
+// so `f(class {})` takes its own brace. once a closer leaves that nesting
+// no brace of the marker's can follow, as in `f(module)`
+function marker_left(
+  pending_depth: number,
+  pending_nest: number,
+  brace_depth: number,
+  paren_depth: number,
+  bracket_depth: number,
+): boolean {
+  return (
+    brace_depth < pending_depth ||
+    paren_depth < (pending_nest & 0xff) ||
+    bracket_depth < ((pending_nest >> 8) & 0xff)
+  );
+}
+
 // prev-token classification for a `{` with no pending marker claim. module
 // level (no captures) so the walk loop's depth counters stay in registers
 // instead of a closure context. called once per opening brace.
@@ -1179,6 +1196,11 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               cur_at_start = saved_at_start.pop()!;
             }
             if (paren_depth > 0) paren_depth--;
+            if (
+              pending_kind >= 0 &&
+              marker_left(pending_depth, pending_nest, brace_depth, paren_depth, bracket_depth)
+            )
+              pending_kind = -1;
             if (at_start_enabled) cur_at_start = 0;
           } else if (c === brace_open) {
             if (at_start_enabled) cur_at_start = 0;
@@ -1191,8 +1213,8 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               if (
                 pending_kind >= 0 &&
                 angle_depth === 0 &&
-                paren_depth === 0 &&
-                bracket_depth === 0
+                brace_depth === pending_depth &&
+                (paren_depth | (bracket_depth << 8)) === (pending_nest & 0xffff)
               ) {
                 kind = pending_kind;
                 pending_kind = -1;
@@ -1239,6 +1261,11 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               popped = true;
             }
             if (brace_depth > 0) brace_depth--;
+            if (
+              pending_kind >= 0 &&
+              marker_left(pending_depth, pending_nest, brace_depth, paren_depth, bracket_depth)
+            )
+              pending_kind = -1;
             if (at_start_enabled) {
               // class / interface bodies have no separator between a
               // member's closing `}` and the next member name, so the
@@ -1269,6 +1296,11 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               cur_at_start = saved_at_start.pop()!;
             }
             if (bracket_depth > 0) bracket_depth--;
+            if (
+              pending_kind >= 0 &&
+              marker_left(pending_depth, pending_nest, brace_depth, paren_depth, bracket_depth)
+            )
+              pending_kind = -1;
             if (at_start_enabled) cur_at_start = 0;
           } else {
             for (let r = 0; r < angle_reset_len; r++) {
@@ -1538,6 +1570,11 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               cur_flags = saved_flags.pop()!;
             }
             if (paren_depth > 0) paren_depth--;
+            if (
+              pending_kind >= 0 &&
+              marker_left(pending_depth, pending_nest, brace_depth, paren_depth, bracket_depth)
+            )
+              pending_kind = -1;
             if (at_start_enabled) cur_at_start = 0;
           } else if (c === brace_open) {
             if (at_start_enabled) cur_at_start = 0;
@@ -1546,8 +1583,8 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               if (
                 pending_kind >= 0 &&
                 angle_depth === 0 &&
-                paren_depth === 0 &&
-                bracket_depth === 0
+                brace_depth === pending_depth &&
+                (paren_depth | (bracket_depth << 8)) === (pending_nest & 0xffff)
               ) {
                 kind = pending_kind;
                 pending_kind = -1;
@@ -1602,6 +1639,11 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               popped = true;
             }
             if (brace_depth > 0) brace_depth--;
+            if (
+              pending_kind >= 0 &&
+              marker_left(pending_depth, pending_nest, brace_depth, paren_depth, bracket_depth)
+            )
+              pending_kind = -1;
             if (at_start_enabled) {
               let rearm = 0;
               if (popped && rearm_kind_ids !== null) {
@@ -1635,6 +1677,11 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               cur_flags = saved_flags.pop()!;
             }
             if (bracket_depth > 0) bracket_depth--;
+            if (
+              pending_kind >= 0 &&
+              marker_left(pending_depth, pending_nest, brace_depth, paren_depth, bracket_depth)
+            )
+              pending_kind = -1;
             if (at_start_enabled) cur_at_start = 0;
           } else {
             if (c === colon_code && cur_qmark > 0) {
