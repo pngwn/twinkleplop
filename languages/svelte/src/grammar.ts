@@ -62,6 +62,7 @@ import {
 } from "@twinkleplop/core";
 import {
   CONTROL_HEAD_KEYWORDS,
+  JS_SPACE,
   NON_ASCII_NAME,
   REGEX_PRECEDING_KEYWORDS,
 } from "@twinkleplop/javascript";
@@ -161,15 +162,7 @@ const KEYWORDS_BEFORE_REGEX = [
 ];
 
 // the spaces and line breaks of javascript
-const WHITESPACE = [
-  " ",
-  "\t",
-  "\n",
-  "\r",
-  "\v",
-  "\f",
-  ..."\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff",
-];
+const WHITESPACE = JS_SPACE;
 
 // after these a `/` starts a regex, as in the javascript grammar's
 // regex_allow state. after a value a `!` is typescript's non-null assertion,
