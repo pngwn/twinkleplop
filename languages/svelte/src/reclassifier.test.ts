@@ -208,3 +208,225 @@ describe("Svelte language — full component", () => {
     expect(types.has("property")).toBe(true);
   });
 });
+
+describe("Svelte language — strings end at the line break", () => {
+  it("an unclosed string in a script does not color the next line", () => {
+    const src = "<script>\nconst a = 'oops;\nconst b = 1;\n</script>";
+    const tokens = enrich(src);
+    expect(tokens.filter((t) => t.type === "string").map((t) => t.value)).toEqual(["'oops;"]);
+    expect(tokens.filter((t) => t.value === "const").map((t) => t.type)).toEqual([
+      "keyword",
+      "keyword",
+    ]);
+  });
+
+  // positions differ between the two inputs, so compare type and text
+  const from = (src: string, cut: number) =>
+    enrich(src)
+      .filter((t) => t.start >= cut)
+      .map((t) => [t.type, t.value]);
+
+  it.each([
+    ["<p>{'oops", "}</p>"],
+    ['<p>{"oops', "}</p>"],
+    ["<button onclick={() => f('oops", ")}>x</button>"],
+    ["{#if a === 'oops", "}x{/if}"],
+  ])("an unclosed string in %j does not hold the expression open", (first, second) => {
+    const quote = first.includes('"') ? '"' : "'";
+    for (const eol of ["\n", "\r\n"]) {
+      const rest = `${eol}${second}\n<p>hi</p>`;
+      const open = `${first}${rest}`;
+      const closed = `${first}${quote}${rest}`;
+      expect(from(open, first.length)).toEqual(from(closed, first.length + 1));
+    }
+  });
+
+  it.each([
+    ['<p>{`a "b\nc" d`}</p>'],
+    ["<p class={`x 'y\nz' w`}>q</p>"],
+    ["<p>{`Don't\nstop`}</p>"],
+    ['<p>{`a \\` "b\nc" d`}</p>'],
+    ["<p>{`a ${`b}`} c`}</p>"],
+    ["<p>{`a ${\"}\"} 'b\nc' d`}</p>"],
+    ["<p>{`a ${f({ b: `'c\n${d}` })} e`}</p>"],
+    ["{#if `a 'b\nc'`}x{/if}"],
+  ])("a template literal in %j closes where its backtick does", (src) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const head = src.replaceAll("\n", eol);
+      const close = head.lastIndexOf("`") + 1;
+      const tail = `${eol}<p>{y}</p>`;
+      // the same with a plain `x` for the template literal
+      const plain = `${head.slice(0, head.indexOf("`"))}x`;
+      expect(from(head + tail, close)).toEqual(
+        from(plain + head.slice(close) + tail, plain.length),
+      );
+    }
+  });
+
+  it.each([
+    ["<p>{", "s.replace(/`/g, '')", "}</p>"],
+    ["<p>{", "s.replace(/'/g, '')", "}</p>"],
+    ["<p>{", 's.replace(/"/g, "")', "}</p>"],
+    ["<p>{", "s.split(/[`/}]/)", "}</p>"],
+    ["<p>{", "f(a, /\\`/)", "}</p>"],
+    ["<p>{", "a ? /`/ : /'/", "}</p>"],
+    ["<p>{", "!/`/.test(s)", "}</p>"],
+    ["<p>{", "() => { return /`/.test(s) }", "}</p>"],
+    ["<p>{", "typeof /'/", "}</p>"],
+    ["<p class={", "/'/.test(s) ? 'a' : 'b'", "}>q</p>"],
+    ["{#if ", "/`/.test(s)", "}x{/if}"],
+    ["<a href={", "x + !/a{/.test(s)", "}>x</a>"],
+    ["<p>{", "x - /}/.source.length", "}</p>"],
+    ["<p>{", "a / 2", "}</p>"],
+    ["<p>{", "(a + b) / 2 / c", "}</p>"],
+    ["<p>{", "list[0] / 2", "}</p>"],
+    ["<p>{", "count++ / 2", "}</p>"],
+    ["<p>{", "'a'.length / 2", "}</p>"],
+    ["<p>{", "a.in / 2", "}</p>"],
+    ["<p>{", "π / 2", "}</p>"],
+    ["<p>{", "of / 2", "}</p>"],
+    ["<p>{", "a + of / 2", "}</p>"],
+    ["<p>{", "x.map((of) => of / 2)", "}</p>"],
+    ["{#each xs as of}{", "of / 2", "}{/each}"],
+    ["<p>{", "xéin / 2", "}</p>"],
+    ["<p>{", "x😀in / 2", "}</p>"],
+    ["<p>{", "a! / 2", "}</p>"],
+    ["<p>{", "1.5 / 2 /* c */ / 3", "}</p>"],
+    ["<button onclick={", "() => { if (ok) /`/.test(s) }", "}>x</button>"],
+    ["<p>{", "() => { while (f(a, (b))) /'/.test(s) }", "}</p>"],
+    ["<p>{", "() => { for (const x of xs) /}/.test(x) }", "}</p>"],
+    ["<p>{", "() => { with (o) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (s === ')') /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (/\\)'/.test(s)) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if ((a) / 2 > c) /'/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (`)`) /'/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if ({ a: 1 }.a) /'/.test(s) }", "}</p>"],
+    ["<p>{", "() => { a()\n if (ok) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (a) {} if (ok) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (a) x(); else if (b) /`/.test(s) }", "}</p>"],
+    ["<p>{", "(ok) / 2 / '}'.length", "}</p>"],
+    ["<p>{", "iff / 2 / x", "}</p>"],
+    ["<p>{", "a.for / 2 / x", "}</p>"],
+    ["<p>{", "f(x) / 2 / y", "}</p>"],
+    ["<p>{", "x as Foo<Bar> / 2", "}</p>"],
+    ["<p>{", "f<T> / 2", "}</p>"],
+    ["<p>{", "f<T>(x) / 2 / y", "}</p>"],
+    ["<p>{", "(x) => /'/.test(x)", "}</p>"],
+    ["<p>{", "a >= /'/.source.length", "}</p>"],
+    ["<p>{", "x, /a/ / 2", "}<b>{z}</b>"],
+    ["<p>{", "x, /a/gi / 2", "}<b>{z}</b>"],
+    ["<p>{", "x, /'/ / 2 / '}'.length", "}<b>{z}</b>"],
+    ["<p>{", "x. if (a) / 2", "}</p>"],
+    ["<p>{", "x.\nif (a) / 2", "}</p>"],
+    ["<p>{", "a. return / 2", "}</p>"],
+    ["<p>{", "a. typeof / 2", "}</p>"],
+    ["<p>{", "x?. for (y) / 2", "}</p>"],
+    ["<p>{", "a.\twith (b) / 2", "}</p>"],
+    ["<p>{", "this.#if(a) / 2", "}</p>"],
+    ["<p>{", "this.#return / 2", "}</p>"],
+    ["<p>{", "a./* c */return / 2", "}</p>"],
+    ["<p>{", "a./* c */if(b) / 2", "}</p>"],
+    ["<p>{", "a.\n// c\nreturn / 2", "}</p>"],
+    ["<p>{", "a?./* c */in / 2", "}</p>"],
+    ["<p>{", "a > /`/.test(b)", "}</p>"],
+    ["<p>{", "a +-/`/.test(b)", "}</p>"],
+    ["<p>{", "a -+/`/.test(b)", "}</p>"],
+    ["<div class={", "a > /`/.test(b)", "}>q</div>"],
+    ["{#if a}{@const v = ", "a > /`/.test(b)", "}{/if}"],
+    ["<p>{", "() => { if (x) {} /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (x) {}\n /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (x) {} /* c */ /`/.test(s) }", "}</p>"],
+    ["<p>{", "{ a: 1 }.a > /`/.test(b)", "}</p>"],
+    ["<p>{", "a\n> /`/.test(b)", "}</p>"],
+    ["<p>{", "a++ / `a\nb`.length", "}</p>"],
+    ["<p>{", "{ a: 1 }.a / `a\n${b}\nc`.length", "}</p>"],
+    ["<p>{", "a > b /\n`a\nb`.length", "}</p>"],
+    ["<p>{", "a-- > /`/.test(b)", "}</p>"],
+    ["<p>{", "a > /'/.test(b) ||\n c > /'/.test(d)", "}</p>"],
+    ["<p>{", 'a > /"/.test(b) ||\n c > /"/.test(d)', "}</p>"],
+    ["<p>{", "a > /x{2}/.test(b)", "}</p>"],
+    ["<p>{", "a > /=`/.test(b)", "}</p>"],
+    ["<p>{", "a > /(`)/.test(b)", "}</p>"],
+    ["<p>{", "a > /if(`)/.test(b)", "}</p>"],
+    ["<p>{", "a > /a.if`/.test(b)", "}</p>"],
+    ["<p>{", "a > /a`/.test(b) / 2", "}</p>"],
+    ["<p>{", "() => { if (a) b; else /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { do /`/.test(s); while (a) }", "}</p>"],
+    ["<p>{", "() => { for await (const x of y) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { for (const x of /`/g.exec(s)) x }", "}</p>"],
+    ["<p>{", "() => { if (a > /`/.test(b)) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (a > /[(]/.test(b)) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (a > /[)]/.test(b)) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (a > /\\(/.test(b)) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (a > /(a)/.test(b)) /`/.test(s) }", "}</p>"],
+  ])("a regex or a division in %j%j%j ends where it should", (open, body, close) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const tail = `${eol}<div>hi</div>${eol}<p>{a}</p>`;
+      // the same with a plain `x` for the expression
+      expect(from(open + body + close + tail, (open + body).length)).toEqual(
+        from(`${open}x${close}${tail}`, open.length + 1),
+      );
+    }
+  });
+
+  const MEMBER_HOSTS = [
+    ["<p>{", "}</p>"],
+    ["<p class={", "}>q</p>"],
+    ['<p class="a {', '} b">q</p>'],
+    ["{#if a}{@const y = ", "}{/if}"],
+    ["{@html ", "}"],
+    ["<button onclick={() => { ", " }}>x</button>"],
+    ["<p>{() => ", "}</p>"],
+    ["<p>{`a ${", "} b`}</p>"],
+  ];
+  const MEMBERS = [
+    "x. if (a) / 2",
+    "x.\nif (a) / 2",
+    "x.\r\nif (a) / 2",
+    "a. return / 2",
+    "a. typeof / 2",
+    "x?. for (y) / 2",
+    "a.\twith (b) / 2",
+    "this.#if(a) / 2",
+    "this.#return / 2",
+    "this. #in / 2",
+    "a./* c */return / 2",
+    "a./* c */if(b) / 2",
+    "a.\n// c\nreturn / 2",
+    "a?./* c */in / 2",
+    "a. /* c */ // d\n typeof / 2",
+  ];
+  it.each(MEMBER_HOSTS.flatMap(([open, close]) => MEMBERS.map((body) => [open, body, close])))(
+    "a member named like a keyword in %j%j%j does not hold the expression open",
+    (open, body, close) => {
+      for (const eol of ["\n", "\r\n"]) {
+        const tail = `${eol}<p>{tail}</p>${eol}<p>{a}</p>`;
+        expect(from(open + body + close + tail, (open + body + close).length)).toEqual(
+          from(`${open}x${close}${tail}`, open.length + 1 + close.length),
+        );
+      }
+    },
+  );
+
+  it.each([["{:else  if"], ["{:else\tif"], ["{:else\nif"], ["{:else \r\n if"]])(
+    "%j reads as `else if`, with any gap",
+    (keyword) => {
+      for (const condition of ["(a) / 2 > 1", "(a + b) / 2 > c"]) {
+        const head = `{#if a}x${keyword} ${condition}`;
+        const plain = "{#if a}x{:else if x";
+        const tail = "}\n<p>{b}</p>\n{/if}";
+        expect(from(head + tail, head.length)).toEqual(from(plain + tail, plain.length));
+        const blocks = enrich(head + tail).filter((t) => t.type === "svelte_block");
+        expect(blocks.map((t) => t.value)).toEqual(["if", keyword.slice(2), "if"]);
+      }
+    },
+  );
+
+  it("an escaped line break keeps a template string open, in crlf too", () => {
+    for (const eol of ["\n", "\r\n"]) {
+      const src = `<p>{'a\\${eol}b'}</p>`;
+      const strings = enrich(src).filter((t) => t.type === "string" || t.type === "string_escape");
+      expect(strings.map((t) => t.value).join("")).toBe(`'a\\${eol}b'`);
+    }
+  });
+});
