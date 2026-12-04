@@ -279,19 +279,10 @@ export default define_grammar({
     // the `{` already pushed the parent state.
     brace_start: {
       rules: [
-        on("/", goto("brace_slash")),
-        match(["#", ":"], TOKENS.punctuation, goto("block_keyword")),
+        match(["#", "/", ":"], TOKENS.punctuation, goto("block_keyword")),
         match("@", TOKENS.punctuation, goto("at_directive_keyword")),
         fallback(goto("expression_body")),
       ],
-    },
-
-    // a `/` after `{` closes a block, unless it opens a comment, as in
-    // `{/* note */ value}`
-    brace_slash: {
-      mode: "probe",
-      fallback: "expression_body",
-      rules: [on(["//", "/*"], goto("expression_body")), on("/", goto("block_keyword"))],
     },
 
     // -------------------------------------------------------------------
@@ -300,8 +291,6 @@ export default define_grammar({
     // -------------------------------------------------------------------
     block_keyword: {
       rules: [
-        // the `/` of a block close, handed over by brace_slash
-        match("/", TOKENS.punctuation),
         match(BLOCK_KEYWORDS, TOKENS.svelte_block, goto("expression_body")),
         fallback(goto("expression_body")),
       ],

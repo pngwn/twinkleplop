@@ -39,7 +39,6 @@ import { raw_grammar as svelte } from "@twinkleplop/svelte";
 
 const SVELTE_STATES = [
   "brace_start",
-  "brace_slash",
   "block_keyword",
   "at_directive_keyword",
   "lt_tag",

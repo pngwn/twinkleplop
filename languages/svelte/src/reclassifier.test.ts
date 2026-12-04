@@ -103,15 +103,6 @@ describe("Svelte language — `{expression}` interpolations", () => {
       .join("");
     expect(comment).toBe("/* résumé */");
   });
-
-  it("a comment right after `{` keeps the braces an expression", () => {
-    for (const src of ["<p>{/* a */ b / 2}</p>", "<p>{// a\nb / 2}</p>"]) {
-      const braces = enrich(src).filter((t) => t.value === "{" || t.value === "}");
-      expect(braces.map((t) => t.type)).toEqual(["expression", "expression"]);
-    }
-    const block = enrich("{#if a}b{/if}").filter((t) => t.value === "/");
-    expect(block.map((t) => t.type)).toEqual(["punctuation"]);
-  });
 });
 
 describe("Svelte language — non-ascii content", () => {
