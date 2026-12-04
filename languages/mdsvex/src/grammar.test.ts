@@ -396,6 +396,18 @@ describe("quotes end where they should", () => {
     }
   });
 
+  it.each([["| [a](/u "], ["| x | ![a](/u "]])(
+    "a title in a table row after %j ends at the row's end, a row is one line",
+    (head) => {
+      for (const eol of ["\n", "\r\n"]) {
+        const next = "| b | c _d_ |";
+        const input = `${head}"t |${eol}${next}`;
+        expect(titles(input)).toEqual(['"t |']);
+        expect(from(input, input.length - next.length)).toEqual(pairs(next));
+      }
+    },
+  );
+
   it("a title in a heading ends at the line break, a heading is one line", () => {
     const next = 'more" _b_';
     const input = `# [a](/u "t\n${next}`;
