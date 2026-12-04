@@ -9,7 +9,8 @@
 //   link text, subscript and superscript stop at a line end
 //   a link title ends before a blank line or a quote marker line, even in a quote, as emphasis does
 //   a line that starts another block does not end a link title
-//   a link inside emphasis in a heading has a title that may run onto the next line
+//   a link inside emphasis in a heading or a table row has a title that may run onto the next line
+//   a link title in a table row ends at the row's end, a `|` inside it does not end the cell
 //   emphasis over a line end stops at a block quote marker and at an indented block start
 //   a delimiter opens after anything that is not an ascii letter or digit
 //   a delimiter other than `:` rejected inside emphasis, link text or a label has no token
@@ -140,7 +141,7 @@ const titles = (suffix: "" | "_line") => [
 ];
 
 // the states of an inline link, named with `prefix`: "" in a paragraph, "h_"
-// in a heading, a heading is one line
+// in a heading or a table row, both one line
 function link_states(prefix: "" | "h_"): Record<string, GrammarState> {
   const name = (state: string) => `${prefix}${state}`;
   return {
@@ -249,6 +250,14 @@ function colon_states(context: string, token: string | undefined): Record<string
   };
 }
 
+function bracket_probe(literal: string, open: string): GrammarState {
+  return {
+    mode: "probe",
+    fallback: literal,
+    rules: [on(["\\]", "\\["]), on(["](", "]["], enter(open)), on(["]", "\n"], enter(literal))],
+  };
+}
+
 function line_states(context: string, token: string | undefined): Record<string, GrammarState> {
   const states: Record<string, GrammarState> = {};
   const name = (state: string) => `${context}${state}`;
@@ -329,15 +338,10 @@ function line_states(context: string, token: string | undefined): Record<string,
   };
   states[name("strike_literal")] = literal("~~", token);
 
-  states[name("bracket_probe")] = {
-    mode: "probe",
-    fallback: name("bracket_literal"),
-    rules: [
-      on(["\\]", "\\["]),
-      on(["](", "]["], enter(token === undefined ? "bracket_open" : "h_bracket_open")),
-      on(["]", "\n"], enter(name("bracket_literal"))),
-    ],
-  };
+  states[name("bracket_probe")] = bracket_probe(
+    name("bracket_literal"),
+    token === undefined ? "bracket_open" : "h_bracket_open",
+  );
   states[name("bracket_literal")] = literal("[", token);
 
   states[name("amp_probe")] = {
@@ -695,10 +699,14 @@ export default define_grammar({
         HARD_BREAK,
         ESCAPE_RULE,
         match("|", TOKENS.punctuation),
+        // a row is one line, so its links are the heading ones
+        image("h_"),
+        on("[", enter("t_bracket_probe")),
         ...line_openers("p_", "table_word"),
         fallback({}),
       ],
     },
+    t_bracket_probe: bracket_probe("p_bracket_literal", "h_bracket_open"),
 
     definition_probe: {
       mode: "probe",

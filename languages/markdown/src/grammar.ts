@@ -58,7 +58,8 @@
 //     (`  - foo` is tokenized as a paragraph, not a list item).
 //   - ordered list markers (`1.`, `1)`) are not recognised. treated as text.
 //   - gfm tables are not specifically recognised. `|` appears as punctuation
-//     inside paragraphs; no header/delimiter row promotion.
+//     inside paragraphs; no header/delimiter row promotion. so a link title
+//     in a table row may run onto the next row.
 //   - html block types 1-7 are not recognised as blocks. `<div>...</div>`
 //     at column 0 begins with an autolink-shaped opening.
 //   - bom stripping, tab expansion, unicode flanking category checks are
