@@ -40,8 +40,9 @@
 //   - A `/` is a regex only after an operator, an opening bracket or a
 //     keyword such as `return` or `typeof`, and a division otherwise. So a
 //     regex right after a `}`, after `+-` as in `a +-/re/`, or after a `>`
-//     that follows a value as in `a > /re/`, is read as a division. A regex whose first `/` sits immediately after `{` is
-//     read as the close-block sigil shared with `{/if}` / `{/each}`.
+//     that follows a value as in `a > /re/`, is read as a division. A regex
+//     whose first `/` sits immediately after `{` is read as the close-block
+//     sigil shared with `{/if}` / `{/each}`.
 //   - Dangling sigils (e.g. `{#notARealBlock}`) emit `#` as punctuation
 //     and treat the remainder as a JS expression — the grammar does not
 //     validate that the keyword after the sigil is a known block.
