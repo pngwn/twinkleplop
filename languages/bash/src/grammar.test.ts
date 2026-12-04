@@ -180,3 +180,17 @@ describe("heredocs", () => {
     ]);
   });
 });
+
+describe("an escape takes a whole astral char", () => {
+  it("an escaped astral char in $'...' is one escape, not split between its halves", () => {
+    const input = "echo $'\\😀'";
+    const escapes = get_tokens(input).filter((t) => t.type === "string_escape");
+    expect(escapes.map((t) => t.match)).toEqual(["\\😀"]);
+  });
+
+  it("a lone high half after a backslash is still taken alone", () => {
+    const input = "echo $'\\\ud83dx'";
+    const escapes = get_tokens(input).filter((t) => t.type === "string_escape");
+    expect(escapes.map((t) => t.match)).toEqual(["\\\ud83d"]);
+  });
+});
