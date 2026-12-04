@@ -572,8 +572,8 @@ const REGEX_PLACES: readonly [string, string][] = [
   // after a regex and its flags, and after a type argument, `/` divides
   ["x, ", " / 2"],
   ["x, ", "gi / 2"],
-  ["f<T> / 2, ", ""],
-  ["x as Foo<Bar> / 2 + ", ""],
+  ["x, ", " + f<T> / 2"],
+  ["x, ", " + (x as Foo<Bar>) / 2"],
 ];
 
 describe("a regex in a template expression skips its quotes and backticks", () => {
@@ -633,6 +633,138 @@ describe("a regex after the parens of an `if` head skips its quotes and backtick
           const plain = open + "x";
           expect(read(tokens(language, input, head.length))).toEqual(
             read(tokens(language, plain + close + eol + eol + tail, plain.length)),
+          );
+        },
+      ),
+      params,
+    );
+  });
+});
+
+// where the `{…}` of a template expression closes when quotes pair across
+// lines and comments and braces are skipped, as the svelte grammar read it
+// before it told regexes apart. -1 when it does not close, and when a quote
+// pairs over a raw line break: in valid code that quote is text in a regex,
+// so such a close is luck
+function close_before_regexes(input: string, from: number): number {
+  let depth = 0;
+  let i = from;
+  while (i < input.length) {
+    const char = input[i];
+    if (char === "}") {
+      if (depth === 0) return i;
+      depth -= 1;
+    } else if (char === "{") depth += 1;
+    else if (char === "'" || char === '"') {
+      i += 1;
+      while (i < input.length && input[i] !== char) {
+        if (input[i] === "\n" || input[i] === "\r") return -1;
+        i += input[i] === "\\" ? 2 : 1;
+      }
+    } else if (input.startsWith("/*", i)) {
+      const end = input.indexOf("*/", i + 2);
+      if (end === -1) return -1;
+      i = end + 1;
+    } else if (input.startsWith("//", i)) {
+      const end = input.indexOf("\n", i);
+      if (end === -1) return -1;
+      i = end;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+// a valid regex literal with quotes, backticks, braces, parens and slashes in
+// its text, its classes and its escapes
+const valid_regex = fc
+  .tuple(
+    fc.constantFrom("a", "'", '"', "`", "}", "[`]", "\\/", "(a)", "(`)"),
+    fc.array(
+      fc.oneof(
+        fc.constantFrom("a", " ", "'", '"', "`", "}", "$", "(?:')", "(`)", "\\(", "\\)", ASTRAL),
+        fc
+          .array(fc.constantFrom("a", "'", '"', "`", "}", "/", "(", ")", "{"), { maxLength: 4 })
+          .map((parts) => "[" + parts.join("") + "]"),
+        regex_escape,
+      ),
+      { maxLength: 6 },
+    ),
+    fc.constantFrom("", "g", "gi"),
+  )
+  .map(([first, parts, flags]) => "/" + first + parts.join("") + "/" + flags);
+
+// places where a regex may stand, among them those the grammar reads as a
+// division: after a `}`, a `>`, `+-` or `of`
+const EITHER_PLACES: readonly [string, string][] = [
+  ["a > ", ".test(b)"],
+  ["a >= ", ".source.length"],
+  ["a +-", ".lastIndex"],
+  ["a -+", ".lastIndex"],
+  ["a++ > ", ""],
+  ["{ a: 1 }.a > ", ""],
+  ["() => { if (x) {} ", ".test(s) }"],
+  ["() => { if (x) {}\n ", ".test(s) }"],
+  ["() => { if (a) b; else ", ".test(s) }"],
+  ["() => { do ", ".test(s); while (a) }"],
+  ["async () => { for await (const x of y) ", ".test(s) }"],
+  ["() => { for (const x of ", ".exec(s)) x }"],
+  ["() => { if (a > ", ".test(b)) x }"],
+  ["() => { while (f(a > ", ")) x }"],
+  ["f(a > ", ")"],
+  ["[a > ", "]"],
+  ["s.replace(", ", '')"],
+  ["a ? ", " : b"],
+  ["x, ", " / 2"],
+  ["a / 2 > ", ""],
+  ["a > b ? ", " : c"],
+];
+const EITHER_RESTS = [
+  "",
+  " || c > /'/.test(d)",
+  "\n || c > /'/.test(d)",
+  '\n || c > /"/.test(d)',
+  " + '}'.length",
+  "\n + `}`.length",
+  " / 2",
+  " + `a${b}c`.length",
+  "\n + /`/.source",
+];
+const EITHER_HOSTS: readonly [string, string][] = [
+  ...TEMPLATE_HOSTS,
+  ['<p class="a {', '} b">q</p>'],
+  ["{#if a}{@const v = ", "}{/if}"],
+];
+
+const is_javascript = (expression: string) => {
+  try {
+    new Function("a", "b", "c", "d", "f", "s", "x", "y", `return (${expression}\n);`);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+describe("a template expression with regexes closes wherever it did before regexes were told apart", () => {
+  test.each(["svelte", "mdsvex"])("%s", (name) => {
+    const language = run.get(name)!;
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...EITHER_HOSTS),
+        fc.constantFrom(...EITHER_PLACES),
+        valid_regex,
+        fc.constantFrom(...EITHER_RESTS),
+        fc.constantFrom("\n", "\r\n"),
+        ([open, close], [before, after], regex, rest, eol) => {
+          const expression = before + regex + after + rest;
+          fc.pre(is_javascript(expression));
+          const head = (open + expression).replaceAll("\n", eol);
+          const tail = eol + "<p>{b}</p>" + eol + "<p>{c}</p>";
+          const input = head + close + tail;
+          if (close_before_regexes(input, open.length) !== head.length) return;
+          const plain = open + "x";
+          expect(read(tokens(language, input, head.length))).toEqual(
+            read(tokens(language, plain + close + tail, plain.length)),
           );
         },
       ),

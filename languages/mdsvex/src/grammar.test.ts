@@ -414,6 +414,22 @@ describe("quotes end where they should", () => {
     ["<p>{() => ", "x.\nif (a) / 2", "}</p>"],
     ["<button onclick={() => { ", "x?. for (y) / 2", " }}>x</button>"],
     ["<p>{`a ${", "a. typeof / 2", "} b`}</p>"],
+    ["<p>{", "a./* c */return / 2", "}</p>"],
+    ["<p>{", "a./* c */if(b) / 2", "}</p>"],
+    ["<p>{", "a.\n// c\nreturn / 2", "}</p>"],
+    ["<p>{", "a?./* c */in / 2", "}</p>"],
+    ["<p>{", "a > /`/.test(b)", "}</p>"],
+    ["<p>{", "a +-/`/.test(b)", "}</p>"],
+    ["<div class={", "a > /`/.test(b)", "}>q</div>"],
+    ["{#if a}{@const v = ", "a > /`/.test(b)", "}{/if}"],
+    ["<p>{", "() => { if (x) {} /`/.test(s) }", "}</p>"],
+    ["<p>{", "a > /'/.test(b) ||\n c > /'/.test(d)", "}</p>"],
+    ["<p>{", "() => { if (a) b; else /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { for await (const x of y) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (a > /[(]/.test(b)) /`/.test(s) }", "}</p>"],
+    ["{#if a}x", "{:else  if (a) / 2 > 1", "}{/if}"],
+    ["{#if a}x", "{:else\tif (a + b) / 2 > c", "}{/if}"],
+    ["{#if a}x", "{:else\nif (a) / 2 > 1", "}{/if}"],
   ])("a regex or a division in %j%j%j ends where it should", (open, body, close) => {
     for (const eol of ["\n", "\r\n"]) {
       const next = "<div>hi</div>\n\n# Title\n\n*text* _b_";

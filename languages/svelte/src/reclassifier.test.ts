@@ -324,6 +324,38 @@ describe("Svelte language — strings end at the line break", () => {
     ["<p>{", "a.\twith (b) / 2", "}</p>"],
     ["<p>{", "this.#if(a) / 2", "}</p>"],
     ["<p>{", "this.#return / 2", "}</p>"],
+    ["<p>{", "a./* c */return / 2", "}</p>"],
+    ["<p>{", "a./* c */if(b) / 2", "}</p>"],
+    ["<p>{", "a.\n// c\nreturn / 2", "}</p>"],
+    ["<p>{", "a?./* c */in / 2", "}</p>"],
+    ["<p>{", "a > /`/.test(b)", "}</p>"],
+    ["<p>{", "a +-/`/.test(b)", "}</p>"],
+    ["<p>{", "a -+/`/.test(b)", "}</p>"],
+    ["<div class={", "a > /`/.test(b)", "}>q</div>"],
+    ["{#if a}{@const v = ", "a > /`/.test(b)", "}{/if}"],
+    ["<p>{", "() => { if (x) {} /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (x) {}\n /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (x) {} /* c */ /`/.test(s) }", "}</p>"],
+    ["<p>{", "{ a: 1 }.a > /`/.test(b)", "}</p>"],
+    ["<p>{", "a\n> /`/.test(b)", "}</p>"],
+    ["<p>{", "a-- > /`/.test(b)", "}</p>"],
+    ["<p>{", "a > /'/.test(b) ||\n c > /'/.test(d)", "}</p>"],
+    ["<p>{", 'a > /"/.test(b) ||\n c > /"/.test(d)', "}</p>"],
+    ["<p>{", "a > /x{2}/.test(b)", "}</p>"],
+    ["<p>{", "a > /=`/.test(b)", "}</p>"],
+    ["<p>{", "a > /(`)/.test(b)", "}</p>"],
+    ["<p>{", "a > /if(`)/.test(b)", "}</p>"],
+    ["<p>{", "a > /a.if`/.test(b)", "}</p>"],
+    ["<p>{", "a > /a`/.test(b) / 2", "}</p>"],
+    ["<p>{", "() => { if (a) b; else /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { do /`/.test(s); while (a) }", "}</p>"],
+    ["<p>{", "() => { for await (const x of y) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { for (const x of /`/g.exec(s)) x }", "}</p>"],
+    ["<p>{", "() => { if (a > /`/.test(b)) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (a > /[(]/.test(b)) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (a > /[)]/.test(b)) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (a > /\\(/.test(b)) /`/.test(s) }", "}</p>"],
+    ["<p>{", "() => { if (a > /(a)/.test(b)) /`/.test(s) }", "}</p>"],
   ])("a regex or a division in %j%j%j ends where it should", (open, body, close) => {
     for (const eol of ["\n", "\r\n"]) {
       const tail = `${eol}<div>hi</div>${eol}<p>{a}</p>`;
@@ -355,6 +387,11 @@ describe("Svelte language — strings end at the line break", () => {
     "this.#if(a) / 2",
     "this.#return / 2",
     "this. #in / 2",
+    "a./* c */return / 2",
+    "a./* c */if(b) / 2",
+    "a.\n// c\nreturn / 2",
+    "a?./* c */in / 2",
+    "a. /* c */ // d\n typeof / 2",
   ];
   it.each(MEMBER_HOSTS.flatMap(([open, close]) => MEMBERS.map((body) => [open, body, close])))(
     "a member named like a keyword in %j%j%j does not hold the expression open",
@@ -364,6 +401,20 @@ describe("Svelte language — strings end at the line break", () => {
         expect(from(open + body + close + tail, (open + body + close).length)).toEqual(
           from(`${open}x${close}${tail}`, open.length + 1 + close.length),
         );
+      }
+    },
+  );
+
+  it.each([["{:else  if"], ["{:else\tif"], ["{:else\nif"], ["{:else \r\n if"]])(
+    "%j reads as `else if`, with any gap",
+    (keyword) => {
+      for (const condition of ["(a) / 2 > 1", "(a + b) / 2 > c"]) {
+        const head = `{#if a}x${keyword} ${condition}`;
+        const plain = "{#if a}x{:else if x";
+        const tail = "}\n<p>{b}</p>\n{/if}";
+        expect(from(head + tail, head.length)).toEqual(from(plain + tail, plain.length));
+        const blocks = enrich(head + tail).filter((t) => t.type === "svelte_block");
+        expect(blocks.map((t) => t.value)).toEqual(["if", keyword.slice(2), "if"]);
       }
     },
   );
