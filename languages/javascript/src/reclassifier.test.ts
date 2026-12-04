@@ -1243,6 +1243,68 @@ describe("JavaScript keywords and names around a regex", () => {
   });
 });
 
+describe("JavaScript a slash after an object literal in a control head", () => {
+  const regexes = (src) =>
+    enrich(src)
+      .filter((t) => t.type === "regex")
+      .map((t) => t.value);
+
+  // the regexes each line must read, and no other
+  const cases = [
+    ["if ({ b: c } / d) { x = 1; }", []],
+    ["if (a & { b: c } / d) { x = 1; }", []],
+    ["while (a & { b: c } /d) { x = 1; }", []],
+    ["while (f({ b: 1 } / d)) x = 1;", []],
+    ["for (;{ b: c } / d;) {}", []],
+    ["if ((a) => ({ b: c }) / d) x = 1;", []],
+    ["if (function () {} / 2) x = 1;", []],
+    ["if (() => { {} /b/.test(s); }) c;", ["/b/"]],
+    ["if (() => { if (a) {} /b/.test(s); }) c;", ["/b/"]],
+    ["if (x => { {} /b/.test(s); }) c;", ["/b/"]],
+    ["if (() => { if (a) { {} /b/.test(s); } }) c;", ["/b/"]],
+  ];
+
+  it("divides after an object, and opens a regex after a block", () => {
+    expect(cases.map(([src]) => [src, regexes(src)])).toEqual(cases);
+  });
+});
+
+describe("JavaScript of before a run of operators", () => {
+  const kind = (src, word) => type_of(enrich(src), word);
+
+  // each line, a word in it and the kind that word must read as
+  const cases = [
+    ["for (const x of !-y) z;", "of", "keyword"],
+    ["for (const x of -!y) z;", "of", "keyword"],
+    ["for (const x of !~y) z;", "of", "keyword"],
+    // what must not change
+    ["x = of != 2;", "of", "identifier"],
+    ["x = of !== 2;", "of", "identifier"],
+  ];
+
+  it("reads each word by what follows it", () => {
+    expect(cases.map(([src, word]) => [src, word, kind(src, word)])).toEqual(cases);
+  });
+});
+
+describe("JavaScript keywords in a static block", () => {
+  const kind = (src, word) => type_of(enrich(src), word);
+
+  // each line, a word in it and the kind that word must read as
+  const cases = [
+    ["class C { static { if (/a/ / 2) b = 1; } }", "if", "keyword"],
+    ["class C { static { while (a) b = 1; } }", "while", "keyword"],
+    ["class C { static { for (;;) b = 1; } }", "for", "keyword"],
+    ["class C { static { if (a) { b = 1; } } }", "if", "keyword"],
+    ["class C { static() {} }", "static", "function"],
+    ["class C { static if() {} }", "if", "function"],
+  ];
+
+  it("reads each word by what follows it", () => {
+    expect(cases.map(([src, word]) => [src, word, kind(src, word)])).toEqual(cases);
+  });
+});
+
 describe("JavaScript comparisons", () => {
   it("angles around a logical operator are comparisons", () => {
     const tokens = enrich("if (a < b && c > (d + 1)) { go(); }");

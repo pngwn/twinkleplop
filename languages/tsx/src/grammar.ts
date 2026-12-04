@@ -78,6 +78,7 @@ import {
   SPECIAL_VALUES,
   division_keywords,
   head_regex_allow_state,
+  HEAD_BLOCK_OPEN,
   after_of,
   js_body_common,
   js_common,
@@ -273,6 +274,18 @@ export default define_grammar({
           TOKENS.operator,
         ),
       ],
+    ),
+    head_statement: head_regex_allow_state(
+      tsx_keywords_literals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      [
+        tsx_compound_lt,
+        on("<", enter("jsx_or_lt_probe")),
+        match(
+          OP_ALL_NO_LT.filter((o) => o !== "?."),
+          TOKENS.operator,
+        ),
+      ],
+      HEAD_BLOCK_OPEN,
     ),
 
     // -------------------------------------------------------------------

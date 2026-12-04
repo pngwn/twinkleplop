@@ -599,10 +599,16 @@ export const control_head_state = (dest: string, no_head = "division") => ({
 });
 
 // braces in a head push and pop as in `${…}`, so after a `}` the head reads on
-// as it did before the `{`: a block in an arrow body ends where a statement,
-// and so a regex, may start
+// as it did before the `{`. After a value the brace is a body or an object and
+// a slash after it divides. Where an expression starts it is an object, so it is
+// pushed from head_division too: `if ({ a } / b)`. Where a statement starts,
+// after a nested head or `=>`, it is a block, which ends where a statement, and
+// so a regex, may start: `if (() => { if (a) {} /b/ })`
 export const HEAD_BRACE_OPEN = match("{", TOKENS.punctuation, enter("head_regex_allow"));
+export const HEAD_OBJECT_OPEN = on("{", goto("head_division"));
+export const HEAD_BLOCK_OPEN = match("{", TOKENS.punctuation, enter("head_statement"));
 export const HEAD_BRACE_CLOSE = match("}", TOKENS.punctuation, leave());
+export const HEAD_ARROW = match("=>", TOKENS.operator, goto("head_statement"));
 
 // head_division reads these so the pop lands after a value and a slash divides,
 // the dot starts a number like .5
@@ -624,8 +630,13 @@ export const after_of_state = (next: string) => ({
   ],
 });
 
-// operator_rules must not match ?. or /=
-export const head_regex_allow_state = (keywords: object[], operator_rules: object[]) => ({
+// operator_rules must not match ?. or /=. brace is HEAD_BLOCK_OPEN for the
+// statement start twin, head_statement
+export const head_regex_allow_state = (
+  keywords: object[],
+  operator_rules: object[],
+  brace: object = HEAD_OBJECT_OPEN,
+) => ({
   rules: [
     on(HEAD_OPERAND_START, goto("head_division")),
     on("(", goto("head_paren")),
@@ -638,7 +649,7 @@ export const head_regex_allow_state = (keywords: object[], operator_rules: objec
     regex_literal("head_regex_pattern"),
 
     on(")", leave()),
-    HEAD_BRACE_OPEN,
+    brace,
     HEAD_BRACE_CLOSE,
     match("[", TOKENS.punctuation),
     match("]", TOKENS.punctuation, goto("head_division")),
@@ -657,6 +668,7 @@ export const head_division_state = (keywords: object[], lead: object[] = []) => 
     ...js_numbers_arg,
     js_dot_number_arg,
     ...js_whitespace,
+    HEAD_ARROW,
     ...lead,
     ...operators_after_value("head_regex_allow", null),
     ...keywords,
@@ -697,6 +709,7 @@ export const head_identifier_state = {
     match([",", ";", ":"], TOKENS.punctuation, goto("head_regex_allow")),
     ...member_access_entry("head_member_access"),
     match(POSTFIX_OPERATORS, TOKENS.operator, goto("head_division")),
+    HEAD_ARROW,
     match([...OP_AFTER_VALUE, "/"], TOKENS.operator, goto("head_regex_allow")),
     on([" ", "\t", "\n", "\r"], goto("head_division")),
   ],
@@ -816,10 +829,15 @@ export default define_grammar({
     // -------------------------------------------------------------------------
     control_head: control_head_state("regex_allow"),
     // a head inside a head, as in `if (() => { if (a) /re/ })`
-    head_control_head: control_head_state("head_regex_allow", "head_division"),
+    head_control_head: control_head_state("head_statement", "head_division"),
     head_regex_allow: head_regex_allow_state(
       keywordsLiterals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
       [match(OP_EXPRESSION_START, TOKENS.operator)],
+    ),
+    head_statement: head_regex_allow_state(
+      keywordsLiterals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      [match(OP_EXPRESSION_START, TOKENS.operator)],
+      HEAD_BLOCK_OPEN,
     ),
     head_after_of: after_of_state("head_regex_allow"),
     head_division: head_division_state(

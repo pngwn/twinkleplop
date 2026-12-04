@@ -314,6 +314,112 @@ describe("TSX keywords and names around a regex", () => {
   });
 });
 
+describe("TSX contextual keywords before each token they may stand before", () => {
+  const kind = (src: string, word: string) => type_of(src, word);
+
+  // each line, a word in it and the kind that word must read as
+  const cases = [
+    ["const x = y as\n  | A\n  | B;", "as", "keyword"],
+    ["const x = y as\n  | A\n  | B;", "B", "type"],
+    ["const x = y as | A | B;", "as", "keyword"],
+    ["const x = y as & A;", "as", "keyword"],
+    ["const x = y as & A;", "A", "type"],
+    ["f(y as\n  & A\n  & B);", "as", "keyword"],
+    ["let v = x satisfies\n  | A\n  | B;", "satisfies", "keyword"],
+    ["let v = x satisfies\n  | A\n  | B;", "B", "type"],
+    ["let v = x satisfies & A;", "satisfies", "keyword"],
+    ["function f(x: unknown): x is | A | B { return true; }", "is", "keyword"],
+    ["function f(x: unknown): x is & A { return true; }", "is", "keyword"],
+    ["function f(x: unknown): asserts x is\n  | A\n  | B {}", "is", "keyword"],
+    ["type K = keyof -1;", "keyof", "keyword"],
+    ["let w: readonly { a: string }[] = [];", "readonly", "keyword"],
+    ["type W = readonly -1[];", "readonly", "keyword"],
+    ["class C { constructor(readonly ...a: X[]) {} }", "readonly", "keyword"],
+    ["class C { constructor(public { a }: X) {} }", "public", "keyword"],
+    ["class C { constructor(private ...a: X[]) {} }", "private", "keyword"],
+    ["class A { declare [k]: 1; }", "declare", "keyword"],
+    ["x = a as (b | c);", "as", "keyword"],
+    ["x = y as { a: 1 }[];", "as", "keyword"],
+    ["let w: readonly [a: string] = ['a'];", "readonly", "keyword"],
+    ["class A { readonly #y = 2; }", "readonly", "keyword"],
+    ["x = as + 1;", "as", "identifier"],
+    ["x = readonly / 2;", "readonly", "identifier"],
+    ["x = declare.y;", "declare", "identifier"],
+    ["x = keyof / 2;", "keyof", "identifier"],
+  ];
+
+  it("reads each word by what follows it", () => {
+    expect(cases.map(([src, word]) => [src, word, kind(src, word)])).toEqual(cases);
+  });
+});
+
+describe("TSX a slash after an object literal in a control head", () => {
+  const regexes = (src: string) => {
+    const result = language(src);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (result.token_types[result.tokens[i]] === "regex")
+        out.push(src.slice(result.tokens[i + 1], result.tokens[i + 2]));
+    }
+    return out;
+  };
+
+  // the regexes each line must read, and no other
+  const cases = [
+    ["if ({ b: c } / d) { x = 1; }", []],
+    ["if (a & { b: c } / d) { x = 1; }", []],
+    ["while (a & { b: c } /d) { x = 1; }", []],
+    ["while (f({ b: 1 } / d)) x = 1;", []],
+    ["for (;{ b: c } / d;) {}", []],
+    ["if ((a) => ({ b: c }) / d) x = 1;", []],
+    ["if (function () {} / 2) x = 1;", []],
+    ["if (() => { {} /b/.test(s); }) c;", ["/b/"]],
+    ["if (() => { if (a) {} /b/.test(s); }) c;", ["/b/"]],
+    ["if (x => { {} /b/.test(s); }) c;", ["/b/"]],
+    ["if (() => { if (a) { {} /b/.test(s); } }) c;", ["/b/"]],
+  ];
+
+  it("divides after an object, and opens a regex after a block", () => {
+    expect(cases.map(([src]) => [src, regexes(src)])).toEqual(cases);
+  });
+});
+
+describe("TSX of before a run of operators", () => {
+  const kind = (src: string, word: string) => type_of(src, word);
+
+  // each line, a word in it and the kind that word must read as
+  const cases = [
+    ["for (const x of !-y) z;", "of", "keyword"],
+    ["for (const x of -!y) z;", "of", "keyword"],
+    ["for (const x of !~y) z;", "of", "keyword"],
+    // what must not change
+    ["x = of != 2;", "of", "identifier"],
+    ["x = of !== 2;", "of", "identifier"],
+  ];
+
+  it("reads each word by what follows it", () => {
+    expect(cases.map(([src, word]) => [src, word, kind(src, word)])).toEqual(cases);
+  });
+});
+
+describe("TSX keywords in a static block", () => {
+  const kind = (src: string, word: string) => type_of(src, word);
+
+  // each line, a word in it and the kind that word must read as
+  const cases = [
+    ["class C { static { if (/a/ / 2) b = 1; } }", "if", "keyword"],
+    ["class C { static { while (a) b = 1; } }", "while", "keyword"],
+    ["class C { static { for (;;) b = 1; } }", "for", "keyword"],
+    ["class C { static { if (a) { b = 1; } } }", "if", "keyword"],
+    ["class C { static() {} }", "static", "function"],
+    ["class C { static if() {} }", "if", "function"],
+  ];
+
+  it("reads each word by what follows it", () => {
+    expect(cases.map(([src, word]) => [src, word, kind(src, word)])).toEqual(cases);
+  });
+});
+
 describe("TSX element type arguments", () => {
   function tokens_of(input: string): string[] {
     const result = language(input);

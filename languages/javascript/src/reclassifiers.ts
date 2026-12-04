@@ -53,6 +53,7 @@ import type {
 } from "@twinkleplop/core";
 
 import { default as jsdoc_grammar } from "./jsdoc.js";
+import { OP_ALL } from "./grammar.js";
 
 import { tokenize as css_tokenize } from "@twinkleplop/css";
 // Cross-language references are imported lazily so the HTML ↔ JS workspace
@@ -330,13 +331,25 @@ export const classify_reserved_names: Reclassifier = (input, result) =>
 // name before a closer, a `,`, a `;`, a `.`, an `=`, `=>` or another operator,
 // as in `f(a, async)`, `x = module.id` or `type = 1`, except before the
 // punctuation chars and the operators listed with it, which may follow it as a
-// keyword: `async (x) =>`, `let [a] =`, `x as (A | B)`, `import type {`. In
+// keyword: `async (x) =>`, `let [a] =`, `x as (A | B)`, `x as | A`,
+// `readonly { a: 1 }[]`, `constructor(public ...a)`, `import type {`. In
 // tsx a `<` that opens an element is punctuation: `for (x of <A />)`. A
 // method named so in a class body or an object was read above. Before any
 // other token it stays a keyword
-const MEMBER_MODIFIER = { punct: "[#", ops: [] as string[] };
-const TYPE_OPERAND = { punct: "([{<", ops: ["<", "-"] };
+const MEMBER_MODIFIER = { punct: "[#{", ops: ["..."] };
+const TYPE_OPERAND = { punct: "([{<|&", ops: ["<", "-", "|", "&"] };
 const NONE = { punct: "", ops: [] as string[] };
+// single char operators in a row share one token (`!-` in `of !-x`), so a
+// word is checked against the operator the token starts with, the longest
+// that fits, as the grammar read it
+const OPERATORS: ReadonlySet<string> = new Set(OP_ALL);
+const first_operator = (input: string, start: number, end: number): string => {
+  for (let n = Math.min(end - start, 4); n > 1; n--) {
+    const op = input.slice(start, start + n);
+    if (OPERATORS.has(op)) return op;
+  }
+  return input.charAt(start);
+};
 const CONTEXTUAL_KEYWORDS: ReadonlyMap<string, { punct: string; ops: string[] }> = new Map(
   Object.entries({
     async: { punct: "([#<", ops: ["*", "<"] },
@@ -350,9 +363,9 @@ const CONTEXTUAL_KEYWORDS: ReadonlyMap<string, { punct: string; ops: string[] }>
     as: TYPE_OPERAND,
     satisfies: TYPE_OPERAND,
     is: TYPE_OPERAND,
-    keyof: { punct: "([{", ops: [] },
+    keyof: { punct: "([{", ops: ["-"] },
     type: { punct: "{", ops: ["*"] },
-    declare: NONE,
+    declare: { punct: "[#", ops: [] },
     namespace: NONE,
     module: NONE,
     infer: NONE,
@@ -361,7 +374,7 @@ const CONTEXTUAL_KEYWORDS: ReadonlyMap<string, { punct: string; ops: string[] }>
     interface: NONE,
     enum: NONE,
     abstract: { punct: "[", ops: [] },
-    readonly: { punct: "[(#", ops: [] },
+    readonly: { punct: "[(#{", ops: ["-", "..."] },
     public: MEMBER_MODIFIER,
     private: MEMBER_MODIFIER,
     protected: MEMBER_MODIFIER,
@@ -390,7 +403,8 @@ function contextual_names(input: string, result: TokenizeResult): TokenizeResult
       if (t !== punctuation_id && t !== operator_id) continue;
       const s = tokens[j * 3 + 1];
       if (t === punctuation_id && word.punct.includes(input.charAt(s))) continue;
-      if (t === operator_id && word.ops.includes(input.slice(s, tokens[j * 3 + 2]))) continue;
+      if (t === operator_id && word.ops.includes(first_operator(input, s, tokens[j * 3 + 2])))
+        continue;
     }
     if (identifier_id < 0) {
       identifier_id = token_types.indexOf("identifier");
@@ -541,6 +555,8 @@ export const js_frame_spec: FrameSpec = {
       // a brace after a colon, even a coalesced one, is a type literal
       { prev_type: "punctuation", prev_last_char_in: ":", kind: "type_literal" },
       { prev_type: "keyword", prev_texts: ["do", "try", "else", "finally"], kind: "block" },
+      // a static initialization block: `class C { static { if (a) b; } }`
+      { prev_type: "keyword", prev_texts: ["static"], in_kinds: ["class"], kind: "block" },
       { prev_type: "punctuation", prev_last_char_in: ")", kind: "block" },
       // a return-type annotation hides the parameter list from the rule
       // above: in `f(): Promise<void> {` the token before the body brace
