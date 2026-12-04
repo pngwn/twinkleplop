@@ -683,15 +683,19 @@ export default define_grammar({
       expression_probe_regex_open: [on("/"), fallback(goto("expression_probe_regex"))],
       expression_probe_regex: [
         on(REGEX_ESCAPES),
-        on("//", goto("expression_probe_regex_line_comment")),
-        on("/*", goto("expression_probe_regex_block_comment")),
         on("/", goto("expression_probe_regex_close")),
         on("[", enter("expression_probe_class")),
         on(LINE_BREAK, goto("expression_probe")),
         fallback({}),
       ],
-      expression_probe_regex_close: [on("/"), fallback(goto("expression_probe_value"))],
-      // a comment right after a regex
+      // the closing `/`, then a comment, a division or the flags
+      expression_probe_regex_close: [
+        on("///", goto("expression_probe_regex_line_comment")),
+        on("//*", goto("expression_probe_regex_block_comment")),
+        on("//", goto("expression_probe")),
+        on("/"),
+        fallback(goto("expression_probe_value")),
+      ],
       expression_probe_regex_line_comment: [
         on("\n", goto("expression_probe_value")),
         fallback({}),
