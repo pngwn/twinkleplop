@@ -644,6 +644,34 @@ test("markdown: a title in a block quote goes on past the next line's `>`", () =
 });
 
 test.each(["markdown", "mdsvex"])(
+  "%s: a closed title over two lines is one url_title, spaces at the line start included",
+  (name) => {
+    const language = run.get(name)!;
+    const word = fc
+      .string({ unit: "grapheme-ascii", minLength: 1, maxLength: 8 })
+      .map((text) => text.replace(/[^A-Za-z0-9 ]/g, "") || "u");
+    fc.assert(
+      fc.property(
+        fc.constantFrom("[a](/u ", "- [a](/u ", "[a]: /u ", "x ![a](b.png "),
+        word,
+        fc.constantFrom("\n", "\r\n", "\r"),
+        fc.stringMatching(/^[ \t]{0,3}$/),
+        word,
+        (head, first, eol, indent, second) => {
+          fc.pre(second.trim() !== "");
+          const title = `"${first}${eol}${indent}${second}"`;
+          const list = tokens(language, `${head}${title} after`);
+          expect(read(list.filter((token) => token.type === "url_title"))).toEqual([
+            ["url_title", title],
+          ]);
+        },
+      ),
+      params,
+    );
+  },
+);
+
+test.each(["markdown", "mdsvex"])(
   "%s: outside a block quote, a title ends before a line that starts one",
   (name) => {
     const language = run.get(name)!;

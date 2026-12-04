@@ -395,6 +395,14 @@ describe("quotes end where they should", () => {
     }
   });
 
+  it.each([['- [a](/u "t\n  u") after'], ['[a](/u "t\r\n \tu") after'], ['[a]: /u "t\n   u"']])(
+    "a title whose next line starts with spaces is one url_title (%j)",
+    (input) => {
+      const start = input.indexOf('"');
+      expect(titles(input)).toEqual([input.slice(start, input.lastIndexOf('"') + 1)]);
+    },
+  );
+
   it.each([[':a[b](c="oops'], [":a[b](c='oops"], ['::a[b](c="oops']])(
     "an unclosed directive value in %s ends at the line break",
     (head) => {
