@@ -384,15 +384,15 @@ describe("quotes end where they should", () => {
     },
   );
 
-  it("a title in a block quote goes on past the next line's `>`", () => {
-    for (const head of ["> [a](/u ", "> [a]: /u "]) {
-      const input = `${head}"t\n> u" after`;
-      expect(titles(input).join("")).toBe('"t\nu"');
-      expect(
-        get_tokens(input)
-          .filter((token) => token.type === "blockquote_marker")
-          .map((token) => token.match),
-      ).toEqual([">", ">"]);
+  // as with emphasis, a title cannot tell a quoted paragraph from a new quote
+  it.each([[""], ["> "]])("a title after %j ends before a line that starts with `>`", (quote) => {
+    for (const head of ["[a](/u ", "[a]: /u "]) {
+      for (const eol of ["\n", "\r\n"]) {
+        const next = "> u _b_";
+        const input = `${quote}${head}"t${eol}${next}`;
+        expect(titles(input)).toEqual(['"t']);
+        expect(from(input, input.length - next.length)).toEqual(pairs(next));
+      }
     }
   });
 

@@ -214,6 +214,16 @@ describe("link titles end where the paragraph ends", () => {
     },
   );
 
+  it.each([["\n> u"], ["\n  > u"], ["\r\n> u"], ["\n>u *b*"]])(
+    "outside a block quote, a title ends before a line that starts one (%j)",
+    (rest) => {
+      const input = `[a](/u "t${rest}`;
+      expect(titles(input)).toEqual(['"t']);
+      const next = rest.replace(/^\r?\n/, "");
+      expect(from(input, input.length - next.length)).toEqual(from(next, 0));
+    },
+  );
+
   it("a title in a nested block quote goes on past `> >`", () => {
     const input = '> > [a](/u "t\n> > u") after';
     expect(titles(input).join("")).toBe('"t\nu"');
