@@ -131,10 +131,12 @@ const insideTagRules = [
 // Rules shared by expression_body (outermost `{…}`) and expression_brace
 // (nested `{…}` inside an expression). Both skip string contents so `}`
 // inside a string does not close the expression, and both push
-// expression_brace on a nested `{`.
+// expression_brace on a nested `{`. A `'` or `"` string ends at a raw line
+// break, as in JavaScript, so an unclosed quote cannot hold the expression
+// open to the end of the file.
 const expressionBodyRules = [
-  within('"', '"', TOKENS.raw_svelte_expression, { escape: "\\", multiline: true }),
-  within("'", "'", TOKENS.raw_svelte_expression, { escape: "\\", multiline: true }),
+  within('"', '"', TOKENS.raw_svelte_expression, { escape: "\\", multiline: false }),
+  within("'", "'", TOKENS.raw_svelte_expression, { escape: "\\", multiline: false }),
   within("/*", "*/", TOKENS.raw_svelte_expression, { multiline: true }),
   within("//", "\n", TOKENS.raw_svelte_expression),
   match("{", TOKENS.raw_svelte_expression, enter("expression_brace")),

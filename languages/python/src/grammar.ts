@@ -275,6 +275,8 @@ const NON_ASCII = range([[0x80, 0xffff]]);
 
 const WS = on([" ", "\t", "\n", "\r", "\f"]);
 const LINE_COMMENT = { ...within("#", "\n", TOKENS.comment), seal: true };
+// ends a single-quoted string body at a raw line break, without taking it
+const LINE_END = on(["\n", "\r"], leave());
 const BACKSLASH_CONTINUATION = match("\\", TOKENS.operator);
 
 // entry rules for all string / f-string / t-string prefix combinations.
@@ -466,10 +468,13 @@ export default define_grammar({
     // \UNNNNNNNN, \N{name}, \NNN octal, and any bare \x fallback).
     // raw strings (`r`, `rb`, `br`) route to rstring_* instead.
     // =================================================================
+    // a raw line break ends a single-quoted string so an unclosed quote
+    // cannot swallow the file. triple-quoted strings cross lines.
     string_single_dq: {
       rules: [
         match("\\", TOKENS.string_escape, enter("string_escape_start")),
         match('"', TOKENS.string, leave()),
+        LINE_END,
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -478,6 +483,7 @@ export default define_grammar({
       rules: [
         match("\\", TOKENS.string_escape, enter("string_escape_start")),
         match("'", TOKENS.string, leave()),
+        LINE_END,
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -510,6 +516,7 @@ export default define_grammar({
       rules: [
         match("\\", TOKENS.string, enter("raw_esc_consume")),
         match('"', TOKENS.string, leave()),
+        LINE_END,
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -518,6 +525,7 @@ export default define_grammar({
       rules: [
         match("\\", TOKENS.string, enter("raw_esc_consume")),
         match("'", TOKENS.string, leave()),
+        LINE_END,
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -542,7 +550,15 @@ export default define_grammar({
     // strings — emits it as plain `string` (coalesces with surrounding
     // string content) and pops back to the parent body state.
     raw_esc_consume: {
-      rules: [fallback({ token: TOKENS.string, exit: true })],
+      rules: [
+        match("\r", TOKENS.string, goto("raw_esc_cr")),
+        fallback({ token: TOKENS.string, exit: true }),
+      ],
+    },
+
+    // take the lf of a crlf so a line continuation reads the same in crlf and lf files
+    raw_esc_cr: {
+      rules: [match("\n", TOKENS.string, leave()), fallback(leave())],
     },
 
     // =================================================================
@@ -564,8 +580,13 @@ export default define_grammar({
         match("U", TOKENS.string_escape, goto("esc_u8_d1")),
         match("N", TOKENS.string_escape, goto("esc_named_open")),
         match(range([["0", "7"]]), TOKENS.string_escape, goto("esc_oct_d2")),
+        match("\r", TOKENS.string_escape, goto("esc_cr")),
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
+    },
+
+    esc_cr: {
+      rules: [match("\n", TOKENS.string_escape, leave()), fallback(leave())],
     },
 
     // \xNN — hex byte escape, up to 2 hex digits.
@@ -774,6 +795,7 @@ export default define_grammar({
         match("}}", TOKENS.string),
         match("{", TOKENS.expression, enter("fstring_expr_top")),
         match('"', TOKENS.string, leave()),
+        LINE_END,
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -785,6 +807,7 @@ export default define_grammar({
         match("}}", TOKENS.string),
         match("{", TOKENS.expression, enter("fstring_expr_top")),
         match("'", TOKENS.string, leave()),
+        LINE_END,
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -826,6 +849,7 @@ export default define_grammar({
         match("}}", TOKENS.string),
         match("{", TOKENS.expression, enter("fstring_expr_top")),
         match('"', TOKENS.string, leave()),
+        LINE_END,
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -837,6 +861,7 @@ export default define_grammar({
         match("}}", TOKENS.string),
         match("{", TOKENS.expression, enter("fstring_expr_top")),
         match("'", TOKENS.string, leave()),
+        LINE_END,
         fallback({ token: TOKENS.string }),
       ],
     },

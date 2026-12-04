@@ -7,6 +7,8 @@
 //
 // known limitations
 //   link text, subscript and superscript stop at a line end
+//   a link title ends before a blank line, a line that starts another block does not end it
+//   a link inside emphasis in a heading has a title that may run onto the next line
 //   emphasis over a line end stops at a block quote marker and at an indented block start
 //   a delimiter opens after anything that is not an ascii letter or digit
 //   a delimiter other than `:` rejected inside emphasis, link text or a label has no token
@@ -34,6 +36,7 @@ import {
 import type { GrammarRule, GrammarState } from "@twinkleplop/core";
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
+import { link_title_states } from "@twinkleplop/markdown";
 import { raw_grammar as svelte } from "@twinkleplop/svelte";
 
 const SVELTE_STATES = [
@@ -126,6 +129,50 @@ const PARAGRAPH_ENDS = [
   "\n{/",
 ];
 
+const EOL = ["\n", "\r"];
+
+// a link title in a paragraph runs over a line break until a blank line, one
+// in a heading ends at the line break. the title states come from markdown
+const titles = (suffix: "" | "_line") => [
+  match('"', TOKENS.url_title, enter(`title_double${suffix}`)),
+  match("'", TOKENS.url_title, enter(`title_single${suffix}`)),
+];
+
+// the states of an inline link, named with `prefix`: "" in a paragraph, "h_"
+// in a heading, a heading is one line
+function link_states(prefix: "" | "h_"): Record<string, GrammarState> {
+  const name = (state: string) => `${prefix}${state}`;
+  return {
+    [name("bracket_open")]: {
+      rules: [match("[", TOKENS.link_text_open, goto(name("link_text")))],
+    },
+    [name("link_text")]: {
+      rules: [
+        match("]", TOKENS.link_text_close, goto(name("link_after_close"))),
+        ...body_rules(TOKENS.link_text, { links: false, word: name("link_word"), colon: "l_" }),
+      ],
+    },
+    [name("link_word")]: word_state(name("link_text"), TOKENS.link_text, ["_", "*"]),
+    [name("link_after_close")]: {
+      rules: [
+        match("(", TOKENS.url_link, goto(name("link_destination"))),
+        match("[", TOKENS.url_link, goto("link_reference_label")),
+        fallback(leave()),
+      ],
+    },
+    [name("link_destination")]: {
+      rules: [
+        match(")", TOKENS.url_link, leave()),
+        on(EOL, leave()),
+        ESCAPE_RULE,
+        EXPRESSION,
+        ...titles(prefix === "" ? "" : "_line"),
+        fallback({ token: TOKENS.url }),
+      ],
+    },
+  };
+}
+
 const COMMENT = within("<!--", "-->", TOKENS.comment);
 const CLOSE_TAG = match("</", TOKENS.punctuation, enter("close_tag"));
 const EXPRESSION = match("{", TOKENS.expression, enter("brace_start"));
@@ -137,7 +184,9 @@ const lookahead_openers = (context: string): GrammarRule[] => [
   on("~~", enter(`${context}strike_probe`)),
 ];
 
-const IMAGE = match("![", TOKENS.link_text_open, enter("link_text"));
+const image = (prefix: "" | "h_") =>
+  match("![", TOKENS.link_text_open, enter(`${prefix}link_text`));
+const IMAGE = image("");
 const FOOTNOTE_REFERENCE = match("[^", TOKENS.link_text_open, enter("footnote_label"));
 
 const INTRAWORD = [
@@ -154,7 +203,7 @@ function line_openers(context: string, word: string): GrammarRule[] {
     on("<", enter(`${context}lt_probe`)),
     EXPRESSION,
     ...lookahead_openers(context),
-    IMAGE,
+    image(context === "h_" ? "h_" : ""),
     FOOTNOTE_REFERENCE,
     on("[", enter(`${context}bracket_probe`)),
     on("&", enter(`${context}amp_probe`)),
@@ -284,7 +333,7 @@ function line_states(context: string, token: string | undefined): Record<string,
     fallback: name("bracket_literal"),
     rules: [
       on(["\\]", "\\["]),
-      on(["](", "]["], enter("bracket_open")),
+      on(["](", "]["], enter(token === undefined ? "bracket_open" : "h_bracket_open")),
       on(["]", "\n"], enter(name("bracket_literal"))),
     ],
   };
@@ -563,7 +612,6 @@ export default define_grammar({
     under_word: word_state("under_body", TOKENS.italic, ["*"], "_"),
     star_word: word_state("star_body", TOKENS.bold, ["_"], "*"),
     strike_word: word_state("strike_body", TOKENS.strike, ["_", "*"]),
-    link_word: word_state("link_text", TOKENS.link_text, ["_", "*"]),
     label_word: word_state("directive_label", TOKENS.link_text, ["_", "*"]),
 
     ...line_states("p_", undefined),
@@ -696,12 +744,11 @@ export default define_grammar({
 
     link_definition_destination: {
       rules: [
-        on("\n", goto("block_start")),
+        on(EOL, goto("block_start")),
         on(WS),
         ESCAPE_RULE,
         EXPRESSION,
-        within('"', '"', TOKENS.url_title, { escape: "\\", multiline: false }),
-        within("'", "'", TOKENS.url_title, { escape: "\\", multiline: false }),
+        ...titles(""),
         fallback({ token: TOKENS.url }),
       ],
     },
@@ -805,36 +852,9 @@ export default define_grammar({
       ],
     },
 
-    bracket_open: {
-      rules: [match("[", TOKENS.link_text_open, goto("link_text"))],
-    },
-
-    link_text: {
-      rules: [
-        match("]", TOKENS.link_text_close, goto("link_after_close")),
-        ...body_rules(TOKENS.link_text, { links: false, word: "link_word", colon: "l_" }),
-      ],
-    },
-
-    link_after_close: {
-      rules: [
-        match("(", TOKENS.url_link, goto("link_destination")),
-        match("[", TOKENS.url_link, goto("link_reference_label")),
-        fallback(leave()),
-      ],
-    },
-
-    link_destination: {
-      rules: [
-        match(")", TOKENS.url_link, leave()),
-        on("\n", leave()),
-        ESCAPE_RULE,
-        EXPRESSION,
-        within('"', '"', TOKENS.url_title, { escape: "\\", multiline: false }),
-        within("'", "'", TOKENS.url_title, { escape: "\\", multiline: false }),
-        fallback({ token: TOKENS.url }),
-      ],
-    },
+    ...link_states(""),
+    ...link_states("h_"),
+    ...link_title_states,
 
     link_reference_label: {
       rules: [
@@ -983,7 +1003,8 @@ export default define_grammar({
     directive_value: {
       rules: [
         match(")", TOKENS.punctuation, leave()),
-        on("\n", leave()),
+        // a lone cr, or the cr of a crlf, ends the value too
+        on(EOL, leave()),
         on(WS),
         match(",", TOKENS.punctuation, goto("directive_arguments")),
         within('"', '"', TOKENS.string, { escape: "\\", multiline: false }),

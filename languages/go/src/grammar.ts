@@ -207,6 +207,8 @@ const DOT_FLOAT_STARTS = [".0", ".1", ".2", ".3", ".4", ".5", ".6", ".7", ".8", 
 // ---------------------------------------------------------------------------
 
 const WHITESPACE = on([" ", "\t", "\n", "\r"]);
+// pops at a raw line break without taking it
+const LINE_END = on(["\n", "\r"], leave());
 
 // note: we deliberately do NOT use `within()` for comments, strings, or
 // runes. the within() helper expands into a content state whose default
@@ -310,8 +312,8 @@ export default define_grammar({
 
     // -------------------------------------------------------------------
     // interpreted string body — "..." with \-escapes. newlines inside
-    // are a syntax error per spec, but the highlighter does not enforce
-    // that; an unterminated string consumes until the next `"` or EOF.
+    // are a syntax error per spec, so a raw line break ends the string
+    // and an unclosed quote cannot swallow the file.
     // escapes route through the shared string_escape_start sub-machine
     // so every form (\uNNNN, \UNNNNNNNN, \xNN, \NNN octal, \n / \t /
     // etc.) emits as a distinct `string_escape` token.
@@ -320,6 +322,7 @@ export default define_grammar({
       rules: [
         match("\\", TOKENS.string_escape, enter("string_escape_start")),
         match('"', TOKENS.string, leave()),
+        LINE_END,
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -342,6 +345,7 @@ export default define_grammar({
       rules: [
         match("\\", TOKENS.string_escape, enter("string_escape_start")),
         match("'", TOKENS.string, leave()),
+        LINE_END,
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -372,6 +376,8 @@ export default define_grammar({
         // so esc_oct_d2 and esc_oct_d3 are strict (fallback leaves
         // without consuming on anything non-octal).
         match(range([["0", "7"]]), TOKENS.string_escape, goto("esc_oct_d2")),
+        // go has no line continuation, the body ends the string at the break
+        LINE_END,
         // simple 1-char escape (\n, \t, \\, \", \', \a, \b, \f, \r,
         // \v, and unrecognized \z etc.).
         fallback({ token: TOKENS.string_escape, exit: true }),
