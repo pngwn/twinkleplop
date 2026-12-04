@@ -255,12 +255,11 @@ describe("Svelte language — strings end at the line break", () => {
       const head = src.replaceAll("\n", eol);
       const close = head.lastIndexOf("`") + 1;
       const tail = `${eol}<p>{y}</p>`;
-      const tokens = enrich(head + tail);
-      expect(tokens.find((t) => t.start === close)).toMatchObject({
-        type: "expression",
-        value: "}",
-      });
-      expect(from(head + tail, head.length)).toEqual(from(tail, 0));
+      // the same with a plain `x` for the template literal
+      const plain = `${head.slice(0, head.indexOf("`"))}x`;
+      expect(from(head + tail, close)).toEqual(
+        from(plain + head.slice(close) + tail, plain.length),
+      );
     }
   });
 

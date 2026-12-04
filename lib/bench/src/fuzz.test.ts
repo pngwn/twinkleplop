@@ -557,13 +557,8 @@ describe("a template literal in a template expression closes where its backtick 
         ([open, close], literal, eol, tail) => {
           const head = open + literal;
           const input = head + close + eol + eol + tail;
-          const list = tokens(language, input);
-          // the `}` after the closing backtick ends the expression
-          expect(list.find((token) => token.start === head.length)).toMatchObject({
-            type: "expression",
-            text: "}",
-          });
-          // and what follows reads as it does after a plain expression
+          // from the `}` after the closing backtick on, the input reads as
+          // it does after a plain expression
           const plain = open + "x";
           expect(read(tokens(language, input, head.length))).toEqual(
             read(tokens(language, plain + close + eol + eol + tail, plain.length)),
