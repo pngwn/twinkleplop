@@ -4,6 +4,9 @@
 "@twinkleplop/css": patch
 "@twinkleplop/go": patch
 "@twinkleplop/javascript": patch
+"@twinkleplop/typescript": patch
+"@twinkleplop/tsx": patch
+"@twinkleplop/svelte": patch
 "@twinkleplop/json": patch
 "@twinkleplop/python": patch
 "@twinkleplop/toml": patch
