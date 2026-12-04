@@ -176,15 +176,12 @@ function title_body(quote: string, next?: string): GrammarState {
   };
 }
 
-/**
- * The link title states, shared with mdsvex. A title in a paragraph
- * (`title_double`, `title_single`) runs over line breaks, as commonmark lets
- * it, and ends before a blank line or a line that starts a block quote. A
- * title in a heading (`title_double_line`, `title_single_line`) ends at the
- * line break. The end is not taken: the destination state reads the line
- * break and closes the link there. They need a `block_start` state.
- */
-export const link_title_states: Readonly<Record<string, GrammarState>> = {
+// the link title states, mdsvex takes them by name. a title in a paragraph
+// (title_double, title_single) runs over line breaks, as commonmark lets it,
+// and ends before a blank line or a line that starts a block quote. a title
+// in a heading (the _line ones) ends at the line break. the end is not taken:
+// the destination state reads the line break and closes the link there
+const link_title_states: Readonly<Record<string, GrammarState>> = {
   title_double: title_body('"', "title_next_line"),
   title_single: title_body("'", "title_next_line"),
   title_double_line: title_body('"'),

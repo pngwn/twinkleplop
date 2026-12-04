@@ -38,7 +38,7 @@ import {
 import type { GrammarRule, GrammarState } from "@twinkleplop/core";
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
-import { link_title_states } from "@twinkleplop/markdown";
+import { raw_grammar as markdown } from "@twinkleplop/markdown";
 import { raw_grammar as svelte } from "@twinkleplop/svelte";
 
 const SVELTE_STATES = [
@@ -71,12 +71,38 @@ const SVELTE_STATES = [
   "expression_brace",
 ];
 
-const svelte_states: Record<string, GrammarState> = {};
-for (const name of SVELTE_STATES) {
-  const state = (svelte.states as Record<string, GrammarState>)[name];
-  if (state === undefined) throw new Error(`@twinkleplop/svelte has no state ${name}`);
-  svelte_states[name] = state;
+function borrow(
+  from: { states: object },
+  pkg: string,
+  names: readonly string[],
+): Record<string, GrammarState> {
+  const states: Record<string, GrammarState> = {};
+  for (const name of names) {
+    const state = (from.states as Record<string, GrammarState>)[name];
+    if (state === undefined) throw new Error(`${pkg} has no state ${name}`);
+    states[name] = state;
+  }
+  return states;
 }
+
+const svelte_states = borrow(svelte, "@twinkleplop/svelte", SVELTE_STATES);
+
+// link titles, so markdown and mdsvex end them the same way
+const MARKDOWN_STATES = [
+  "title_double",
+  "title_single",
+  "title_double_line",
+  "title_single_line",
+  "title_escape",
+  "title_next_line",
+  "title_end",
+  "title_eof_end",
+  "title_break",
+  "title_break_cr",
+  "title_line_start",
+];
+
+const link_title_states = borrow(markdown, "@twinkleplop/markdown", MARKDOWN_STATES);
 
 const WS = [" ", "\t"];
 const WS_EOL = [" ", "\t", "\n", "\r"];

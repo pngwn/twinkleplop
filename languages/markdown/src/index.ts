@@ -12,7 +12,7 @@ import type {
   LanguagePipeline,
   RenderOptions,
 } from "@twinkleplop/core";
-import { default as raw_grammar, link_title_states } from "./grammar.js";
+import { default as raw_grammar } from "./grammar.js";
 import { reclassifiers } from "./reclassifiers.js";
 
 // public API:
@@ -22,7 +22,6 @@ import { reclassifiers } from "./reclassifiers.js";
 //                     a custom renderer.
 //   grammar         → raw compiled markdown grammar for direct use.
 //   reclassifiers   → inline style composition, append your own to extend
-//   link_title_states → the link title grammar states, mdsvex builds on them
 
 /**
  * this package depends on no language, so fences and front matter highlight with the ones passed in
@@ -62,4 +61,4 @@ export function language(options?: MarkdownLanguageOptions) {
     to_html(input, tokenize_fn(input, render), render);
 }
 
-export { link_title_states, raw_grammar, reclassifiers };
+export { raw_grammar, reclassifiers };
