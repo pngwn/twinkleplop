@@ -542,6 +542,8 @@ export const js_frame_spec: FrameSpec = {
       // a brace after a colon, even a coalesced one, is a type literal
       { prev_type: "punctuation", prev_last_char_in: ":", kind: "type_literal" },
       { prev_type: "keyword", prev_texts: ["do", "try", "else", "finally"], kind: "block" },
+      // a static initialization block: `class C { static { if (a) b; } }`
+      { prev_type: "keyword", prev_texts: ["static"], in_kinds: ["class"], kind: "block" },
       { prev_type: "punctuation", prev_last_char_in: ")", kind: "block" },
       // a return-type annotation hides the parameter list from the rule
       // above: in `f(): Promise<void> {` the token before the body brace
