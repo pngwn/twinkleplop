@@ -141,6 +141,12 @@ function preprocess_grammar(grammar: Grammar): Grammar {
         // create the content state
         const content_rules: GrammarRule[] = [];
 
+        // a single-line form ends at a line break (\n, \r\n or \r) without taking
+        // it, so the parent state reads the break and the next line starts
+        // fresh. when the end delimiter is the line break itself it is taken
+        // as the end, as before
+        const single_line = multiline === false && end !== "\n";
+
         // add escape handling if specified
         if (rule.match_within.escape) {
           content_rules.push({
@@ -150,15 +156,28 @@ function preprocess_grammar(grammar: Grammar): Grammar {
           });
 
           // create escape state that consumes one character and returns
-          generated_states[`${content_state_name}_escape`] = {
-            rules: [
-              {
-                range: [0, 0xffff],
-                token: rule.token,
-                exit: true,
-              },
-            ],
-          };
+          const escape_rules: GrammarRule[] = [];
+          if (single_line) {
+            // an escaped crlf is one line break, as an escaped lf is
+            escape_rules.push({
+              match: "\r",
+              token: rule.token,
+              state: `${content_state_name}_escape_cr`,
+              exit: true,
+            });
+            generated_states[`${content_state_name}_escape_cr`] = {
+              rules: [
+                { match: "\n", token: rule.token, exit: true },
+                { any: true, exit: true },
+              ],
+            };
+          }
+          escape_rules.push({
+            range: [0, 0xffff],
+            token: rule.token,
+            exit: true,
+          });
+          generated_states[`${content_state_name}_escape`] = { rules: escape_rules };
         }
 
         // add end delimiter rule
@@ -168,17 +187,13 @@ function preprocess_grammar(grammar: Grammar): Grammar {
           exit: true,
         });
 
+        if (single_line) {
+          content_rules.push({ match: ["\n", "\r"], exit: true });
+        }
+
         // add default rule to consume any other character, 0xffff covers utf-16 surrogate halves
-        // when multiline is false, exclude \n (charCode 10) so strings don't span lines
-        const content_range: [number, number] | [number, number][] =
-          rule.match_within.multiline === false
-            ? [
-                [0, 9],
-                [11, 0xffff],
-              ]
-            : [0, 0xffff];
         content_rules.push({
-          range: content_range,
+          range: [0, 0xffff],
           token: rule.token,
         });
 

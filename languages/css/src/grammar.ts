@@ -33,6 +33,14 @@ const COMMENT = within("/*", "*/", TOKENS.comment);
 const STRING_DOUBLE = match('"', TOKENS.string, enter("string_double"));
 const STRING_SINGLE = match("'", TOKENS.string, enter("string_single"));
 
+// css-syntax-3 newlines. a crlf is one newline, so an escape that takes a
+// newline takes the lf after a cr too (esc_cr)
+const NEWLINE = ["\n", "\r", "\f"];
+const ESCAPE_WHITESPACE = [
+  match([" ", "\t", "\n", "\f"], TOKENS.string_escape, leave()),
+  match("\r", TOKENS.string_escape, goto("esc_cr")),
+];
+
 const ID_SELECTOR = match("#", TOKENS.selector_id, enter("id_selector"));
 const CLASS_SELECTOR = match(".", TOKENS.selector_class, enter("class_selector"));
 const PSEUDO_ELEMENT = match("::", TOKENS.selector_pseudo, enter("pseudo_class"));
@@ -482,6 +490,9 @@ export default define_grammar({
       rules: [
         match("\\", TOKENS.string_escape, enter("esc_start")),
         match('"', TOKENS.string, leave()),
+        // a raw newline ends the string (a bad string in css-syntax-3) so an
+        // unclosed quote cannot swallow the file
+        on(NEWLINE, leave()),
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -490,6 +501,7 @@ export default define_grammar({
       rules: [
         match("\\", TOKENS.string_escape, enter("esc_start")),
         match("'", TOKENS.string, leave()),
+        on(NEWLINE, leave()),
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -509,8 +521,13 @@ export default define_grammar({
     esc_start: {
       rules: [
         match(HEX, TOKENS.string_escape, goto("esc_hex_d2")),
+        match("\r", TOKENS.string_escape, goto("esc_cr")),
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
+    },
+
+    esc_cr: {
+      rules: [match("\n", TOKENS.string_escape, leave()), fallback(leave())],
     },
 
     // Each hex_dN state: accept one more hex digit (up to 6 total), a
@@ -518,45 +535,42 @@ export default define_grammar({
     esc_hex_d2: {
       rules: [
         match(HEX, TOKENS.string_escape, goto("esc_hex_d3")),
-        match([" ", "\t", "\n", "\r", "\f"], TOKENS.string_escape, leave()),
+        ...ESCAPE_WHITESPACE,
         fallback(leave()),
       ],
     },
     esc_hex_d3: {
       rules: [
         match(HEX, TOKENS.string_escape, goto("esc_hex_d4")),
-        match([" ", "\t", "\n", "\r", "\f"], TOKENS.string_escape, leave()),
+        ...ESCAPE_WHITESPACE,
         fallback(leave()),
       ],
     },
     esc_hex_d4: {
       rules: [
         match(HEX, TOKENS.string_escape, goto("esc_hex_d5")),
-        match([" ", "\t", "\n", "\r", "\f"], TOKENS.string_escape, leave()),
+        ...ESCAPE_WHITESPACE,
         fallback(leave()),
       ],
     },
     esc_hex_d5: {
       rules: [
         match(HEX, TOKENS.string_escape, goto("esc_hex_d6")),
-        match([" ", "\t", "\n", "\r", "\f"], TOKENS.string_escape, leave()),
+        ...ESCAPE_WHITESPACE,
         fallback(leave()),
       ],
     },
     esc_hex_d6: {
       rules: [
         match(HEX, TOKENS.string_escape, goto("esc_hex_done")),
-        match([" ", "\t", "\n", "\r", "\f"], TOKENS.string_escape, leave()),
+        ...ESCAPE_WHITESPACE,
         fallback(leave()),
       ],
     },
     // After 6 hex digits (the spec maximum): no more digits, but the
     // optional single trailing whitespace still applies.
     esc_hex_done: {
-      rules: [
-        match([" ", "\t", "\n", "\r", "\f"], TOKENS.string_escape, leave()),
-        fallback(leave()),
-      ],
+      rules: [...ESCAPE_WHITESPACE, fallback(leave())],
     },
   },
 });

@@ -34,11 +34,15 @@ import {
 import type { GrammarRule, GrammarState } from "@twinkleplop/core";
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
+import { raw_grammar as markdown } from "@twinkleplop/markdown";
 import { raw_grammar as svelte } from "@twinkleplop/svelte";
 
 const SVELTE_STATES = [
   "brace_start",
   "block_keyword",
+  "block_else",
+  "block_else_gap",
+  "block_else_if",
   "at_directive_keyword",
   "lt_tag",
   "tag_start",
@@ -63,15 +67,65 @@ const SVELTE_STATES = [
   "attr_string_double",
   "attr_string_single",
   "expression_body",
+  "expression_body_value",
+  "expression_body_word",
+  "expression_body_member",
+  "expression_body_sign",
+  "expression_body_regex",
+  "expression_body_maybe",
+  "expression_body_either",
   "expression_brace",
+  "expression_brace_value",
+  "expression_brace_word",
+  "expression_brace_member",
+  "expression_brace_sign",
+  "expression_brace_regex",
+  "expression_brace_maybe",
+  "expression_brace_either",
+  "expression_head",
+  "expression_paren",
+  "expression_paren_value",
+  "expression_paren_word",
+  "expression_paren_member",
+  "expression_paren_sign",
+  "expression_paren_regex",
+  "expression_paren_maybe",
+  "expression_paren_either",
+  "expression_regex_class",
+  "expression_regex_escape",
+  "expression_template",
+  "expression_template_dollar",
+  "expression_template_escape",
+  "expression_string_double",
+  "expression_string_single",
+  "expression_string_escape",
+  "expression_string_escape_cr",
+  "expression_either_double",
+  "expression_either_single",
+  "expression_either_quote",
+  "expression_either_brace",
 ];
 
-const svelte_states: Record<string, GrammarState> = {};
-for (const name of SVELTE_STATES) {
-  const state = (svelte.states as Record<string, GrammarState>)[name];
-  if (state === undefined) throw new Error(`@twinkleplop/svelte has no state ${name}`);
-  svelte_states[name] = state;
+function borrow(
+  from: { states: object },
+  pkg: string,
+  names: readonly string[],
+): Record<string, GrammarState> {
+  const states: Record<string, GrammarState> = {};
+  for (const name of names) {
+    const state = (from.states as Record<string, GrammarState>)[name];
+    if (state === undefined) throw new Error(`${pkg} has no state ${name}`);
+    states[name] = state;
+  }
+  return states;
 }
+
+const svelte_states = borrow(svelte, "@twinkleplop/svelte", SVELTE_STATES);
+
+// link titles, so markdown and mdsvex read them the same way
+const MARKDOWN_STATES = ["title_double", "title_single", "title_escape"];
+
+const link_title_states = borrow(markdown, "@twinkleplop/markdown", MARKDOWN_STATES);
 
 const WS = [" ", "\t"];
 const WS_EOL = [" ", "\t", "\n", "\r"];
@@ -124,6 +178,14 @@ const PARAGRAPH_ENDS = [
   "\n{#",
   "\n{:",
   "\n{/",
+];
+
+const EOL = ["\n", "\r"];
+
+// a link title, its states come from markdown
+const TITLES = [
+  match('"', TOKENS.url_title, enter("title_double")),
+  match("'", TOKENS.url_title, enter("title_single")),
 ];
 
 const COMMENT = within("<!--", "-->", TOKENS.comment);
@@ -700,8 +762,7 @@ export default define_grammar({
         on(WS),
         ESCAPE_RULE,
         EXPRESSION,
-        within('"', '"', TOKENS.url_title, { escape: "\\", multiline: false }),
-        within("'", "'", TOKENS.url_title, { escape: "\\", multiline: false }),
+        ...TITLES,
         fallback({ token: TOKENS.url }),
       ],
     },
@@ -830,8 +891,7 @@ export default define_grammar({
         on("\n", leave()),
         ESCAPE_RULE,
         EXPRESSION,
-        within('"', '"', TOKENS.url_title, { escape: "\\", multiline: false }),
-        within("'", "'", TOKENS.url_title, { escape: "\\", multiline: false }),
+        ...TITLES,
         fallback({ token: TOKENS.url }),
       ],
     },
@@ -983,7 +1043,8 @@ export default define_grammar({
     directive_value: {
       rules: [
         match(")", TOKENS.punctuation, leave()),
-        on("\n", leave()),
+        // a lone cr, or the cr of a crlf, ends the value too
+        on(EOL, leave()),
         on(WS),
         match(",", TOKENS.punctuation, goto("directive_arguments")),
         within('"', '"', TOKENS.string, { escape: "\\", multiline: false }),
@@ -1002,5 +1063,6 @@ export default define_grammar({
     },
 
     ...svelte_states,
+    ...link_title_states,
   },
 });
