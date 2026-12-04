@@ -60,7 +60,11 @@ import {
   range,
   within,
 } from "@twinkleplop/core";
-import { CONTROL_HEAD_KEYWORDS, REGEX_PRECEDING_KEYWORDS } from "@twinkleplop/javascript";
+import {
+  CONTROL_HEAD_KEYWORDS,
+  NON_ASCII_NAME,
+  REGEX_PRECEDING_KEYWORDS,
+} from "@twinkleplop/javascript";
 
 import type { GrammarRule, GrammarState } from "@twinkleplop/core";
 import * as TOKENS from "@twinkleplop/core/tokens";
@@ -144,8 +148,9 @@ const insideTagRules = [
 
 const RAW = TOKENS.raw_svelte_expression;
 
-// a name may hold any non-ascii char, astral ones as their two halves
-const IDENTIFIER_CHARS = [ALNUM, "_", "$", range([[0x80, 0xffff]])];
+// a name may hold a non-ascii char, astral ones as their two halves, but not
+// a space or line break
+const IDENTIFIER_CHARS = [ALNUM, "_", "$", NON_ASCII_NAME];
 
 // the keywords after which a `/` starts a regex. `of` is a keyword only in a
 // `for` head, elsewhere it is a name, so a `/` after it may be either
@@ -155,7 +160,16 @@ const KEYWORDS_BEFORE_REGEX = [
   "extends",
 ];
 
-const WHITESPACE = [" ", "\t", "\n", "\r"];
+// the spaces and line breaks of javascript
+const WHITESPACE = [
+  " ",
+  "\t",
+  "\n",
+  "\r",
+  "\v",
+  "\f",
+  ..."\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff",
+];
 
 // after these a `/` starts a regex, as in the javascript grammar's
 // regex_allow state. after a value a `!` is typescript's non-null assertion,
@@ -544,13 +558,13 @@ export default define_grammar({
       ],
       expression_probe_quick_double: [
         on(STRING_ESCAPES),
-        on('"', goto("expression_probe_end")),
+        on('"', goto("expression_probe_end_string")),
         on(LINE_BREAK, goto("expression_body_full")),
         fallback({}),
       ],
       expression_probe_quick_single: [
         on(STRING_ESCAPES),
-        on("'", goto("expression_probe_end")),
+        on("'", goto("expression_probe_end_string")),
         on(LINE_BREAK, goto("expression_body_full")),
         fallback({}),
       ],
@@ -672,10 +686,11 @@ export default define_grammar({
     //
     // They mirror the states above. A probe state cannot take one char and
     // move to another state, so a char that ends one is taken by the next:
-    // expression_probe_slash takes the `/` of a division, and
-    // expression_probe_end the closing quote, backtick or `]`. The closing
-    // `}` picks the new reading, and a `{`, a `${` or a `/` in
-    // expression_probe_maybe the old one, and so does the end of the input.
+    // expression_probe_slash takes the `/` of a division,
+    // expression_probe_end the closing backtick or `]`, and
+    // expression_probe_end_string the closing quote. The closing `}` picks
+    // the new reading, and a `{`, a `${` or a `/` in expression_probe_maybe
+    // the old one, and so does the end of the input.
     ...probe_states({
       expression_probe: [
         on("}", enter("expression_name")),
@@ -755,19 +770,21 @@ export default define_grammar({
       ],
       expression_probe_double: [
         on(STRING_ESCAPES),
-        on('"', goto("expression_probe_end")),
+        on('"', goto("expression_probe_end_string")),
         on(LINE_BREAK, leave()),
         fallback({}),
       ],
       expression_probe_single: [
         on(STRING_ESCAPES),
-        on("'", goto("expression_probe_end")),
+        on("'", goto("expression_probe_end_string")),
         on(LINE_BREAK, leave()),
         fallback({}),
       ],
       // a quote, backtick or `]` that follows the closing one is not valid
       // code, or regex text, so it may be taken too
       expression_probe_end: [on(['"', "'", "`", "]"]), fallback(leave())],
+      // a backtick after a string opens a template literal the string tags
+      expression_probe_end_string: [on(['"', "'"]), fallback(leave())],
       expression_probe_word: [on(IDENTIFIER_CHARS), fallback(leave())],
       expression_probe_member: [
         ...PROBE_COMMENTS,
