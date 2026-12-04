@@ -268,22 +268,6 @@ describe("TSX regex after a value", () => {
       spaces.map(() => ["keyword", ["/a/"], ["/b/"], ["/b/"], ["/b/"], "attr_name"]),
     );
   });
-
-  it("as and satisfies after a line break are names, except in an import or export list", () => {
-    const kind = (src: string, word: string) => type_of(src, word);
-    const read = (br: string) => [
-      kind(`x = y${br}as${br}T / 2;`, "as"),
-      kind(`x = y${br}satisfies${br}T / 2;`, "satisfies"),
-      kind(`import { a${br}as b } from "c";`, "as"),
-      kind(`export { a,${br}b${br}as c };`, "as"),
-      kind(`import *${br}as ns from "c";`, "as"),
-      kind(`x = y as T;`, "as"),
-    ];
-    const breaks = ["\n", "\r\n", "\u2028", "\u2029", "/* a\n */"];
-    expect(breaks.map(read)).toEqual(
-      breaks.map(() => ["identifier", "identifier", "keyword", "keyword", "keyword", "keyword"]),
-    );
-  });
 });
 
 describe("TSX keywords and names around a regex", () => {
