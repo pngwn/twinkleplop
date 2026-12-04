@@ -629,9 +629,9 @@ export default define_grammar({
         match("U", TOKENS.string_escape, goto("ansi_esc_u8_d1")),
         match("c", TOKENS.string_escape, goto("ansi_esc_control")),
         match(range([["0", "7"]]), TOKENS.string_escape, goto("ansi_esc_oct_d2")),
+        match(HIGH_SURROGATE, TOKENS.string_escape, goto("ansi_esc_low_surrogate")),
         // any other char is a simple 2-char escape — recognised
         // (\a \b \e \E \f \n \r \t \v \\ \' \" \?) or literal.
-        match(HIGH_SURROGATE, TOKENS.string_escape, goto("ansi_esc_low_surrogate")),
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },

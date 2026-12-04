@@ -374,9 +374,9 @@ export default define_grammar({
         // so esc_oct_d2 and esc_oct_d3 are strict (fallback leaves
         // without consuming on anything non-octal).
         match(range([["0", "7"]]), TOKENS.string_escape, goto("esc_oct_d2")),
+        match(HIGH_SURROGATE, TOKENS.string_escape, goto("esc_low_surrogate")),
         // simple 1-char escape (\n, \t, \\, \", \', \a, \b, \f, \r,
         // \v, and unrecognized \z etc.).
-        match(HIGH_SURROGATE, TOKENS.string_escape, goto("esc_low_surrogate")),
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },
