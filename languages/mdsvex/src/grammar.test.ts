@@ -347,6 +347,10 @@ describe("quotes end where they should", () => {
     get_tokens(input)
       .filter((token) => token.start >= cut)
       .map((token) => [token.type, token.match]);
+  const titles = (input: string) =>
+    get_tokens(input)
+      .filter((token) => token.type === "url_title")
+      .map((token) => token.match);
 
   it.each([
     ["<p>{'oops", "}</p>"],
@@ -407,6 +411,20 @@ describe("quotes end where they should", () => {
     }
   });
 
+  it.each([["[a](/u "], ["[a]: /u "]])("a title after %j may run over a line break", (head) => {
+    for (const quote of ['"', "'"]) {
+      expect(titles(`${head}${quote}t\nx${quote} after`)).toEqual([`${quote}t\nx${quote}`]);
+    }
+  });
+
+  it.each([['- [a](/u "t\n  u") after'], ['[a](/u "t\r\n \tu") after'], ['[a]: /u "t\n   u"']])(
+    "a title whose next line starts with spaces is one url_title (%j)",
+    (input) => {
+      const start = input.indexOf('"');
+      expect(titles(input)).toEqual([input.slice(start, input.lastIndexOf('"') + 1)]);
+    },
+  );
+
   it.each([[':a[b](c="oops'], [":a[b](c='oops"], ['::a[b](c="oops']])(
     "an unclosed directive value in %s ends at the line break",
     (head) => {
@@ -417,4 +435,108 @@ describe("quotes end where they should", () => {
       }
     },
   );
+
+  it.each([
+    ["[a](/u "],
+    ["[a]: /u "],
+    ["x [a](/u "],
+    ["- [a](/u "],
+    ["- > [a](/u "],
+    ["1. > see [a](/u "],
+    ["> para\n    lazy\n[a](/u "],
+  ])("outside a block quote too, a title after %j goes on past the next line's `>`", (head) => {
+    for (const eol of ["\n", "\r\n"]) {
+      for (const indent of ["", "  ", "   "]) {
+        const input = `${head}"t${eol}${indent}> u") after`;
+        expect(titles(input).join("")).toBe(`"t${eol}u"`);
+        expect(
+          get_tokens(input).filter(
+            (token) => token.start > head.length && token.type === "blockquote_marker",
+          ),
+        ).toHaveLength(1);
+      }
+    }
+  });
+
+  it.each([["[a](/u "], ["[a]: /u "], ["- [a](/u "], ["1. [a](/u "], ["> [a](/u "]])(
+    "a `>` after 4 or more columns of indent stays title text after %j",
+    (head) => {
+      for (const eol of ["\n", "\r\n"]) {
+        const quote = head.startsWith(">") ? ">" : "";
+        for (const indent of ["    ", "\t", "  \t", "       ", `${quote}     `, `${quote}\t\t`]) {
+          const input = `${head}"t${eol}${indent}> u") after`;
+          const last = input.lastIndexOf(">");
+          expect(
+            get_tokens(input).find((token) => token.start <= last && last < token.end)?.type,
+          ).toBe("url_title");
+          const close = input.lastIndexOf('"') + 1;
+          expect(get_tokens(input).find((token) => token.end === close)?.type).toBe("url_title");
+        }
+      }
+    },
+  );
+
+  it.each([
+    ['> [a](/u "t\n> u") after'],
+    ['> x [a](/u "t\r\n> u") after'],
+    ['> - [a](/u "t\n>   u") after'],
+    ['> 1. [a](/u "t\n>    u") after'],
+    ['> *[a](/u "t\n> u")* after'],
+    ['> [^1]: [a](/u "t\n> u") after'],
+    ['> a\n[a](/u "t\n> u") after'],
+    ['> - a\n[a](/u "t\n> u") after'],
+    ['> a\\\n[a](/u "t\n> u") after'],
+  ])(
+    "a title in a block quote goes on past the next line's `>`, in a list item or a lazy line (%j)",
+    (input) => {
+      const eol = input.includes("\r\n") ? "\r\n" : "\n";
+      expect(titles(input).join("")).toBe(`"t${eol}u"`);
+      const close = input.lastIndexOf(")");
+      expect(get_tokens(input).find((token) => token.start === close)?.type).toBe("url_link");
+    },
+  );
+
+  it("a link definition's title in a block quote goes on past the next line's `>`", () => {
+    expect(titles('> [a]: /u "t\n> u"').join("")).toBe('"t\nu"');
+  });
+
+  it.each([["| [a](/u "], ["| x | ![a](/u "]])(
+    "a title in a table row after %j ends at the row's end, a row is one line",
+    (head) => {
+      for (const eol of ["\n", "\r\n"]) {
+        const next = "| b | c _d_ |";
+        const input = `${head}"t |${eol}${next}`;
+        expect(titles(input)).toEqual(['"t |']);
+        expect(from(input, input.length - next.length)).toEqual(pairs(next));
+      }
+    },
+  );
+
+  it("a title in a heading ends at the line break, a heading is one line", () => {
+    const next = 'more" _b_';
+    const input = `# [a](/u "t\n${next}`;
+    expect(titles(input)).toEqual(['"t']);
+    expect(from(input, input.length - next.length)).toEqual(pairs(next));
+  });
+
+  it.each([["\n\n"], ["\r\n\r\n"], ["\n \t\n"], ["\n>\n"]])(
+    "an unclosed title stops at a blank line (%j)",
+    (gap) => {
+      for (const head of ["[a](/u ", "[a]: /u "]) {
+        const next = "next _b_";
+        const input = `${head}"t\nx${gap}${next}`;
+        expect(titles(input)).toEqual(['"t\nx']);
+        expect(from(input, input.length - next.length)).toEqual(pairs(next));
+      }
+    },
+  );
+
+  it("a link definition's destination ends at a cr, so the cr of a crlf is not url text", () => {
+    const input = "[a]: /u\r\nnext _b_";
+    expect(
+      get_tokens(input)
+        .filter((token) => token.type === "url")
+        .map((t) => t.match),
+    ).toEqual(["/u"]);
+  });
 });
