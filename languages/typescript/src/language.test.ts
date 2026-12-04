@@ -192,3 +192,22 @@ describe("typescript language() — whitespace and indent guides", () => {
     expect(plain).not.toContain("indent");
   });
 });
+
+describe("typescript const declarations", () => {
+  const type_of = (input: string, name: string) => {
+    const result = tokenize()(input);
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (input.slice(result.tokens[i + 1], result.tokens[i + 2]) === name) {
+        return result.token_types[result.tokens[i]];
+      }
+    }
+  };
+
+  it.each([
+    ["const a = [1] as const, b = 2"],
+    ["const f = <const T,>(x: T) => x, b = 2"],
+    ["const a = 'x'\nconst b = 2"],
+  ])("a const inside %j does not end the binding list", (input) => {
+    expect(type_of(input, "b")).toBe("constant");
+  });
+});

@@ -6,6 +6,7 @@
 // and a set of negatives that must NOT be rewritten.
 
 import { describe, it, expect } from "vitest";
+import { make_token_view } from "@twinkleplop/core";
 import { may_embed_groups, tokenize as make_language } from "./index.js";
 
 const language = make_language();
@@ -959,7 +960,49 @@ describe("JavaScript reclassifier — const binding promotion", () => {
     const tokens = tokens_of("const x = 1;", { fidelity: ["constant"] });
     expect(pick(tokens, "x")).toBe("constant");
   });
+
+  it("a declaration without a `;` still ends at the next const", () => {
+    const tokens = tokens_of("const a = 'x'\nconst b = 1, c = 2\nconst d");
+    expect(["a", "b", "c", "d"].map((name) => pick(tokens, name))).toEqual(
+      Array(4).fill("constant"),
+    );
+  });
+
+  // the passes read tokens through a TokenView, so its calls count their
+  // work. doubling the lines adds about twice the work of the last doubling
+  // when linear, about four times when quadratic
+  it.each([["const a = 'x'\n"], ["const a = 1\n"], ["const a = 'x\n"]])(
+    "work grows linearly with lines of %j and no `;`",
+    (line) => {
+      const run = make_language();
+      const [w400, w800, w1600] = [400, 800, 1600].map((n) =>
+        view_calls(() => run(line.repeat(n))),
+      );
+      expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
+    },
+  );
 });
+
+function view_calls(work) {
+  const proto = Object.getPrototypeOf(make_token_view("", new Uint32Array(0), []));
+  const names = Object.getOwnPropertyNames(proto).filter((name) => name !== "constructor");
+  const saved = names.map((name) => proto[name]);
+  let calls = 0;
+  names.forEach((name, i) => {
+    proto[name] = function (...args) {
+      calls++;
+      return saved[i].apply(this, args);
+    };
+  });
+  try {
+    work();
+  } finally {
+    names.forEach((name, i) => {
+      proto[name] = saved[i];
+    });
+  }
+  return calls;
+}
 
 describe("JavaScript reclassifier — property colon as punctuation", () => {
   function tokens_of(input, options) {
