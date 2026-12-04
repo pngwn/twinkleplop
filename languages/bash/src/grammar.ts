@@ -326,11 +326,12 @@ const EXPANSIONS = [
   match(SPECIAL_PARAMS, TOKENS.variable),
   // $<letter|_>: 2-char variable token; continuation handled by reclassifier.
   match(VAR_ENTRIES, TOKENS.variable),
-  // bare $ (not followed by anything meaningful).
-  match("$", TOKENS.operator),
 ];
 
-const EXPANSION_ENTRIES = [...DOLLAR_QUOTES, ...EXPANSIONS];
+// bare $ (not followed by anything meaningful).
+const BARE_DOLLAR = match("$", TOKENS.operator);
+
+const EXPANSION_ENTRIES = [...DOLLAR_QUOTES, ...EXPANSIONS, BARE_DOLLAR];
 
 // string openers shared across command/word contexts.
 const STRING_OPENERS = [
@@ -584,7 +585,8 @@ export default define_grammar({
         // other backslash sequences are literal per bash semantics.
         match(["\\$", "\\`", '\\"', "\\\\", "\\\n"], TOKENS.string_escape),
         // expansions inside the string. `$'` and `$"` quote nothing here,
-        // so `"a$"` is a `$` and the closing quote, not a new string
+        // so `"a$"` is a `$` and the closing quote, not a new string, and a
+        // `$` that starts no expansion is string text
         ...EXPANSIONS,
         // backtick command substitution (atomic — see limitation).
         BACKTICK_STRING,
@@ -749,6 +751,7 @@ export default define_grammar({
         on("\n", leave()),
         match(["\\$", "\\`", "\\\\"], TOKENS.string_escape),
         ...EXPANSIONS,
+        BARE_DOLLAR,
         BACKTICK_STRING,
         fallback({ token: TOKENS.string }),
       ],
