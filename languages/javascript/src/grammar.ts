@@ -7,7 +7,9 @@ import {
   ALNUM,
   DIGIT,
   HEX,
+  HIGH_SURROGATE,
   LETTER,
+  LOW_SURROGATE,
   enter,
   fallback,
   goto,
@@ -872,7 +874,15 @@ export default define_grammar({
     // consuming, so the parent body re-processes the char normally.
     // -------------------------------------------------------------------------
     esc_simple: {
-      rules: [fallback({ token: TOKENS.string_escape, exit: true })],
+      rules: [
+        match(HIGH_SURROGATE, TOKENS.string_escape, goto("esc_low_surrogate")),
+        fallback({ token: TOKENS.string_escape, exit: true }),
+      ],
+    },
+
+    // an escaped astral char is one char, so its low surrogate is taken too
+    esc_low_surrogate: {
+      rules: [match(LOW_SURROGATE, TOKENS.string_escape, leave()), fallback(leave())],
     },
 
     esc_hex_d1: {

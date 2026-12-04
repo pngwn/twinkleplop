@@ -13,7 +13,19 @@
 //   - Leading zeros on numbers (e.g. 007) are tokenized without error,
 //     even though they are invalid JSON. A tokenizer is not a validator.
 
-import { DIGIT, HEX, enter, fallback, goto, keyword, leave, match, on } from "@twinkleplop/core";
+import {
+  DIGIT,
+  HEX,
+  HIGH_SURROGATE,
+  LOW_SURROGATE,
+  enter,
+  fallback,
+  goto,
+  keyword,
+  leave,
+  match,
+  on,
+} from "@twinkleplop/core";
 
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
@@ -170,8 +182,14 @@ export default define_grammar({
     string_escape_start: {
       rules: [
         match("u", TOKENS.string_escape, goto("esc_u4_d1")),
+        match(HIGH_SURROGATE, TOKENS.string_escape, goto("esc_low_surrogate")),
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
+    },
+
+    // an escaped astral char is one char, so its low surrogate is taken too
+    esc_low_surrogate: {
+      rules: [match(LOW_SURROGATE, TOKENS.string_escape, leave()), fallback(leave())],
     },
 
     // \uNNNN — exactly 4 hex digits. fallback(leave()) unwinds on a

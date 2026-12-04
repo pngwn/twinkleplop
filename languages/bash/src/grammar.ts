@@ -84,7 +84,9 @@ import {
   ALNUM,
   DIGIT,
   HEX,
+  HIGH_SURROGATE,
   LETTER,
+  LOW_SURROGATE,
   enter,
   fallback,
   goto,
@@ -629,8 +631,14 @@ export default define_grammar({
         match(range([["0", "7"]]), TOKENS.string_escape, goto("ansi_esc_oct_d2")),
         // any other char is a simple 2-char escape — recognised
         // (\a \b \e \E \f \n \r \t \v \\ \' \" \?) or literal.
+        match(HIGH_SURROGATE, TOKENS.string_escape, goto("ansi_esc_low_surrogate")),
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
+    },
+
+    // an escaped astral char is one char, so its low surrogate is taken too
+    ansi_esc_low_surrogate: {
+      rules: [match(LOW_SURROGATE, TOKENS.string_escape, leave()), fallback(leave())],
     },
 
     // \xHH — 1 to 2 hex digits.

@@ -127,6 +127,8 @@ LETTER; // [["a","z"], ["A","Z"]]
 DIGIT; // [["0","9"]]
 ALNUM; // [["a","z"], ["A","Z"], ["0","9"]]
 HEX; // [["0","9"], ["a","f"], ["A","F"]]
+HIGH_SURROGATE; // [[0xd800, 0xdbff]], the first half of an astral char
+LOW_SURROGATE; // [[0xdc00, 0xdfff]], the second half
 ```
 
 ### `keyword(words, transition?, token?)`
