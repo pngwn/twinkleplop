@@ -199,28 +199,6 @@ describe("backslash escapes outside quotes", () => {
     expect(read("echo it\\'s\necho done").map(([type]) => type)).not.toContain("string");
   });
 
-  it.each([['echo "a$"'], ['grep "^foo$" x'], ['echo "a$\'"'], ['echo "$"']])(
-    "a `$` before the closing quote in %j does not open a string",
-    (line) => {
-      const input = `${line}\necho done`;
-      expect(read(input).slice(-2)).toEqual([
-        ["builtin", "echo"],
-        ["keyword", "done"],
-      ]);
-    },
-  );
-
-  it.each([['"^foo$"'], ['"a$ b"'], ['"$"'], ['"a$\'"']])(
-    "a lone `$` in %j is string text",
-    (quoted) => {
-      const input = `echo ${quoted}`;
-      expect(read(input)).toEqual([
-        ["builtin", "echo"],
-        ["string", quoted],
-      ]);
-    },
-  );
-
   it("an escaped dollar is not a variable", () => {
     expect(read("echo \\$HOME")).toEqual([
       ["builtin", "echo"],
@@ -255,7 +233,7 @@ describe("backslash escapes outside quotes", () => {
   });
 
   it.each([["\\ "], ["\\*"], ["\\;"], ["\\|"], ["\\_"], ["\\~"], ["\\\\"]])(
-    "a backslash before the ascii punctuation %j is an escape",
+    "a backslash before %j, a space or a char that is no letter or digit, is an escape",
     (pair) => {
       expect(read(`echo a${pair}b`)).toEqual([
         ["builtin", "echo"],
@@ -276,4 +254,33 @@ describe("backslash escapes outside quotes", () => {
       ]);
     }
   });
+});
+
+describe("a lone dollar in double quotes", () => {
+  const read = (input: string) =>
+    get_tokens(input)
+      .map((t) => [t.type, input.slice(t.start, t.end)])
+      .filter(([, text]) => text.trim());
+
+  it.each([['echo "a$"'], ['grep "^foo$" x'], ['echo "a$\'"'], ['echo "$"']])(
+    "a `$` before the closing quote in %j does not open a string",
+    (line) => {
+      const input = `${line}\necho done`;
+      expect(read(input).slice(-2)).toEqual([
+        ["builtin", "echo"],
+        ["keyword", "done"],
+      ]);
+    },
+  );
+
+  it.each([['"^foo$"'], ['"a$ b"'], ['"$"'], ['"a$\'"']])(
+    "a lone `$` in %j is string text",
+    (quoted) => {
+      const input = `echo ${quoted}`;
+      expect(read(input)).toEqual([
+        ["builtin", "echo"],
+        ["string", quoted],
+      ]);
+    },
+  );
 });
