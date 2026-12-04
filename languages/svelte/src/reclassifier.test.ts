@@ -241,6 +241,29 @@ describe("Svelte language — strings end at the line break", () => {
     }
   });
 
+  it.each([
+    ['<p>{`a "b\nc" d`}</p>'],
+    ["<p class={`x 'y\nz' w`}>q</p>"],
+    ["<p>{`Don't\nstop`}</p>"],
+    ['<p>{`a \\` "b\nc" d`}</p>'],
+    ["<p>{`a ${`b}`} c`}</p>"],
+    ["<p>{`a ${\"}\"} 'b\nc' d`}</p>"],
+    ["<p>{`a ${f({ b: `'c\n${d}` })} e`}</p>"],
+    ["{#if `a 'b\nc'`}x{/if}"],
+  ])("a template literal in %j closes where its backtick does", (src) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const head = src.replaceAll("\n", eol);
+      const close = head.lastIndexOf("`") + 1;
+      const tail = `${eol}<p>{y}</p>`;
+      const tokens = enrich(head + tail);
+      expect(tokens.find((t) => t.start === close)).toMatchObject({
+        type: "expression",
+        value: "}",
+      });
+      expect(from(head + tail, head.length)).toEqual(from(tail, 0));
+    }
+  });
+
   it("an escaped line break keeps a template string open, in crlf too", () => {
     for (const eol of ["\n", "\r\n"]) {
       const src = `<p>{'a\\${eol}b'}</p>`;

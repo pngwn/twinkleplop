@@ -367,6 +367,28 @@ describe("quotes end where they should", () => {
     }
   });
 
+  it.each([
+    ['<p>{`a "b\nc" d`}</p>'],
+    ["<p class={`x 'y\nz' w`}>q</p>"],
+    ["<p>{`Don't\nstop`}</p>"],
+    ['<p>{`a \\` "b\nc" d`}</p>'],
+    ["<p>{`a ${`b}`} c`}</p>"],
+    ["<p>{`a ${f({ b: `'c\n${d}` })} e`}</p>"],
+    ["{#if `a 'b\nc'`}x{/if}"],
+  ])("a template literal in %j closes where its backtick does", (src) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const head = src.replaceAll("\n", eol);
+      const close = head.lastIndexOf("`") + 1;
+      const next = "<p>{y}</p> _b_";
+      const input = `${head}${eol}${eol}${next}`;
+      expect(get_tokens(input).find((token) => token.start === close)).toMatchObject({
+        type: "expression",
+        match: "}",
+      });
+      expect(from(input, input.length - next.length)).toEqual(pairs(next));
+    }
+  });
+
   it.each([["[a](/u "], ["[a]: /u "]])("a title after %j may run over a line break", (head) => {
     for (const quote of ['"', "'"]) {
       expect(titles(`${head}${quote}t\nx${quote} after`)).toEqual([`${quote}t\nx${quote}`]);

@@ -504,6 +504,77 @@ describe("an unclosed quote ends at its line break", () => {
   }
 });
 
+// a template literal in a template expression, with quotes that pair across
+// its lines, escapes, and `${ }` holes that nest further template literals
+const template_text = fc.constantFrom(
+  "a",
+  " ",
+  "'",
+  '"',
+  "\n",
+  "\r\n",
+  "}",
+  "$",
+  "\\`",
+  "\\${",
+  "\\\\",
+  "//",
+  "/*",
+  "</p>",
+  "<p>",
+  ASTRAL,
+);
+const hole_text = fc.constantFrom("a", " ", "+", "'}'", '"`"', "{ b: 1 }", "f(", ")");
+const { template_literal } = fc.letrec<{ template_literal: string; hole: string }>((tie) => ({
+  template_literal: fc
+    .array(fc.oneof({ maxDepth: 3, depthIdentifier: "tpl" }, template_text, tie("hole")), {
+      maxLength: 8,
+    })
+    .map((parts) => "`" + parts.join("") + "`"),
+  hole: fc
+    .array(fc.oneof({ maxDepth: 3, depthIdentifier: "tpl" }, hole_text, tie("template_literal")), {
+      maxLength: 4,
+    })
+    .map((parts) => "${" + parts.join("") + "}"),
+}));
+const TEMPLATE_HOSTS: readonly [string, string][] = [
+  ["<p>{", "}</p>"],
+  ["<p class={", "}>q</p>"],
+  ["{#if ", "}x{/if}"],
+  ["{@html ", "}"],
+  ["<a href={x + ", "}>x</a>"],
+];
+
+describe("a template literal in a template expression closes where its backtick does", () => {
+  test.each(["svelte", "mdsvex"])("%s", (name) => {
+    const language = run.get(name)!;
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...TEMPLATE_HOSTS),
+        template_literal,
+        fc.constantFrom("\n", "\r\n"),
+        code,
+        ([open, close], literal, eol, tail) => {
+          const head = open + literal;
+          const input = head + close + eol + eol + tail;
+          const list = tokens(language, input);
+          // the `}` after the closing backtick ends the expression
+          expect(list.find((token) => token.start === head.length)).toMatchObject({
+            type: "expression",
+            text: "}",
+          });
+          // and what follows reads as it does after a plain expression
+          const plain = open + "x";
+          expect(read(tokens(language, input, head.length))).toEqual(
+            read(tokens(language, plain + close + eol + eol + tail, plain.length)),
+          );
+        },
+      ),
+      params,
+    );
+  });
+});
+
 // a line comment, then the next line: that line reads as it does alone
 const COMMENTS: readonly [string, LanguageFn, string][] = [
   ["javascript", javascript.tokenize(), "// "],
