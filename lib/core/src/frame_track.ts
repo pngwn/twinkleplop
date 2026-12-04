@@ -137,6 +137,7 @@ interface CompiledBraceKinds {
     texts: CompiledText[] | null;
     last_chars: number[] | null;
     in_kind_ids: Set<number> | null;
+    closed_kind_ids: Set<number> | null;
     scan: CompiledScan | null;
     kind_id: number;
   }[];
@@ -184,25 +185,32 @@ function compile_brace_kinds(spec: BraceKindSpec): CompiledBraceKinds {
       // an in_kinds name is usually a kind some OTHER rule declares.
       in_kind_names: r.in_kinds ?? null,
       in_kind_ids: null as Set<number> | null,
+      closed_kind_names: r.closed_kinds ?? null,
+      closed_kind_ids: null as Set<number> | null,
       scan: r.scan_back !== undefined ? compile_scan(r.scan_back) : null,
       kind_id: intern(r.kind),
     };
   });
-  for (const rule of prev_rules) {
-    if (rule.in_kind_names === null) continue;
+  const kind_ids = (names: string[], field: string): Set<number> => {
     const ids = new Set<number>();
-    for (const name of rule.in_kind_names) {
+    for (const name of names) {
       const id = kind_names.indexOf(name);
       if (id >= 0) ids.add(id);
       else {
         warn_once(
           "frame_track",
-          `in-kind:${name}`,
-          `prev rule in_kinds kind "${name}" is not declared by the brace_kinds spec; the rule can never match`,
+          `${field === "in_kinds" ? "in-kind" : "closed-kind"}:${name}`,
+          `prev rule ${field} kind "${name}" is not declared by the brace_kinds spec; the rule can never match`,
         );
       }
     }
-    rule.in_kind_ids = ids;
+    return ids;
+  };
+  for (const rule of prev_rules) {
+    if (rule.in_kind_names !== null) rule.in_kind_ids = kind_ids(rule.in_kind_names, "in_kinds");
+    if (rule.closed_kind_names !== null) {
+      rule.closed_kind_ids = kind_ids(rule.closed_kind_names, "closed_kinds");
+    }
   }
 
   return {
@@ -244,6 +252,7 @@ interface ResolvedPrevRule {
   texts: CompiledText[] | null;
   last_chars: number[] | null;
   in_kind_ids: Set<number> | null;
+  closed_kind_ids: Set<number> | null;
   scan: ResolvedScan | null;
   kind_id: number;
 }
@@ -361,6 +370,7 @@ function resolve_kind_tables(
       texts: r.texts,
       last_chars: r.last_chars,
       in_kind_ids: r.in_kind_ids,
+      closed_kind_ids: r.closed_kind_ids,
       scan: r.scan !== null ? resolve_scan(r.scan, token_types) : null,
       kind_id: r.kind_id,
     };
@@ -637,6 +647,23 @@ function group_open_before(
   return -1;
 }
 
+// a body marker is consumed by the first `{` at the nesting it was armed at,
+// so `f(class {})` takes its own brace. once a closer leaves that nesting
+// no brace of the marker's can follow, as in `f(module)`
+function marker_left(
+  pending_depth: number,
+  pending_nest: number,
+  brace_depth: number,
+  paren_depth: number,
+  bracket_depth: number,
+): boolean {
+  return (
+    brace_depth < pending_depth ||
+    paren_depth < (pending_nest & 0xff) ||
+    bracket_depth < ((pending_nest >> 8) & 0xff)
+  );
+}
+
 // prev-token classification for a `{` with no pending marker claim. module
 // level (no captures) so the walk loop's depth counters stay in registers
 // instead of a closure context. called once per opening brace.
@@ -657,6 +684,7 @@ function classify_by_prev(
   prev_char: number,
   brace_tok: number,
   brace_off: number,
+  closed_kind: number,
 ): number {
   // a brace that is not the first character of its own token: grammars
   // coalesce adjacent punctuation, so `) {` is two tokens and `){` is
@@ -682,6 +710,7 @@ function classify_by_prev(
         if (!code_in(rule.last_chars, prev_char)) continue;
       }
       if (rule.in_kind_ids !== null && !rule.in_kind_ids.has(frames[parent_idx].kind)) continue;
+      if (rule.closed_kind_ids !== null && !rule.closed_kind_ids.has(closed_kind)) continue;
       // the separator is inside the brace's OWN token here, so the
       // previous token is still part of the shape the walk steps over --
       // the walk starts at it rather than one before it.
@@ -724,6 +753,7 @@ function classify_by_prev(
       if (!code_in(rule.last_chars, input.charCodeAt(pe - 1))) continue;
     }
     if (rule.in_kind_ids !== null && !rule.in_kind_ids.has(frames[parent_idx].kind)) continue;
+    if (rule.closed_kind_ids !== null && !rule.closed_kind_ids.has(closed_kind)) continue;
     // start past the matched previous token unless it closes a group to skip
     if (
       rule.scan !== null &&
@@ -1074,6 +1104,8 @@ export function frame_track(spec: FrameSpec): Reclassifier {
     // nesting counts too, a colon in the head parens is not a key separator
     let pending_depth = -1;
     let pending_nest = -1;
+    // kind of the frame the last `}` closed, for `closed_kinds`
+    let closed_kind = -1;
     const marker_reset = kinds !== null ? kinds.marker_reset_chars : EMPTY_CODES;
     const marker_reset_len = marker_reset.length;
 
@@ -1179,6 +1211,11 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               cur_at_start = saved_at_start.pop()!;
             }
             if (paren_depth > 0) paren_depth--;
+            if (
+              pending_kind >= 0 &&
+              marker_left(pending_depth, pending_nest, brace_depth, paren_depth, bracket_depth)
+            )
+              pending_kind = -1;
             if (at_start_enabled) cur_at_start = 0;
           } else if (c === brace_open) {
             if (at_start_enabled) cur_at_start = 0;
@@ -1191,8 +1228,8 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               if (
                 pending_kind >= 0 &&
                 angle_depth === 0 &&
-                paren_depth === 0 &&
-                bracket_depth === 0
+                brace_depth === pending_depth &&
+                (paren_depth | (bracket_depth << 8)) === (pending_nest & 0xffff)
               ) {
                 kind = pending_kind;
                 pending_kind = -1;
@@ -1215,6 +1252,7 @@ export function frame_track(spec: FrameSpec): Reclassifier {
                   p > s ? input.charCodeAt(p - 1) : -1,
                   i,
                   p,
+                  closed_kind,
                 );
               }
             }
@@ -1232,6 +1270,7 @@ export function frame_track(spec: FrameSpec): Reclassifier {
             brace_depth++;
           } else if (c === brace_close) {
             angle_depth = 0;
+            closed_kind = frames[cur_frame].kind;
             let popped = false;
             if (saved_frame.length > 0) {
               cur_frame = saved_frame.pop()!;
@@ -1239,6 +1278,11 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               popped = true;
             }
             if (brace_depth > 0) brace_depth--;
+            if (
+              pending_kind >= 0 &&
+              marker_left(pending_depth, pending_nest, brace_depth, paren_depth, bracket_depth)
+            )
+              pending_kind = -1;
             if (at_start_enabled) {
               // class / interface bodies have no separator between a
               // member's closing `}` and the next member name, so the
@@ -1269,6 +1313,11 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               cur_at_start = saved_at_start.pop()!;
             }
             if (bracket_depth > 0) bracket_depth--;
+            if (
+              pending_kind >= 0 &&
+              marker_left(pending_depth, pending_nest, brace_depth, paren_depth, bracket_depth)
+            )
+              pending_kind = -1;
             if (at_start_enabled) cur_at_start = 0;
           } else {
             for (let r = 0; r < angle_reset_len; r++) {
@@ -1402,6 +1451,8 @@ export function frame_track(spec: FrameSpec): Reclassifier {
     let pending_kind = -1;
     let pending_depth = -1;
     let pending_nest = -1;
+    // kind of the frame the last `}` closed, for `closed_kinds`
+    let closed_kind = -1;
     const marker_reset = kinds !== null ? kinds.marker_reset_chars : EMPTY_CODES;
     const marker_reset_len = marker_reset.length;
     let prev_significant = -1;
@@ -1538,6 +1589,11 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               cur_flags = saved_flags.pop()!;
             }
             if (paren_depth > 0) paren_depth--;
+            if (
+              pending_kind >= 0 &&
+              marker_left(pending_depth, pending_nest, brace_depth, paren_depth, bracket_depth)
+            )
+              pending_kind = -1;
             if (at_start_enabled) cur_at_start = 0;
           } else if (c === brace_open) {
             if (at_start_enabled) cur_at_start = 0;
@@ -1546,8 +1602,8 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               if (
                 pending_kind >= 0 &&
                 angle_depth === 0 &&
-                paren_depth === 0 &&
-                bracket_depth === 0
+                brace_depth === pending_depth &&
+                (paren_depth | (bracket_depth << 8)) === (pending_nest & 0xffff)
               ) {
                 kind = pending_kind;
                 pending_kind = -1;
@@ -1570,6 +1626,7 @@ export function frame_track(spec: FrameSpec): Reclassifier {
                   p > s ? input.charCodeAt(p - 1) : -1,
                   i,
                   p,
+                  closed_kind,
                 );
               }
             }
@@ -1591,6 +1648,7 @@ export function frame_track(spec: FrameSpec): Reclassifier {
             brace_depth++;
           } else if (c === brace_close) {
             angle_depth = 0;
+            closed_kind = frames[cur_frame].kind;
             let popped = false;
             if (saved_frame.length > 0) {
               cur_frame = saved_frame.pop()!;
@@ -1602,6 +1660,11 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               popped = true;
             }
             if (brace_depth > 0) brace_depth--;
+            if (
+              pending_kind >= 0 &&
+              marker_left(pending_depth, pending_nest, brace_depth, paren_depth, bracket_depth)
+            )
+              pending_kind = -1;
             if (at_start_enabled) {
               let rearm = 0;
               if (popped && rearm_kind_ids !== null) {
@@ -1635,6 +1698,11 @@ export function frame_track(spec: FrameSpec): Reclassifier {
               cur_flags = saved_flags.pop()!;
             }
             if (bracket_depth > 0) bracket_depth--;
+            if (
+              pending_kind >= 0 &&
+              marker_left(pending_depth, pending_nest, brace_depth, paren_depth, bracket_depth)
+            )
+              pending_kind = -1;
             if (at_start_enabled) cur_at_start = 0;
           } else {
             if (c === colon_code && cur_qmark > 0) {

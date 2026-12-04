@@ -45,7 +45,6 @@ import * as TOKENS from "@twinkleplop/core/tokens";
 import {
   BOOLEAN_LITERALS,
   KEYWORDS,
-  OP_ALL_OUTSIDE_MEMBER,
   OP_EXPRESSION_START,
   REGEX_PRECEDING_KEYWORDS,
   REGEX_PRECEDING_KEYWORDS_OUTSIDE_HEAD,
@@ -54,6 +53,7 @@ import {
   function_body_state,
   head_division_state,
   head_regex_allow_state,
+  after_of,
   js_common,
   member_access_entry,
   operators_after_value,
@@ -209,7 +209,7 @@ export default define_grammar({
     // ---------------------------------------------------------------------
     head_regex_allow: head_regex_allow_state(
       ts_keywords_literals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
-      [match(OP_ALL_OUTSIDE_MEMBER, TOKENS.operator)],
+      [match(OP_EXPRESSION_START, TOKENS.operator)],
     ),
     head_division: head_division_state(
       ts_keywords_literals("head_regex_allow", null, "head_control_head", REGEX_PRECEDING_KEYWORDS),
@@ -290,8 +290,8 @@ export default define_grammar({
       rules: [
         literal_value("tmpl_block_brace", TMPL_LITERAL_STARTS),
         ...js_tmpl_start_common,
-        // `of` is a keyword here, so `of /=` is read as an operator as before
-        match(OP_ALL_OUTSIDE_MEMBER, TOKENS.operator),
+        match(OP_EXPRESSION_START, TOKENS.operator),
+        after_of("tmpl_after_of"),
         ...ts_keywords_literals(null, "tmpl_division", undefined, REGEX_PRECEDING_KEYWORDS),
 
         // decorator: `@` sigil enters a dedicated state that extends the

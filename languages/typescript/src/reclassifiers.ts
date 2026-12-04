@@ -403,7 +403,7 @@ const TYPE_TERMINAL_KEYWORDS = [
 ];
 
 // frames whose direct children are statements
-const STATEMENT_FRAME_KINDS = ["top", "block"];
+const STATEMENT_FRAME_KINDS = ["top", "block", "template_hole"];
 
 const TS_SPAN_BASE = {
   into: "types",

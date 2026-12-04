@@ -78,6 +78,7 @@ import {
   SPECIAL_VALUES,
   division_keywords,
   head_regex_allow_state,
+  after_of,
   js_body_common,
   js_common,
   js_tmpl_start_common,
@@ -267,8 +268,10 @@ export default define_grammar({
       [
         tsx_compound_lt,
         on("<", enter("jsx_or_lt_probe")),
-        // `of` is a keyword in a head, so `of /=` is read as an operator as before
-        match([...OP_ALL_NO_LT.filter((o) => o !== "?."), "/="], TOKENS.operator),
+        match(
+          OP_ALL_NO_LT.filter((o) => o !== "?."),
+          TOKENS.operator,
+        ),
       ],
     ),
 
@@ -284,8 +287,8 @@ export default define_grammar({
         tsx_compound_lt,
         on("<", enter("jsx_or_lt_probe")),
 
-        // `of` is a keyword here, so `of /=` is read as an operator as before
-        match([...OP_ALL_NO_LT, "/="], TOKENS.operator),
+        match(OP_ALL_NO_LT, TOKENS.operator),
+        after_of("tmpl_after_of"),
         ...tsx_keywords_literals(null, "tmpl_division", undefined, REGEX_PRECEDING_KEYWORDS),
 
         match("@", TOKENS.decorator, enter("decorator")),

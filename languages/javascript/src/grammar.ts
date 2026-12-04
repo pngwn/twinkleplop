@@ -27,10 +27,22 @@ import * as TOKENS from "@twinkleplop/core/tokens";
 // Keyword / literal sets
 // ---------------------------------------------------------------------------
 
-// a name may also hold any non-ascii char, as in `é / 2`, astral ones as their
-// two halves
-export const NAME_START = ["_", "$", LETTER, range([[0x80, 0xffff]])];
-export const NAME_CHARS = ["_", "$", ALNUM, range([[0x80, 0xffff]])];
+// a name may also hold a non-ascii char, as in `é / 2`, astral ones as their
+// two halves, but not a space or line break: U+00A0, U+1680, U+2000-U+200A,
+// U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF (a byte order mark)
+export const NON_ASCII_NAME = range([
+  [0x80, 0x9f],
+  [0xa1, 0x167f],
+  [0x1681, 0x1fff],
+  [0x200b, 0x2027],
+  [0x202a, 0x202e],
+  [0x2030, 0x205e],
+  [0x2060, 0x2fff],
+  [0x3001, 0xfefe],
+  [0xff00, 0xffff],
+]);
+export const NAME_START = ["_", "$", LETTER, NON_ASCII_NAME];
+export const NAME_CHARS = ["_", "$", ALNUM, NON_ASCII_NAME];
 
 export const KEYWORDS = [
   // Control flow
@@ -284,8 +296,10 @@ export const LITERAL_STARTS = ['"', "'", "`"];
 // in `${…}` a number is pushed and pops back too. Where an expression starts
 // a `.` opens a number like .5 or a spread, which tmpl_division reads too
 export const TMPL_LITERAL_STARTS = [...LITERAL_STARTS, DIGIT, "."];
-export const literal_value = (division: string, starts: object[] = LITERAL_STARTS) =>
-  on(starts, goto(division));
+export const literal_value = (
+  division: string,
+  starts: Parameters<typeof on>[0] = LITERAL_STARTS,
+) => on(starts, goto(division));
 export const regex_literal = (pattern: string) => match("/", TOKENS.regex, goto(pattern));
 
 export const REGEX_FLAGS = ["g", "i", "m", "s", "u", "y", "d"];
@@ -594,7 +608,20 @@ export const HEAD_BRACE_CLOSE = match("}", TOKENS.punctuation, leave());
 // the dot starts a number like .5
 export const HEAD_OPERAND_START = [".", DIGIT, '"', "'", "`"];
 
-// operator_rules must not match ?. which goes to member access here
+// `of` may be a name, as in `of /= 2`, so a `/=` after it is the operator.
+// Anywhere else where an expression starts a `/=` opens a regex, as in
+// `if (a > /=/.test(s))`
+export const after_of = (state: string) => keyword(["of"], goto(state));
+export const after_of_state = (next: string) => ({
+  rules: [
+    ...js_comments,
+    ...js_whitespace,
+    match("/=", TOKENS.operator, goto(next)),
+    fallback(goto(next)),
+  ],
+});
+
+// operator_rules must not match ?. or /=
 export const head_regex_allow_state = (keywords: object[], operator_rules: object[]) => ({
   rules: [
     on(HEAD_OPERAND_START, goto("head_division")),
@@ -602,6 +629,7 @@ export const head_regex_allow_state = (keywords: object[], operator_rules: objec
     ...js_comments,
     ...js_whitespace,
     ...operator_rules,
+    after_of("head_after_of"),
     ...keywords,
 
     regex_literal("head_regex_pattern"),
@@ -786,11 +814,11 @@ export default define_grammar({
     control_head: control_head_state("regex_allow"),
     // a head inside a head, as in `if (() => { if (a) /re/ })`
     head_control_head: control_head_state("head_regex_allow", "head_division"),
-    // `of` is a keyword here, so `of /=` is read as an operator as before
     head_regex_allow: head_regex_allow_state(
       keywordsLiterals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
-      [match(OP_ALL_OUTSIDE_MEMBER, TOKENS.operator)],
+      [match(OP_EXPRESSION_START, TOKENS.operator)],
     ),
+    head_after_of: after_of_state("head_regex_allow"),
     head_division: head_division_state(
       keywordsLiterals("head_regex_allow", null, "head_control_head", REGEX_PRECEDING_KEYWORDS),
     ),
@@ -1114,8 +1142,8 @@ export default define_grammar({
       rules: [
         literal_value("tmpl_block_brace", TMPL_LITERAL_STARTS),
         ...js_tmpl_start_common,
-        // `of` is a keyword here, so `of /=` is read as an operator as before
-        match(OP_ALL_OUTSIDE_MEMBER, TOKENS.operator),
+        match(OP_EXPRESSION_START, TOKENS.operator),
+        after_of("tmpl_after_of"),
         ...keywordsLiterals(null, "tmpl_division", undefined, REGEX_PRECEDING_KEYWORDS),
 
         match("}", TOKENS.punctuation, leave()),
@@ -1136,6 +1164,7 @@ export default define_grammar({
     // -------------------------------------------------------------------------
     tmpl_division: { rules: [...tmpl_line_end, ...js_tmpl_division_rules] },
     tmpl_block_brace: tmpl_block_brace_state(js_tmpl_division_rules),
+    tmpl_after_of: after_of_state("tmpl_regex_allow"),
 
     // -------------------------------------------------------------------------
     // identifier_probe_tmpl — tmpl-aware version of identifier_probe

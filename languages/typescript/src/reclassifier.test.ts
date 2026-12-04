@@ -938,7 +938,7 @@ describe("TypeScript reclassifier — parameter properties", () => {
 
   it("a parameter named after a modifier does not promote its annotation", () => {
     const tokens = enrich("function f(readonly: string) {}");
-    expect(type_of(tokens, "readonly")).toBe("keyword");
+    expect(type_of(tokens, "readonly")).toBe("parameter");
     expect(type_of(tokens, "string")).toBe("type");
   });
 
@@ -1089,6 +1089,85 @@ describe("TypeScript regex after a value", () => {
   it("of is a name outside a for head", () => {
     expect(type_of(enrich("x = of / 2;"), "of")).toBe("identifier");
     expect(type_of(enrich("for (const x of xs) y;"), "of")).toBe("keyword");
+  });
+
+  // the spaces and line breaks of JavaScript outside ascii
+  const SPACES = [
+    "\u00a0",
+    "\ufeff",
+    "\u1680",
+    "\u2000",
+    "\u200a",
+    "\u202f",
+    "\u205f",
+    "\u3000",
+    "\u2028",
+    "\u2029",
+  ];
+
+  it("a space or line break outside ascii is not part of a name", () => {
+    const kind = (src, word) => type_of(enrich(src), word);
+    const read = (sp) => [
+      kind(`${sp}import x from 'y';`, "import"),
+      kind(`return${sp}x;`, "return"),
+      regexes(`x${sp}=${sp}/a/g.test(s);`),
+    ];
+    expect(SPACES.map(read)).toEqual(SPACES.map(() => ["keyword", "keyword", ["/a/g"]]));
+  });
+});
+
+describe("TypeScript keywords and names around a regex", () => {
+  const kind = (src, word) => type_of(enrich(src), word);
+
+  // each line, a word in it and the kind that word must read as
+  const cases = [
+    ["{{while(/x/ / 2)1}}", "while", "keyword"],
+    ["{ { while (a) b; } }", "while", "keyword"],
+    ["if (a) { { for (;;) b; } }", "for", "keyword"],
+    ["f(class { m() {} });\nif (a) { while (b) c; }", "while", "keyword"],
+    ["switch (class {}) { case (1): break; }", "case", "keyword"],
+    ["x = `${{ a: 1 }.a}`;", "a", "property"],
+    ["x = { while(a) {} };", "while", "function"],
+    ["f(/a/, async);", "async", "identifier"],
+    ["x = async > {};", "async", "identifier"],
+    ["x = async / 2;", "async", "identifier"],
+    ["x = [async];", "async", "identifier"],
+    ["async function f() {}", "async", "keyword"],
+    ["const f = async (x) => x;", "async", "keyword"],
+    ["const f = async x => x;", "async", "keyword"],
+    ["class A { async *g() {} }", "async", "keyword"],
+    ["class A { async [k]() {} }", "async", "keyword"],
+    ["class A { async #m() {} }", "async", "keyword"],
+    ["{ { static(a); } }", "static", "identifier"],
+    ["f(a, static);", "static", "identifier"],
+    ["class A { static { } }", "static", "keyword"],
+    ["class A { static [k] = 1; }", "static", "keyword"],
+    ["class A { static() {} }", "static", "function"],
+    ["{}{if(a){}}", "if", "keyword"],
+    ["[]\n{if(a){}}", "if", "keyword"],
+    ["if (a > /=/.test(s)) b;", "/=/", "regex"],
+    ["x = `${a > /=/.test(s)}`;", "/=/", "regex"],
+    ["x = `${of /= 2}`;", "/=", "operator"],
+    ["if (of /= 2) b;", "/=", "operator"],
+    ["f(let);", "let", "identifier"],
+    ["x = get.y;", "get", "identifier"],
+    ["if (a < of) b;", "of", "identifier"],
+    ["let [a] = b;", "let", "keyword"],
+    ["for (const x of [1]) y;", "of", "keyword"],
+    ["f(type, a);", "type", "identifier"],
+    ["x = declare.y;", "declare", "identifier"],
+    ["x = as.y;", "as", "identifier"],
+    ["x = a as (b | c);", "as", "keyword"],
+    ["import type { A } from 'a';", "type", "keyword"],
+    ["f(/a/, module);", "module", "identifier"],
+    ["x = module.id / 2;", "module", "identifier"],
+    ['declare module "a" {}', "module", "keyword"],
+    ["module A {}", "module", "keyword"],
+    ["const f = async <T,>(x: T) => x;", "async", "keyword"],
+  ];
+
+  it("reads each word by what follows it", () => {
+    expect(cases.map(([src, word]) => [src, word, kind(src, word)])).toEqual(cases);
   });
 });
 

@@ -48,6 +48,7 @@ import type {
   Reclassifier,
   Region,
   RewriteRule,
+  TokenizeResult,
   TokenView,
 } from "@twinkleplop/core";
 
@@ -323,7 +324,85 @@ const reserved_names_pass = rewrite_types([...reserved_name_rules, ...generator_
   trivia: ["comment"],
 });
 export const classify_reserved_names: Reclassifier = (input, result) =>
-  reserved_names_pass(input, result);
+  contextual_names(input, reserved_names_pass(input, result));
+
+// Words that are keywords only in some places, and names elsewhere. Each is a
+// name before a closer, a `,`, a `;`, a `.`, an `=`, `=>` or another operator,
+// as in `f(a, async)`, `x = module.id` or `type = 1`, except before the
+// punctuation chars and the operators listed with it, which may follow it as a
+// keyword: `async (x) =>`, `let [a] =`, `x as (A | B)`, `import type {`. In
+// tsx a `<` that opens an element is punctuation: `for (x of <A />)`. A
+// method named so in a class body or an object was read above. Before any
+// other token it stays a keyword
+const MEMBER_MODIFIER = { punct: "[#", ops: [] as string[] };
+const TYPE_OPERAND = { punct: "([{<", ops: ["<", "-"] };
+const NONE = { punct: "", ops: [] as string[] };
+const CONTEXTUAL_KEYWORDS: ReadonlyMap<string, { punct: string; ops: string[] }> = new Map(
+  Object.entries({
+    async: { punct: "([#<", ops: ["*", "<"] },
+    static: { punct: "[#{", ops: ["*"] },
+    get: MEMBER_MODIFIER,
+    set: MEMBER_MODIFIER,
+    let: { punct: "[{", ops: [] },
+    // in a for head an expression follows
+    of: { punct: "([{<", ops: ["!", "-", "+", "~", "++", "--", "<"] },
+    from: NONE,
+    as: TYPE_OPERAND,
+    satisfies: TYPE_OPERAND,
+    is: TYPE_OPERAND,
+    keyof: { punct: "([{", ops: [] },
+    type: { punct: "{", ops: ["*"] },
+    declare: NONE,
+    namespace: NONE,
+    module: NONE,
+    infer: NONE,
+    using: NONE,
+    implements: NONE,
+    interface: NONE,
+    enum: NONE,
+    abstract: { punct: "[", ops: [] },
+    readonly: { punct: "[(#", ops: [] },
+    public: MEMBER_MODIFIER,
+    private: MEMBER_MODIFIER,
+    protected: MEMBER_MODIFIER,
+    override: MEMBER_MODIFIER,
+    accessor: MEMBER_MODIFIER,
+  }),
+);
+
+function contextual_names(input: string, result: TokenizeResult): TokenizeResult {
+  const { tokens, token_types } = result;
+  const keyword_id = token_types.indexOf("keyword");
+  if (keyword_id < 0) return result;
+  const punctuation_id = token_types.indexOf("punctuation");
+  const operator_id = token_types.indexOf("operator");
+  const comment_id = token_types.indexOf("comment");
+  const n = tokens.length / 3;
+  let identifier_id = -1;
+  for (let i = 0; i < n; i++) {
+    if (tokens[i * 3] !== keyword_id) continue;
+    const word = CONTEXTUAL_KEYWORDS.get(input.slice(tokens[i * 3 + 1], tokens[i * 3 + 2]));
+    if (word === undefined) continue;
+    let j = i + 1;
+    while (j < n && tokens[j * 3] === comment_id) j++;
+    if (j < n) {
+      const t = tokens[j * 3];
+      if (t !== punctuation_id && t !== operator_id) continue;
+      const s = tokens[j * 3 + 1];
+      if (t === punctuation_id && word.punct.includes(input.charAt(s))) continue;
+      if (t === operator_id && word.ops.includes(input.slice(s, tokens[j * 3 + 2]))) continue;
+    }
+    if (identifier_id < 0) {
+      identifier_id = token_types.indexOf("identifier");
+      if (identifier_id < 0) {
+        identifier_id = token_types.length;
+        token_types.push("identifier");
+      }
+    }
+    tokens[i * 3] = identifier_id;
+  }
+  return result;
+}
 
 export const claim_property_scope: ClaimingReclassifier = rewrite_types(property_scope_rules, {
   trivia: ["comment"],
@@ -440,7 +519,11 @@ export const js_frame_spec: FrameSpec = {
       { prev_type: "punctuation", prev_last_char_in: ";", kind: "block" },
       // `${` in a template: the brace opens an interpolated expression.
       // it shares a token with the `$`, so this matches on that character.
-      { prev_type: "punctuation", prev_last_char_in: "$", kind: "block" },
+      // it holds what a block holds, but a `{` right inside it opens an
+      // object, as in `${{ a: 1 }.a}`
+      { prev_type: "punctuation", prev_last_char_in: "$", kind: "template_hole" },
+      // a brace right inside a block is a block too: `{ { while (a) b; } }`
+      { prev_type: "punctuation", prev_last_char_in: "{", in_kinds: ["block"], kind: "block" },
       // a switch label ends in `:` too -- `case "bytes": { ... }` opens a
       // block, not the annotation type literal the next rule reads a bare
       // `:` as. the walk steps back over the label expression to the
@@ -451,7 +534,7 @@ export const js_frame_spec: FrameSpec = {
       {
         prev_type: "punctuation",
         prev_texts: [":"],
-        in_kinds: ["block"],
+        in_kinds: ["block", "template_hole"],
         scan_back: CASE_LABEL_SCAN,
         kind: "block",
       },
@@ -485,6 +568,24 @@ export const js_frame_spec: FrameSpec = {
         prev_type: "punctuation",
         prev_last_char_in: "])}",
         scan_back: RETURN_TYPE_SCAN,
+        kind: "block",
+      },
+      // a statement ends at a block's or a class body's `}`, so a brace
+      // after one opens a block: `if (a) {}\n{ while (b) c; }`. after an
+      // object literal's `}` it may be a jsx `{ }`
+      {
+        prev_type: "punctuation",
+        prev_last_char_in: "}",
+        in_kinds: ["top", "block"],
+        closed_kinds: ["block", "class", "interface"],
+        kind: "block",
+      },
+      // no expression goes on from a `]` to a `{`, so the statement ended:
+      // `[a] = b\n{ while (c) d; }`
+      {
+        prev_type: "punctuation",
+        prev_last_char_in: "]",
+        in_kinds: ["top", "block"],
         kind: "block",
       },
     ],
