@@ -608,7 +608,8 @@ export const HEAD_BRACE_CLOSE = match("}", TOKENS.punctuation, leave());
 // the dot starts a number like .5
 export const HEAD_OPERAND_START = [".", DIGIT, '"', "'", "`"];
 
-// `of` may be a name, as in `of /= 2`, so a `/=` after it is the operator.
+// `of` may be a name, as in `of /= 2` or, with a non-null `!` in typescript,
+// `of! /= 2`, so a `/=` after it is the operator.
 // Anywhere else where an expression starts a `/=` opens a regex, as in
 // `if (a > /=/.test(s))`
 export const after_of = (state: string) => keyword(["of"], goto(state));
@@ -616,6 +617,8 @@ export const after_of_state = (next: string) => ({
   rules: [
     ...js_comments,
     ...js_whitespace,
+    match(["!==", "!="], TOKENS.operator, goto(next)),
+    match("!", TOKENS.operator),
     match("/=", TOKENS.operator, goto(next)),
     fallback(goto(next)),
   ],
