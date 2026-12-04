@@ -208,3 +208,44 @@ describe("Svelte language — full component", () => {
     expect(types.has("property")).toBe(true);
   });
 });
+
+describe("Svelte language — strings end at the line break", () => {
+  it("an unclosed string in a script does not color the next line", () => {
+    const src = "<script>\nconst a = 'oops;\nconst b = 1;\n</script>";
+    const tokens = enrich(src);
+    expect(tokens.filter((t) => t.type === "string").map((t) => t.value)).toEqual(["'oops;"]);
+    expect(tokens.filter((t) => t.value === "const").map((t) => t.type)).toEqual([
+      "keyword",
+      "keyword",
+    ]);
+  });
+
+  // positions differ between the two inputs, so compare type and text
+  const from = (src: string, cut: number) =>
+    enrich(src)
+      .filter((t) => t.start >= cut)
+      .map((t) => [t.type, t.value]);
+
+  it.each([
+    ["<p>{'oops", "}</p>"],
+    ['<p>{"oops', "}</p>"],
+    ["<button onclick={() => f('oops", ")}>x</button>"],
+    ["{#if a === 'oops", "}x{/if}"],
+  ])("an unclosed string in %j does not hold the expression open", (first, second) => {
+    const quote = first.includes('"') ? '"' : "'";
+    for (const eol of ["\n", "\r\n"]) {
+      const rest = `${eol}${second}\n<p>hi</p>`;
+      const open = `${first}${rest}`;
+      const closed = `${first}${quote}${rest}`;
+      expect(from(open, first.length)).toEqual(from(closed, first.length + 1));
+    }
+  });
+
+  it("an escaped line break keeps a template string open, in crlf too", () => {
+    for (const eol of ["\n", "\r\n"]) {
+      const src = `<p>{'a\\${eol}b'}</p>`;
+      const strings = enrich(src).filter((t) => t.type === "string" || t.type === "string_escape");
+      expect(strings.map((t) => t.value).join("")).toBe(`'a\\${eol}b'`);
+    }
+  });
+});
