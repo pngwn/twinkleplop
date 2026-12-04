@@ -1269,6 +1269,24 @@ describe("JavaScript a slash after an object literal in a control head", () => {
   });
 });
 
+describe("JavaScript of before a run of operators", () => {
+  const kind = (src, word) => type_of(enrich(src), word);
+
+  // each line, a word in it and the kind that word must read as
+  const cases = [
+    ["for (const x of !-y) z;", "of", "keyword"],
+    ["for (const x of -!y) z;", "of", "keyword"],
+    ["for (const x of !~y) z;", "of", "keyword"],
+    // what must not change
+    ["x = of != 2;", "of", "identifier"],
+    ["x = of !== 2;", "of", "identifier"],
+  ];
+
+  it("reads each word by what follows it", () => {
+    expect(cases.map(([src, word]) => [src, word, kind(src, word)])).toEqual(cases);
+  });
+});
+
 describe("JavaScript keywords in a static block", () => {
   const kind = (src, word) => type_of(enrich(src), word);
 
