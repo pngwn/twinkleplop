@@ -608,7 +608,20 @@ export const HEAD_BRACE_CLOSE = match("}", TOKENS.punctuation, leave());
 // the dot starts a number like .5
 export const HEAD_OPERAND_START = [".", DIGIT, '"', "'", "`"];
 
-// operator_rules must not match ?. which goes to member access here
+// `of` may be a name, as in `of /= 2`, so a `/=` after it is the operator.
+// Anywhere else where an expression starts a `/=` opens a regex, as in
+// `if (a > /=/.test(s))`
+export const after_of = (state: string) => keyword(["of"], goto(state));
+export const after_of_state = (next: string) => ({
+  rules: [
+    ...js_comments,
+    ...js_whitespace,
+    match("/=", TOKENS.operator, goto(next)),
+    fallback(goto(next)),
+  ],
+});
+
+// operator_rules must not match ?. or /=
 export const head_regex_allow_state = (keywords: object[], operator_rules: object[]) => ({
   rules: [
     on(HEAD_OPERAND_START, goto("head_division")),
@@ -616,6 +629,7 @@ export const head_regex_allow_state = (keywords: object[], operator_rules: objec
     ...js_comments,
     ...js_whitespace,
     ...operator_rules,
+    after_of("head_after_of"),
     ...keywords,
 
     regex_literal("head_regex_pattern"),
@@ -800,11 +814,11 @@ export default define_grammar({
     control_head: control_head_state("regex_allow"),
     // a head inside a head, as in `if (() => { if (a) /re/ })`
     head_control_head: control_head_state("head_regex_allow", "head_division"),
-    // `of` is a keyword here, so `of /=` is read as an operator as before
     head_regex_allow: head_regex_allow_state(
       keywordsLiterals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
-      [match(OP_ALL_OUTSIDE_MEMBER, TOKENS.operator)],
+      [match(OP_EXPRESSION_START, TOKENS.operator)],
     ),
+    head_after_of: after_of_state("head_regex_allow"),
     head_division: head_division_state(
       keywordsLiterals("head_regex_allow", null, "head_control_head", REGEX_PRECEDING_KEYWORDS),
     ),
@@ -1128,8 +1142,8 @@ export default define_grammar({
       rules: [
         literal_value("tmpl_block_brace", TMPL_LITERAL_STARTS),
         ...js_tmpl_start_common,
-        // `of` is a keyword here, so `of /=` is read as an operator as before
-        match(OP_ALL_OUTSIDE_MEMBER, TOKENS.operator),
+        match(OP_EXPRESSION_START, TOKENS.operator),
+        after_of("tmpl_after_of"),
         ...keywordsLiterals(null, "tmpl_division", undefined, REGEX_PRECEDING_KEYWORDS),
 
         match("}", TOKENS.punctuation, leave()),
@@ -1150,6 +1164,7 @@ export default define_grammar({
     // -------------------------------------------------------------------------
     tmpl_division: { rules: [...tmpl_line_end, ...js_tmpl_division_rules] },
     tmpl_block_brace: tmpl_block_brace_state(js_tmpl_division_rules),
+    tmpl_after_of: after_of_state("tmpl_regex_allow"),
 
     // -------------------------------------------------------------------------
     // identifier_probe_tmpl — tmpl-aware version of identifier_probe

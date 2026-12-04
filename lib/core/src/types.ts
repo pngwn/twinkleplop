@@ -314,6 +314,10 @@ export interface BraceKindRule {
   // property name, so `{ default: { ... } }` looks exactly like a
   // switch label until you know the enclosing frame is an object.
   in_kinds?: string[];
+  // restrict the rule to a previous `}` that closed a frame of one of these
+  // kinds. pair it with `prev_last_char_in: "}"`: a brace after a block's
+  // `}` starts a statement, after an object literal's it may not
+  closed_kinds?: string[];
   // extra condition: walk back from the token BEFORE the matched prev
   // token and require the walk to land on a given shape. see
   // BraceKindScan.
