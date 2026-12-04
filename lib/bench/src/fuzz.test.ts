@@ -563,17 +563,44 @@ test("bash: a `$` before a closing quote closes the string", () => {
   );
 });
 
+// mdsvex ends it at the `>`, as it does emphasis
+test("markdown: a title in a block quote goes on past the next line's `>`", () => {
+  fc.assert(
+    fc.property(body, body, fc.constantFrom("\n", "\r\n"), (first, second, eol) => {
+      fc.pre(second.trim() !== "" && !second.trimStart().startsWith(">"));
+      const input = `> [a](/u "${first}${eol}> ${second}") after`;
+      const close = input.lastIndexOf(")");
+      const list = tokens(run.get("markdown")!, input);
+      expect(list.find((token) => token.start === close)?.type).toBe("url_link");
+    }),
+    params,
+  );
+});
+
 test.each(["markdown", "mdsvex"])(
-  "%s: a title in a block quote goes on past the next line's `>`",
+  "%s: outside a block quote, a title ends before a line that starts one",
   (name) => {
+    const language = run.get(name)!;
     fc.assert(
-      fc.property(body, body, fc.constantFrom("\n", "\r\n"), (first, second, eol) => {
-        fc.pre(second.trim() !== "" && !second.trimStart().startsWith(">"));
-        const input = `> [a](/u "${first}${eol}> ${second}") after`;
-        const close = input.lastIndexOf(")");
-        const list = tokens(run.get(name)!, input);
-        expect(list.find((token) => token.start === close)?.type).toBe("url_link");
-      }),
+      fc.property(
+        body,
+        body,
+        fc.constantFrom("\n", "\r\n"),
+        fc.constantFrom("", " ", "  "),
+        (first, second, eol, indent) => {
+          const next = `${indent}> ${second}`;
+          const input = `[a](/u "${first}${eol}${next}`;
+          const cut = input.length - next.length;
+          const after = tokens(language, input)
+            .filter((token) => token.end > cut - eol.length)
+            .map((token) => [token.type, input.slice(token.start, token.end)]);
+          const alone = tokens(language, next).map((token) => [
+            token.type,
+            next.slice(token.start, token.end),
+          ]);
+          expect(after).toEqual(alone);
+        },
+      ),
       params,
     );
   },

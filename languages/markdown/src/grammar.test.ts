@@ -224,6 +224,14 @@ describe("link titles end where the paragraph ends", () => {
     },
   );
 
+  it.each([[">     code\n"], ["> a\n\n"]])(
+    "a line after a block quote (%j) is outside it again",
+    (quote) => {
+      const input = `${quote}[a](/u "t\n> u")`;
+      expect(titles(input)).toEqual(['"t']);
+    },
+  );
+
   it("a title in a nested block quote goes on past `> >`", () => {
     const input = '> > [a](/u "t\n> > u") after';
     expect(titles(input).join("")).toBe('"t\nu"');

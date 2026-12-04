@@ -7,7 +7,8 @@
 //
 // known limitations
 //   link text, subscript and superscript stop at a line end
-//   a link title ends before a blank line, a line that starts another block does not end it
+//   a link title ends before a blank line or a quote marker line, even in a quote, as emphasis does
+//   a line that starts another block does not end a link title
 //   a link inside emphasis in a heading has a title that may run onto the next line
 //   emphasis over a line end stops at a block quote marker and at an indented block start
 //   a delimiter opens after anything that is not an ascii letter or digit
