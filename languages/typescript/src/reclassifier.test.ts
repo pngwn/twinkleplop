@@ -938,7 +938,7 @@ describe("TypeScript reclassifier — parameter properties", () => {
 
   it("a parameter named after a modifier does not promote its annotation", () => {
     const tokens = enrich("function f(readonly: string) {}");
-    expect(type_of(tokens, "readonly")).toBe("keyword");
+    expect(type_of(tokens, "readonly")).toBe("parameter");
     expect(type_of(tokens, "string")).toBe("type");
   });
 
@@ -1143,6 +1143,22 @@ describe("TypeScript keywords and names around a regex", () => {
     ["class A { static { } }", "static", "keyword"],
     ["class A { static [k] = 1; }", "static", "keyword"],
     ["class A { static() {} }", "static", "function"],
+    ["{}{if(a){}}", "if", "keyword"],
+    ["[]\n{if(a){}}", "if", "keyword"],
+    ["if (a > /=/.test(s)) b;", "/=/", "regex"],
+    ["x = `${a > /=/.test(s)}`;", "/=/", "regex"],
+    ["x = `${of /= 2}`;", "/=", "operator"],
+    ["if (of /= 2) b;", "/=", "operator"],
+    ["f(let);", "let", "identifier"],
+    ["x = get.y;", "get", "identifier"],
+    ["if (a < of) b;", "of", "identifier"],
+    ["let [a] = b;", "let", "keyword"],
+    ["for (const x of [1]) y;", "of", "keyword"],
+    ["f(type, a);", "type", "identifier"],
+    ["x = declare.y;", "declare", "identifier"],
+    ["x = as.y;", "as", "identifier"],
+    ["x = a as (b | c);", "as", "keyword"],
+    ["import type { A } from 'a';", "type", "keyword"],
     ["f(/a/, module);", "module", "identifier"],
     ["x = module.id / 2;", "module", "identifier"],
     ['declare module "a" {}', "module", "keyword"],

@@ -1225,6 +1225,17 @@ describe("JavaScript keywords and names around a regex", () => {
     ["class A { static { } }", "static", "keyword"],
     ["class A { static [k] = 1; }", "static", "keyword"],
     ["class A { static() {} }", "static", "function"],
+    ["{}{if(a){}}", "if", "keyword"],
+    ["[]\n{if(a){}}", "if", "keyword"],
+    ["if (a > /=/.test(s)) b;", "/=/", "regex"],
+    ["x = `${a > /=/.test(s)}`;", "/=/", "regex"],
+    ["x = `${of /= 2}`;", "/=", "operator"],
+    ["if (of /= 2) b;", "/=", "operator"],
+    ["f(let);", "let", "identifier"],
+    ["x = get.y;", "get", "identifier"],
+    ["if (a < of) b;", "of", "identifier"],
+    ["let [a] = b;", "let", "keyword"],
+    ["for (const x of [1]) y;", "of", "keyword"],
   ];
 
   it("reads each word by what follows it", () => {
