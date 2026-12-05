@@ -254,6 +254,13 @@ describe("names", () => {
     expect(of_type(input, "function")).toEqual(["Inv", "T"]);
   });
 
+  it("takes ::= for an operator, not a label, with or without parameters", () => {
+    const input = "x ::= a /\\ f(y) ::= b /\\ g(y) (* c *) ::= c";
+    expect(of_type(input, "label")).toEqual([]);
+    expect(of_type(input, "function")).toEqual(["f", "g"]);
+    expect(of_type(input, "operator")).toContain("::=");
+  });
+
   it("reads an operator definition across line ends", () => {
     const parts = (input: string) =>
       get_tokens(input)
