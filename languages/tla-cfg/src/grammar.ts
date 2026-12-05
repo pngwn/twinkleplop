@@ -3,7 +3,9 @@
  *   - the keywords of TLC's ModelConfig, such as SPECIFICATION, CONSTANTS,
  *     POSTCONDITIONS and CHECK_DEADLOCK
  *   - a name before `=` or `<-` is the constant it sets and styles as constant,
- *     a name joined by `!` (`a!b = 1`) is one name, and `F(1, 2) = 3` sets F
+ *     a name joined by `!` (`a!b = 1`) is one name, and `F(1, 2) = 3` sets F,
+ *     with line ends and comments between the parts, as ModelConfig reads
+ *     the file with SANY's tokenizer, which skips them
  *   - values as TLC's parseValue reads them, numbers, strings, booleans, sets
  *     and model values
  *   - strings take no escapes, TLC rejects a backslash in one, a string ends
@@ -13,6 +15,8 @@
  * limitations
  *   - values are not checked against the keyword they follow
  *   - strings end at their quote or at the line end
+ *   - a left side passes comments one deep, so `a` in `a (* (* c *) *) = 1`
+ *     stays plain
  */
 import {
   ALNUM,
@@ -33,6 +37,7 @@ import { define_grammar } from "@twinkleplop/core/compile";
 
 const BLANK = [" ", "\t", "\f", "\v"];
 const LINE_END = ["\n", "\r"];
+const SPACE = [...BLANK, ...LINE_END];
 const START = ["_", LETTER];
 const WORD = ["_", ALNUM];
 
@@ -67,8 +72,31 @@ const probe = (fallback_state: string, rules: GrammarRule[]): GrammarState => ({
   rules,
 });
 
+const COMMENTS = [
+  match("\\*", TOKENS.comment, enter("line_comment")),
+  match("(*", TOKENS.comment, enter("block_comment")),
+];
+
 const word_state = (token: string): GrammarState => ({
   rules: [match(WORD, token), fallback(leave())],
+});
+
+// a probe that reads past the line ends and comments SANY's tokenizer skips,
+// comments one deep, a deeper one ends it as `unset`
+const gap_probe = (
+  name: string,
+  unset: string,
+  rules: GrammarRule[],
+): Record<string, GrammarState> => ({
+  [name]: probe(unset, [
+    on(SPACE),
+    on("\\*", goto(`${name}_line`)),
+    on("(*", goto(`${name}_comment`)),
+    ...rules,
+  ]),
+  // goto on one character does not consume it, the line end is read as space
+  [`${name}_line`]: probe(unset, [on(LINE_END, goto(name))]),
+  [`${name}_comment`]: probe(unset, [on("*)", goto(name)), on("(*", enter(unset))]),
 });
 
 // a name, then `!` and more of it, or arguments in parentheses, then `=` or
@@ -78,14 +106,15 @@ const word_state = (token: string): GrammarState => ({
 const left_side = (name: string, set: string, unset: string): Record<string, GrammarState> => ({
   [`${name}_probe`]: probe(unset, [
     on(WORD),
-    on(BLANK, goto(`${name}_gap_probe`)),
+    on(SPACE, goto(`${name}_gap_probe`)),
+    on("\\*", goto(`${name}_gap_probe_line`)),
+    on("(*", goto(`${name}_gap_probe_comment`)),
     on("!", goto("bang_probe")),
     on("(", goto(`${name}_open_probe`)),
     on(["<-", "="], enter(set)),
     fallback(enter(unset)),
   ]),
-  [`${name}_gap_probe`]: probe(unset, [
-    on(BLANK),
+  ...gap_probe(`${name}_gap_probe`, unset, [
     on("!", goto("bang_probe")),
     on("(", goto(`${name}_open_probe`)),
     on(["<-", "="], enter(set)),
@@ -109,8 +138,8 @@ const left_side = (name: string, set: string, unset: string): Record<string, Gra
     on(LINE_END, enter(unset)),
   ]),
   [`${name}_unquote_probe`]: probe(unset, [on('"'), fallback(goto(`${name}_args_probe`))]),
-  [`${name}_close_probe`]: probe(unset, [
-    on([")", ...BLANK, ...LINE_END]),
+  ...gap_probe(`${name}_close_probe`, unset, [
+    on(")"),
     on("=", enter(set)),
     fallback(enter(unset)),
   ]),
@@ -121,9 +150,8 @@ export default define_grammar({
   states: {
     main: {
       rules: [
-        on([...BLANK, ...LINE_END]),
-        match("\\*", TOKENS.comment, enter("line_comment")),
-        match("(*", TOKENS.comment, enter("block_comment")),
+        on(SPACE),
+        ...COMMENTS,
         match('"', TOKENS.string, enter("string")),
         keyword(KEYWORDS),
         keyword(["TRUE", "FALSE"], {}, TOKENS.boolean),
@@ -164,8 +192,8 @@ export default define_grammar({
     ...left_side("word", "constant", "word"),
     // `a!b!c = 1` sets one name, when it sets nothing the whole chain is
     // consumed, so no probe reads it again
-    bang_probe: probe("chain", [
-      on(["!", ...BLANK]),
+    ...gap_probe("bang_probe", "chain", [
+      on("!"),
       on(START, goto("path_probe")),
       fallback(enter("chain")),
     ]),
@@ -176,22 +204,37 @@ export default define_grammar({
       rules: [
         match(WORD, TOKENS.constant),
         match("!", TOKENS.constant),
-        on(BLANK),
+        on(SPACE),
+        ...COMMENTS,
         fallback(leave()),
       ],
     },
+    // a chain reads as far as its probe did, so no probe reads it again
     chain: {
       rules: [
         match(WORD, TOKENS.identifier),
-        on(BLANK, goto("chain_gap")),
+        on(SPACE, goto("chain_gap")),
+        match("\\*", TOKENS.comment, goto("chain_line")),
+        match("(*", TOKENS.comment, goto("chain_comment")),
         on("!", goto("chain_bang")),
         fallback(leave()),
       ],
     },
-    chain_gap: { rules: [on(BLANK), on("!", goto("chain_bang")), fallback(leave())] },
+    chain_line: { rules: [on(LINE_END, goto("chain_gap")), fallback({ token: TOKENS.comment })] },
+    chain_comment: {
+      rules: [
+        match("*)", TOKENS.comment, goto("chain_gap")),
+        match("(*", TOKENS.comment, enter("block_comment")),
+        fallback({ token: TOKENS.comment }),
+      ],
+    },
+    chain_gap: {
+      rules: [on(SPACE), ...COMMENTS, on("!", goto("chain_bang")), fallback(leave())],
+    },
     chain_bang: {
       rules: [
-        on(["!", ...BLANK]),
+        on(["!", ...SPACE]),
+        ...COMMENTS,
         match(WORD, TOKENS.identifier, goto("chain")),
         fallback(leave()),
       ],
