@@ -3,4 +3,4 @@
 "@twinkleplop/mdsvex": patch
 ---
 
-A link title now ends before a `#` line at the end of input.
+A link title now ends before an empty `#` heading line at the end of input.
