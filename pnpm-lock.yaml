@@ -244,6 +244,12 @@ importers:
         specifier: workspace:*
         version: link:../javascript
 
+  languages/tla:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+
   languages/toml:
     dependencies:
       '@twinkleplop/core':
