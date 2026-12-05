@@ -120,6 +120,17 @@ describe("modules", () => {
     expect(of_type("lead\n---- MODULE B ------ - y", "operator")).toEqual(["-"]);
   });
 
+  it("reads the module name and the dashes after it past comments, as SANY skips them", () => {
+    const input = "---- MODULE (* c *) A \\* d\n ---- -> x == 1\n====";
+    expect(of_type(input, "namespace")).toEqual(["A"]);
+    expect(of_type(input, "operator")).toEqual(["->", "=="]);
+    expect(of_type(input, "function")).toEqual(["x"]);
+    expect(of_type(input, "identifier")).toEqual([]);
+    expect(of_type("x\n---- MODULE\n(* (* c *) *)\n\\* d\nB ----\n====", "namespace")).toEqual([
+      "B",
+    ]);
+  });
+
   it("reads the module name on a line after MODULE, as SANY skips line ends", () => {
     expect(of_type("---- MODULE\nFoo ----\nx == 1\n====", "namespace")).toEqual(["Foo"]);
     expect(of_type("lead\n---- MODULE\r\n\n  Bar ----\n====", "namespace")).toEqual(["Bar"]);
