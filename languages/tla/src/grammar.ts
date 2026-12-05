@@ -443,7 +443,7 @@ const module_body = (footer: GrammarRule): GrammarState => ({
 });
 
 // how deep the comments a look-ahead passes may nest
-const COMMENT_DEPTH = 4;
+const COMMENT_DEPTH = 1;
 
 // a look-ahead passes comments as SANY does between any two tokens. each
 // state that reads past them has its own comment states, one per depth, that
