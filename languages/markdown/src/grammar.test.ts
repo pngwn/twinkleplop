@@ -267,7 +267,6 @@ describe("link titles end where the paragraph ends", () => {
   it.each([
     ['x [a](/u "t\n    > u") after'],
     ['[a](b "x\n\t> y")'],
-    ['- [a](/u "t\n\t> u") after'],
     ['[a](/u "t\n  \t> u")'],
     ['1. [a](b "x\n       > y")'],
     ['> [a](b "x\n>     > y")'],
@@ -279,7 +278,7 @@ describe("link titles end where the paragraph ends", () => {
     expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
   });
 
-  it.each([["\n    >\n"], ["\n\t>\n"], ["\n>     >\n"]])(
+  it.each([["\n    >\n"], ["\n\t>\n"]])(
     "a line whose `>` is title text does not end the title (%j)",
     (gap) => {
       const input = `[a](/u "t\nx${gap}y") after`;

@@ -125,7 +125,6 @@ const ESCAPE_RULE = match(ESCAPE_CHARS, TOKENS.escape);
 
 // hard line break via `\<newline>`. must come before the escape rule so
 // the `\` + `\n` pair wins over the literal escape patterns.
-const HARD_BREAK_BACKSLASH = match("\\\n", TOKENS.hard_break, goto("block_start"));
 
 // a tokenless pop never consumes, so a nested body unwinds and the line state emits the break
 const HARD_BREAK_UNWIND = on("\\\n", leave());
@@ -219,27 +218,34 @@ function break_states(name: string, char: string, ends_at_one: boolean) {
 
 // how a line after a line break in a title starts, after its indent and
 // `>` markers. a one-char move to another probe state is an enter, which
-// takes the char, a tokenless goto would read it again. a line that starts a block which can interrupt a paragraph
-// ends the title: a fence, an atx heading, a setext underline, a thematic
-// break, and a list item that is not empty (an ordered one only from 1)
-const LINE_INTERRUPTS = [
+// takes the char, a tokenless goto would read it again. a line that starts
+// a block which can interrupt a paragraph ends the title: a fence, an atx
+// heading, a thematic break, a list item that is not empty (an ordered one
+// only from 1), and a lone `-`, a setext underline or an empty list item.
+// a setext underline of `=` or `--` ends it only in a paragraph outside any
+// block quote or list item (`top`): inside one, a line without the markers
+// is lazy, and a setext underline cannot be lazy
+const line_interrupts = (top: boolean) => [
   on("```", goto("title_next_fence")),
   on("~~~", goto("title_end")),
   on(HEADING_STARTS, goto("title_end")),
   on(["- ", "-\t", "-\n", "-\r"], goto("title_end")),
-  on("-", enter("title_next_dash_1")),
+  on("-", enter(top ? "title_next_dash_1" : "title_next_lazy_dash_1")),
   on(["* ", "*\t", "+ ", "+\t", "1. ", "1.\t", "1) ", "1)\t"], goto("title_next_item")),
   on("*", enter("title_next_star_1")),
   on("_", enter("title_next_under_1")),
-  on("=", enter("title_next_equals")),
+  ...(top ? [on("=", enter("title_next_equals"))] : []),
 ];
 
 // the link title states, mdsvex takes them by name. a title is `"…"`, `'…'`
-// or `(…)`. a title in a paragraph (title_double, title_single, title_paren)
-// runs over line breaks, as commonmark lets it, past the `>` markers of its
-// next lines, and ends before a blank line or a line that starts a block. a
-// title in a heading (the _line ones) ends at the line break. the end is not
-// taken: the destination state reads the line break and closes the link there
+// or `(…)`. a title in a paragraph runs over line breaks, as commonmark lets
+// it, and ends before a blank line or a line that starts a block. in a
+// paragraph outside any block quote or list item (title_double, title_single,
+// title_paren) a `>` line starts a block quote, so it ends the title. in one
+// that may be inside (the _c ones) the title goes on past the `>` markers of
+// its next lines. a title in a heading (the _line ones) ends at the line
+// break. the end is not taken: the destination state reads the line break and
+// closes the link there
 //
 // a `>` is a block quote marker after at most 3 columns of indent, from the
 // line start or from the previous marker and its one optional space. after 4
@@ -251,6 +257,9 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
   title_double: title_body('"', "title_next_line"),
   title_single: title_body("'", "title_next_line"),
   title_paren: title_body(")", "title_next_line"),
+  title_double_c: title_body('"', "title_next_line_c"),
+  title_single_c: title_body("'", "title_next_line_c"),
+  title_paren_c: title_body(")", "title_next_line_c"),
   title_double_line: title_body('"'),
   title_single_line: title_body("'"),
   title_paren_line: title_body(")"),
@@ -273,8 +282,20 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
       on(EOL, goto("title_end")),
       on(["    ", "\t"], goto("title_next_text")),
       on(" "),
+      on(">", goto("title_end")),
+      ...line_interrupts(true),
+      fallback(enter("title_line_start")),
+    ],
+  },
+  title_next_line_c: {
+    mode: "probe",
+    fallback: "title_eof_end",
+    rules: [
+      on(EOL, goto("title_end")),
+      on(["    ", "\t"], goto("title_next_text")),
+      on(" "),
       on(">", enter("title_next_quoted_line")),
-      ...LINE_INTERRUPTS,
+      ...line_interrupts(false),
       fallback(enter("title_line_start")),
     ],
   },
@@ -285,7 +306,7 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
       on(EOL, goto("title_end")),
       on(["     ", "\t"], goto("title_next_quoted_text")),
       on([" ", ">"]),
-      ...LINE_INTERRUPTS,
+      ...line_interrupts(false),
       fallback(enter("title_line_start_q")),
     ],
   },
@@ -336,6 +357,7 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
   },
   // `-x` has gone past its first `-`; a run of `-` is a setext underline
   ...break_states("dash", "-", true),
+  ...break_states("lazy_dash", "-", false),
   ...break_states("star", "*", false),
   ...break_states("under", "_", false),
 
@@ -364,15 +386,20 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
   },
 };
 
-const LINE_SUB_RULES = [HARD_BREAK_BACKSLASH, ESCAPE_RULE];
+// the line states of a paragraph pick the block_start that reads its next line
+const line_sub_rules = (next: string) => [
+  match("\\\n", TOKENS.hard_break, goto(next)),
+  ESCAPE_RULE,
+];
 
 const NESTED_SUB_RULES = [HARD_BREAK_UNWIND, ESCAPE_RULE];
 
-type Prefix = "" | "h_";
-const TITLE_SUFFIX: Readonly<Record<Prefix, string>> = { "": "", h_: "_line" };
+type Prefix = "" | "c_" | "h_";
+const TITLE_SUFFIX: Readonly<Record<Prefix, string>> = { "": "", c_: "_c", h_: "_line" };
 
 // the emphasis bodies and link states, named with `prefix`: "" in a
-// paragraph, "h_" in a heading. only the link title differs between them.
+// paragraph outside any block quote or list item, "c_" in one that may be
+// inside, "h_" in a heading. only the link title differs between them.
 //
 // an emphasis body closes on its own delimiter, takes any other inline
 // content (nesting is composed by the reclassifier), and at a newline pops
@@ -458,6 +485,64 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
   return states;
 }
 
+// a paragraph outside any block quote or list item reads a setext underline
+// or a `>` line in a link title as its end, one that may be inside reads them
+// as lazy text (see line_interrupts). a paragraph line is outside when it
+// starts at column 0 with no marker, after a blank line or a block that is
+// not a paragraph ("fresh"), or after such a paragraph line ("p"). after a
+// marker, indent, a digit (an ordered list marker is not read), or a line of
+// a paragraph that may be inside ("c"), it may be inside
+function block_start_rules(kind: "fresh" | "p" | "c"): GrammarState["rules"] {
+  const inside = kind === "c";
+  return [
+    // blank lines / line endings consumed without emitting. a paragraph
+    // line's state goes here at its line break without taking it, so the
+    // first one is that break. one that may be inside a block quote or list
+    // item ends at an empty line, after which a line at column 0 is outside.
+    // after one outside, every line is outside until a marker
+    ...(inside ? [on(["\n\n", "\n\r\n"], goto("block_start"))] : []),
+    on(["\n", "\r"]),
+
+    // indented code block: exactly 4 leading spaces (or tab).
+    match(["    ", "\t"], TOKENS.code_block, enter("indented_code")),
+
+    // fenced code blocks. backtick and tilde fences are separate
+    // states so the close must match the open character.
+    match(["``````", "`````", "````", "```"], TOKENS.code_fence, goto("fence_info_btick")),
+    match(["~~~~~~", "~~~~~", "~~~~", "~~~"], TOKENS.code_fence, goto("fence_info_tilde")),
+
+    // atx heading markers — 1 to 6 hashes followed by space/eol.
+    match(
+      ["######", "#####", "####", "###", "##", "#"],
+      TOKENS.heading_marker,
+      goto("heading_space"),
+    ),
+
+    // thematic break: ---, ***, ___. three or more chars.
+    match(["---", "***", "___"], TOKENS.hr, goto("thematic_break_tail")),
+
+    // blockquote marker. stays in block_start_c so `> > foo` dispatches
+    // recursively: two markers, then the inner content is block-start
+    // dispatched as a fresh line.
+    match(">", TOKENS.blockquote_marker, inside ? undefined : goto("block_start_c")),
+
+    // bullet list marker. `- `, `* `, `+ ` (marker + space).
+    match(["- ", "* ", "+ "], TOKENS.list_marker, goto("list_body_probe")),
+
+    // a list marker with a tab, or an ordered one, is paragraph text here,
+    // but the paragraph may be in a list item
+    ...(inside ? [] : [on(["-", "*", "+", DIGIT], enter("list_marker_probe"))]),
+
+    // leading whitespace (1-3 spaces or a tab) — consume without
+    // emitting so the block dispatch continues correctly for
+    // indented lists and compositions like `> # heading`.
+    kind === "fresh" ? on(SPACE, goto("block_start_c")) : on(SPACE),
+
+    // fallback: anything else on this line is a paragraph.
+    fallback(goto(inside ? "c_inline_content" : "inline_content")),
+  ];
+}
+
 export default define_grammar({
   name: "markdown",
   states: {
@@ -492,48 +577,14 @@ export default define_grammar({
     // blank lines). the state machine "resets" here between blocks.
     // block_start stays at stack depth 0, line states that pick the next state are reached with goto
     //
-    // ordering matters. longer / more-specific block prefixes come first.
+    // block_start reads a line after a blank line or a block that is not a
+    // paragraph, block_start_p one after a paragraph line outside any block
+    // quote or list item, block_start_c one in a paragraph that may be inside
+    // one (see block_start_rules)
     // -------------------------------------------------------------------
-    block_start: {
-      rules: [
-        // blank lines / line endings consumed without emitting.
-        on(["\n", "\r"]),
-
-        // indented code block: exactly 4 leading spaces (or tab).
-        match(["    ", "\t"], TOKENS.code_block, enter("indented_code")),
-
-        // fenced code blocks. backtick and tilde fences are separate
-        // states so the close must match the open character.
-        match(["``````", "`````", "````", "```"], TOKENS.code_fence, goto("fence_info_btick")),
-        match(["~~~~~~", "~~~~~", "~~~~", "~~~"], TOKENS.code_fence, goto("fence_info_tilde")),
-
-        // atx heading markers — 1 to 6 hashes followed by space/eol.
-        match(
-          ["######", "#####", "####", "###", "##", "#"],
-          TOKENS.heading_marker,
-          goto("heading_space"),
-        ),
-
-        // thematic break: ---, ***, ___. three or more chars.
-        match(["---", "***", "___"], TOKENS.hr, goto("thematic_break_tail")),
-
-        // blockquote marker. stays in block_start so `> > foo` dispatches
-        // recursively: two markers, then the inner content is block-start
-        // dispatched as a fresh line.
-        match(">", TOKENS.blockquote_marker),
-
-        // bullet list marker. `- `, `* `, `+ ` (marker + space).
-        match(["- ", "* ", "+ "], TOKENS.list_marker, goto("list_body_probe")),
-
-        // leading whitespace (1-3 spaces or a tab) — consume without
-        // emitting so the block dispatch continues correctly for
-        // indented lists and compositions like `> # heading`.
-        on([" ", "\t"]),
-
-        // fallback: anything else on this line is a paragraph.
-        fallback(goto("inline_content")),
-      ],
-    },
+    block_start: { rules: block_start_rules("fresh") },
+    block_start_p: { rules: block_start_rules("p") },
+    block_start_c: { rules: block_start_rules("c") },
 
     // heading_space — between the `#` prefix and the heading text.
     // commonmark requires a space (or eol) after the hashes; without
@@ -542,7 +593,7 @@ export default define_grammar({
       rules: [
         on("\n", goto("block_start")),
         on([" ", "\t"], goto("heading_body")),
-        fallback(goto("inline_content")),
+        fallback(goto("c_inline_content")),
       ],
     },
 
@@ -554,7 +605,7 @@ export default define_grammar({
     heading_body: {
       rules: [
         on("\n", goto("block_start")),
-        ...LINE_SUB_RULES,
+        ...line_sub_rules("block_start"),
         ...link_openers("h_"),
         ...emph_openers("h_"),
         fallback({ token: TOKENS.heading }),
@@ -568,8 +619,8 @@ export default define_grammar({
     // -------------------------------------------------------------------
     inline_content: {
       rules: [
-        on("\n", goto("block_start")),
-        ...LINE_SUB_RULES,
+        on("\n", goto("block_start_p")),
+        ...line_sub_rules("block_start_p"),
         ...link_openers(""),
         ...emph_openers(""),
         // paragraph text is untokenized — the generator copies it verbatim.
@@ -577,8 +628,20 @@ export default define_grammar({
       ],
     },
 
+    // a paragraph line that may be in a block quote or list item
+    c_inline_content: {
+      rules: [
+        on("\n", goto("block_start_c")),
+        ...line_sub_rules("block_start_c"),
+        ...link_openers("c_"),
+        ...emph_openers("c_"),
+        fallback({}),
+      ],
+    },
+
     // emphasis bodies and links, for paragraphs and headings
     ...inline_states(""),
+    ...inline_states("c_"),
     ...inline_states("h_"),
 
     // -------------------------------------------------------------------
@@ -627,6 +690,19 @@ export default define_grammar({
       ],
     },
 
+    // after a `-`, `*`, `+` or digit at the start of a paragraph line, a tab
+    // or an ordered list marker's `.` or `)` and a space make the line a
+    // list item, so the paragraph may be in one. the probe takes nothing
+    list_marker_probe: {
+      mode: "probe",
+      fallback: "inline_content",
+      rules: [
+        on(DIGIT),
+        on(["\t", ". ", ".\t", ".\n", ".\r", ") ", ")\t", ")\n", ")\r"], goto("block_start_c")),
+        fallback(goto("inline_content")),
+      ],
+    },
+
     // -------------------------------------------------------------------
     // list body dispatch.
     //
@@ -635,8 +711,8 @@ export default define_grammar({
     // -------------------------------------------------------------------
     list_body_probe: {
       rules: [
-        match(["[ ] ", "[x] ", "[X] "], TOKENS.task_marker, goto("inline_content")),
-        fallback(goto("inline_content")),
+        match(["[ ] ", "[x] ", "[X] "], TOKENS.task_marker, goto("c_inline_content")),
+        fallback(goto("c_inline_content")),
       ],
     },
 
@@ -655,7 +731,7 @@ export default define_grammar({
       rules: [
         match("\n", TOKENS.hr, goto("block_start")),
         match(["-", "*", "_", " ", "\t"], TOKENS.hr),
-        fallback(goto("inline_content")),
+        fallback(goto("c_inline_content")),
       ],
     },
 

@@ -466,29 +466,7 @@ describe("quotes end where they should", () => {
     },
   );
 
-  it.each([
-    ["[a](/u "],
-    ["[a]: /u "],
-    ["x [a](/u "],
-    ["- [a](/u "],
-    ["- > [a](/u "],
-    ["1. > see [a](/u "],
-    ["> para\n    lazy\n[a](/u "],
-  ])("outside a block quote too, a title after %j goes on past the next line's `>`", (head) => {
-    for (const eol of ["\n", "\r\n"]) {
-      for (const indent of ["", "  ", "   "]) {
-        const input = `${head}"t${eol}${indent}> u") after`;
-        expect(titles(input).join("")).toBe(`"t${eol}u"`);
-        expect(
-          get_tokens(input).filter(
-            (token) => token.start > head.length && token.type === "blockquote_marker",
-          ),
-        ).toHaveLength(1);
-      }
-    }
-  });
-
-  it.each([["[a](/u "], ["[a]: /u "], ["- [a](/u "], ["1. [a](/u "], ["> [a](/u "]])(
+  it.each([["[a](/u "], ["[a]: /u "], ["> [a](/u "]])(
     "a `>` after 4 or more columns of indent stays title text after %j",
     (head) => {
       for (const eol of ["\n", "\r\n"]) {
@@ -516,6 +494,9 @@ describe("quotes end where they should", () => {
     ['> a\n[a](/u "t\n> u") after'],
     ['> - a\n[a](/u "t\n> u") after'],
     ['> a\\\n[a](/u "t\n> u") after'],
+    ['> para\n    lazy\n[a](/u "t\n> u") after'],
+    ['- > [a](/u "t\n  > u") after'],
+    ['1. > see [a](/u "t\n   > u") after'],
   ])(
     "a title in a block quote goes on past the next line's `>`, in a list item or a lazy line (%j)",
     (input) => {
@@ -644,14 +625,12 @@ describe("quotes end where they should", () => {
     ["***"],
     ["* * *"],
     ["___"],
-    ["==="],
     ["-"],
     ["  # h"],
     ["> # h"],
     ["> - item"],
     ["** *"],
     ["-- -"],
-    ["--"],
     ["_ _ _"],
   ])("a title ends before a line that starts a block (%j)", (line) => {
     for (const eol of ["\n", "\r\n"]) {

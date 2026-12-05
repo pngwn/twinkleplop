@@ -9,6 +9,8 @@
 //   link text, subscript and superscript stop at a line end
 //   a link title ends before a blank line or a line that starts a block, as in markdown, but not at
 //   the end of a table row, since a `|` line may be a paragraph
+//   a link title reads its paragraph as maybe in a block quote or list item, so a setext underline
+//   of `=` or `--` and a `>` line go on in it, though they end a paragraph outside one
 //   a link inside emphasis in a heading has a title that may run onto the next line
 //   emphasis over a line end stops at a block quote marker and at an indented block start
 //   a delimiter opens after anything that is not an ascii letter or digit
@@ -89,23 +91,23 @@ const svelte_states = borrow(svelte, "@twinkleplop/svelte", SVELTE_STATES);
 
 // link titles, so markdown and mdsvex end them the same way
 const MARKDOWN_STATES = [
-  "title_double",
-  "title_single",
-  "title_paren",
+  "title_double_c",
+  "title_single_c",
+  "title_paren_c",
   "title_double_line",
   "title_single_line",
   "title_paren_line",
   "title_escape",
-  "title_next_line",
+  "title_next_line_c",
   "title_next_quoted_line",
   "title_next_text",
   "title_next_quoted_text",
   "title_next_fence",
   "title_next_fence_info",
   "title_next_item",
-  "title_next_equals",
-  "title_next_equals_tail",
-  ...["dash", "star", "under"].flatMap((name) => [1, 2, 3].map((n) => `title_next_${name}_${n}`)),
+  ...["lazy_dash", "star", "under"].flatMap((name) =>
+    [1, 2, 3].map((n) => `title_next_${name}_${n}`),
+  ),
   "title_end",
   "title_eof_end",
   "title_line_start",
@@ -170,10 +172,11 @@ const PARAGRAPH_ENDS = [
 const EOL = ["\n", "\r"];
 
 // a link title in a paragraph runs over line breaks, past the `>` markers of
-// its next lines, until a blank line or a line that starts a block (""), one
-// in a heading ends at the line break ("_line"). the title states come from
-// markdown
-const titles = (suffix: "" | "_line") => [
+// its next lines, until a blank line or a line that starts a block ("_c"),
+// one in a heading ends at the line break ("_line"). the title states come
+// from markdown. a paragraph here may always be in a block quote or list
+// item, so a setext underline and a `>` line are lazy text in its title
+const titles = (suffix: "_c" | "_line") => [
   match('"', TOKENS.url_title, enter(`title_double${suffix}`)),
   match("'", TOKENS.url_title, enter(`title_single${suffix}`)),
   match("(", TOKENS.url_title, enter(`title_paren${suffix}`)),
@@ -186,7 +189,7 @@ function destination_states(
   names: { start: string; body: string; space: string },
   end: GrammarRule[],
   inner: GrammarRule[],
-  suffix: "" | "_line",
+  suffix: "_c" | "_line",
   space: string | null = TOKENS.url,
 ): Record<string, GrammarState> {
   // a lone cr is url text that may come before a title, as a space
@@ -243,7 +246,7 @@ function link_states(prefix: "" | "h_"): Record<string, GrammarState> {
       },
       [match(")", TOKENS.url_link, leave()), on("\n", leave())],
       [ESCAPE_RULE, EXPRESSION],
-      prefix === "h_" ? "_line" : "",
+      prefix === "h_" ? "_line" : "_c",
     ),
   };
 }
@@ -838,7 +841,7 @@ export default define_grammar({
       },
       [on("\n", goto("block_start"))],
       [ESCAPE_RULE, EXPRESSION],
-      "",
+      "_c",
       null,
     ),
 
