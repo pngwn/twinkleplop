@@ -34,8 +34,9 @@
  *
  * plus cal
  *   - starts at `--algorithm`, or `--fair` and then `algorithm`, anywhere in
- *     a block comment, as the translator searches for them, and runs to the
- *     `*)` that closes that comment
+ *     a block comment, as the translator searches for them, and ends at
+ *     `end algorithm` or the brace that closes its body, the rest of the
+ *     comment is comment, a `*)` before that end closes both
  *   - a label is a name and `:` (with `+` or `-` after it) where a statement
  *     starts: at a line start, after `;`, `{`, `}`, `)` or a keyword that
  *     opens a statement, and not when a bound like `x \in` follows the `:`
@@ -45,7 +46,8 @@
  *     brackets hold another bracket styles as a plain identifier
  *   - the translator reads only a file's first algorithm, here every comment
  *     with `--algorithm` styles as one
- *   - comments nested more than 250 deep lose their nesting depth
+ *   - comments nested more than 250 deep, and braces as deep in an
+ *     algorithm, lose their nesting depth
  */
 import {
   ALNUM,
