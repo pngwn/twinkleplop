@@ -52,3 +52,38 @@ describe("CSS Grammar", () => {
     });
   }
 });
+
+describe("strings end at the line break", () => {
+  const crosses_break = (input: string) => {
+    const nl = input.indexOf("\n");
+    return get_tokens(input).filter((t) => t.start < nl && t.end > nl);
+  };
+  const string_text = (input: string) =>
+    get_tokens(input)
+      .filter((t) => t.type === "string" || t.type === "string_escape")
+      .map((t) => t.match)
+      .join("");
+
+  it.each([
+    ["a { content: 'oops; }"],
+    ['a { content: "oops; }'],
+    ['@import "oops;'],
+    ["a { content: 'oops; }\r"],
+    ["a { content: 'oops; }\f"],
+  ])("an unclosed string on %j stops at the line end", (first) => {
+    const input = `${first}\nb { color: red; }`;
+    expect(crosses_break(input)).toEqual([]);
+    const after = get_tokens(input).filter((t) => t.start > input.indexOf("\n"));
+    expect(after.filter((t) => t.type === "string")).toEqual([]);
+  });
+
+  it("an escaped line break keeps the string open", () => {
+    expect(string_text("a { content: 'x\\\ny'; }")).toBe("'x\\\ny'");
+    expect(string_text("a { content: 'x\\\r\ny'; }")).toBe("'x\\\r\ny'");
+  });
+
+  it("a hex escape takes one trailing line break with it", () => {
+    expect(string_text("a { content: '\\41\ny'; }")).toBe("'\\41\ny'");
+    expect(string_text("a { content: '\\41\r\ny'; }")).toBe("'\\41\r\ny'");
+  });
+});
