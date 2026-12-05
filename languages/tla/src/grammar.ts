@@ -6,7 +6,9 @@
  * modules
  *   - when the input has a `---- MODULE Name ----` header, text before it and
  *     after the module's closing `====` is plain, as SANY ignores it, and a
- *     later header opens the next module of a monolith file, as TLC reads it
+ *     later header opens the next module of a monolith file, as TLC reads it.
+ *     tokenize in index.ts blanks the text before the first header, as only
+ *     a read to the end of the input tells it from a fragment
  *   - a header has only spaces between its dashes and MODULE (BEGIN_MODULE)
  *   - input without a header is read as module body, so a fragment highlights
  *   - modules nest, each `====` closes the innermost one
@@ -55,8 +57,11 @@
  *   - the translator reads only a file's first algorithm, here every comment
  *     with `--algorithm` styles as one
  *   - core's state stack holds 256 states, so a block comment keeps its
- *     depth up to 255 open `(*` (254 inside an algorithm, as are its braces),
- *     one fewer for each enclosing module, past that its first `*)` ends it
+ *     depth up to 256 open `(*` in a fragment (255 inside an algorithm, 254
+ *     braces), one fewer for each enclosing module. past that its first `*)`
+ *     ends it and the rest reads as code from the start state, which reads
+ *     no further than one dash group, so the rest still takes linear time
+ *   - the compiled grammar alone reads text before a header as code
  *   - the look-ahead from `Name ==` to INSTANCE passes comments nested at
  *     most four deep
  */
@@ -609,22 +614,21 @@ const PLUSCAL_BODY: GrammarRule[] = [
 export default define_grammar({
   name: "tla",
   states: {
-    // looks for a module header once, so text before it can stay plain
-    start: { rules: [fallback(goto("header_probe"))] },
-    header_probe: probe("fragment", [on("----", goto("header_probe_dashes"))]),
-    // BEGIN_MODULE allows only spaces between the dashes and MODULE, a dash
-    // after them starts a new group
-    header_probe_dashes: probe("fragment", [
+    // tokenize hands over the input from its first module header on
+    // (module_start in index.ts), so the start reads one dash group at most.
+    // a pop past core's 256 states lands here too, and reads on as code
+    start: { rules: [on(SPACE), on("----", goto("start_probe")), fallback(goto("fragment"))] },
+    // BEGIN_MODULE allows only spaces between the dashes and MODULE
+    start_probe: probe("fragment", [
       on("-"),
-      on(" ", goto("header_probe_gap")),
+      on(" ", goto("start_gap_probe")),
       word_on(["MODULE"], goto("outside")),
-      fallback(goto("header_probe")),
+      fallback(goto("fragment")),
     ]),
-    header_probe_gap: probe("fragment", [
+    start_gap_probe: probe("fragment", [
       on(" "),
       word_on(["MODULE"], goto("outside")),
-      on("----", goto("header_probe_dashes")),
-      fallback(goto("header_probe")),
+      fallback(goto("fragment")),
     ]),
 
     // text outside any module. SANY reads one module per parse, and TLC reads
