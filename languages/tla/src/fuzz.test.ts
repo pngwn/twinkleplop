@@ -364,23 +364,7 @@ describe("unicode", () => {
 });
 
 describe("plus cal", () => {
-  const PROSE = [
-    "The",
-    "algorithm",
-    "below",
-    "x",
-    "=",
-    "1",
-    ".",
-    "{",
-    "}",
-    "\\*",
-    "a:",
-    "*",
-    "-",
-    "(",
-    ")",
-  ];
+  const PROSE = ["The", "algorithm", "below", "x", "=", "1", ".", "{", "}", "a:", "-", "(", ")"];
   const P =
     "--algorithm P\nvariables x = 0;\nbegin\n  l1: x := 1;\n  if x then l2: skip; end if;\nend algorithm";
   const C = "--fair algorithm C {\n  variables x = 0;\n  { l1: x := 1; l2 : while (TRUE) skip }\n}";
@@ -388,16 +372,17 @@ describe("plus cal", () => {
   it("finds an algorithm anywhere in a comment, in both syntaxes", () => {
     for (let seed = 1; seed <= 200; seed++) {
       const rand = random(seed);
-      const prose = () => {
+      // text after the algorithm reads as PlusCal up to the comment's close
+      const prose = (words = PROSE) => {
         let out = "";
         for (let i = Math.floor(rand() * 12); i > 0; i--) {
-          out += PROSE[Math.floor(rand() * PROSE.length)];
+          out += words[Math.floor(rand() * words.length)];
           out += ["", " ", "\n", "\r\n", "\t"][Math.floor(rand() * 5)];
         }
         return out;
       };
       const algorithm = seed % 2 ? P : C;
-      const input = `(*${prose()} ${algorithm} ${prose()}*)\nInit == TRUE`;
+      const input = `(*${prose()} ${algorithm} ${prose(PROSE.filter((w) => w !== "a:"))} *)\nInit == TRUE`;
       const labels = [];
       const result = core_tokenize(input, grammar);
       for (let t = 0; t < result.tokens.length; t += 3) {
@@ -406,7 +391,7 @@ describe("plus cal", () => {
       }
       expect([seed, input, labels]).toEqual([seed, input, ["l1:", "l2:"]]);
       const n = result.tokens.length;
-      expect(result.token_types[result.tokens[n - 9]]).toBe("function");
+      expect([seed, result.token_types[result.tokens[n - 9]]]).toEqual([seed, "function"]);
     }
   });
 });

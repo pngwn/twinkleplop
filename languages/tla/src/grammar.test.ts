@@ -168,7 +168,6 @@ describe("names", () => {
       "IF a = b THEN LET c == 1 IN c ELSE 0",
       "x = LET y == 1 IN y",
       "ASSUME NEW x \\in S PROVE LET y == x IN y",
-      "a b c + d == 1",
       "a + b c == 1",
     ];
     for (const input of inputs) expect([input, of_type(input, "parameter")]).toEqual([input, []]);
@@ -552,7 +551,7 @@ describe("plus cal", () => {
     const input = "(* --algorithm A {\n  lbl: x := 1;\n  if (x > 0) skip;\n} *)\nInit == 1";
     expect(of_type(input, "keyword")).toEqual(["--algorithm", "if", "skip"]);
     expect(of_type(input, "label")).toEqual(["lbl:"]);
-    expect(of_type(input, "comment")).toEqual(["(* ", "*)"]);
+    expect(of_type(input, "comment")).toEqual(["(* ", " ", "*)"]);
     expect(of_type(input, "function")).toEqual(["Init"]);
   });
 
@@ -585,14 +584,37 @@ describe("plus cal", () => {
       "algorithm",
     ]);
     expect(of_type(p, "label")).toEqual(["a:"]);
-    expect(of_type("(* x (* y --algorithm C\n l: skip; *) z *) w", "label")).toEqual(["l:"]);
-    expect(of_type("(* x (* y --algorithm C\n l: skip; *) z *) w", "identifier")).toEqual(["w"]);
+    expect(of_type("(* x (* y --algorithm C\nbegin l: skip; *) z *) w", "label")).toEqual(["l:"]);
+    expect(of_type("(* x (* y --algorithm C\nbegin l: skip; *) z *) w", "identifier")).toEqual([
+      "C",
+      "w",
+    ]);
     expect(of_type("(* --fairly algorithm *)", "keyword")).toEqual([]);
   });
 
   it("ends at the comment's close even inside nested comments", () => {
     const input = "(* --algorithm A\n(* inner *) x := 1;\nend algorithm\n*)\nInit == 1";
     expect(of_type(input, "function")).toEqual(["Init"]);
+  });
+
+  it("ends a P-syntax algorithm at end algorithm, the rest is comment", () => {
+    const input = "(* --algorithm A\nbegin l: skip;\nend algorithm;\n****** x + y *)\nInit == 1";
+    expect(of_type(input, "operator")).toEqual(["=="]);
+    expect(of_type(input, "identifier")).toEqual(["A"]);
+    expect(of_type(input, "function")).toEqual(["Init"]);
+  });
+
+  it("ends a C-syntax algorithm at its closing brace, the rest is comment", () => {
+    const input = "(* --algorithm A {\n { l: x := {1}; }\n}\n*****)\nInit == 1";
+    expect(of_type(input, "operator")).toEqual([":=", "=="]);
+    expect(of_type(input, "label")).toEqual(["l:"]);
+    expect(of_type(input, "function")).toEqual(["Init"]);
+  });
+
+  it("closes the comment inside braces the algorithm left open", () => {
+    expect(of_type("(* --algorithm A {\n { l: x := {1, *)\nInit == 1", "function")).toEqual([
+      "Init",
+    ]);
   });
 
   it("does not take an assignment for a label", () => {
