@@ -956,14 +956,32 @@ export const test = [
 	{
 		"type": "operator",
 		"start": 755,
+		"end": 757,
+		"match": "[]"
+	},
+	{
+		"type": "punctuation",
+		"start": 757,
+		"end": 758,
+		"match": "["
+	},
+	{
+		"type": "identifier",
+		"start": 758,
 		"end": 759,
-		"match": "[][A"
+		"match": "A"
 	},
 	{
 		"type": "operator",
 		"start": 759,
+		"end": 761,
+		"match": "]_"
+	},
+	{
+		"type": "identifier",
+		"start": 761,
 		"end": 762,
-		"match": "]_v"
+		"match": "v"
 	},
 	{
 		"type": "operator",
@@ -984,16 +1002,16 @@ export const test = [
 		"match": "A"
 	},
 	{
-		"type": "punctuation",
+		"type": "operator",
 		"start": 769,
-		"end": 771,
-		"match": ">>"
+		"end": 772,
+		"match": ">>_"
 	},
 	{
 		"type": "identifier",
-		"start": 771,
+		"start": 772,
 		"end": 773,
-		"match": "_v"
+		"match": "v"
 	},
 	{
 		"type": "operator",

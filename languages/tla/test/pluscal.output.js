@@ -571,6 +571,12 @@ export const test = [
 	},
 	{
 		"type": "comment",
+		"start": 385,
+		"end": 386,
+		"match": " "
+	},
+	{
+		"type": "comment",
 		"start": 386,
 		"end": 388,
 		"match": "*)"
@@ -780,16 +786,10 @@ export const test = [
 		"match": "EXCEPT"
 	},
 	{
-		"type": "variable",
-		"start": 527,
-		"end": 528,
-		"match": "!"
-	},
-	{
 		"type": "punctuation",
-		"start": 528,
+		"start": 527,
 		"end": 529,
-		"match": "["
+		"match": "!["
 	},
 	{
 		"type": "identifier",
@@ -1134,10 +1134,10 @@ export const test = [
 		"match": "algorithm"
 	},
 	{
-		"type": "punctuation",
+		"type": "comment",
 		"start": 783,
-		"end": 784,
-		"match": ";"
+		"end": 785,
+		"match": "; "
 	},
 	{
 		"type": "comment",
@@ -1148,19 +1148,265 @@ export const test = [
 	{
 		"type": "comment",
 		"start": 789,
-		"end": 1062,
-		"match": "(***************************************************************************\n--algorithm NotParsed\n  This algorithm does not start on the comment's first line, so it stays a\n  comment.\nend algorithm\n**************************************************************************"
+		"end": 927,
+		"match": "(***************************************************************************\nThe translator finds the algorithm anywhere in the comment.\n\n"
+	},
+	{
+		"type": "keyword",
+		"start": 927,
+		"end": 938,
+		"match": "--algorithm"
+	},
+	{
+		"type": "identifier",
+		"start": 939,
+		"end": 944,
+		"match": "Later"
+	},
+	{
+		"type": "punctuation",
+		"start": 945,
+		"end": 946,
+		"match": "{"
+	},
+	{
+		"type": "keyword",
+		"start": 949,
+		"end": 958,
+		"match": "variables"
+	},
+	{
+		"type": "identifier",
+		"start": 959,
+		"end": 960,
+		"match": "x"
+	},
+	{
+		"type": "operator",
+		"start": 961,
+		"end": 962,
+		"match": "="
+	},
+	{
+		"type": "number",
+		"start": 963,
+		"end": 964,
+		"match": "0"
+	},
+	{
+		"type": "punctuation",
+		"start": 964,
+		"end": 965,
+		"match": ","
+	},
+	{
+		"type": "identifier",
+		"start": 966,
+		"end": 967,
+		"match": "s"
+	},
+	{
+		"type": "operator",
+		"start": 968,
+		"end": 969,
+		"match": "="
+	},
+	{
+		"type": "punctuation",
+		"start": 970,
+		"end": 971,
+		"match": "{"
+	},
+	{
+		"type": "identifier",
+		"start": 972,
+		"end": 973,
+		"match": "y"
+	},
+	{
+		"type": "operator",
+		"start": 974,
+		"end": 975,
+		"match": ":"
+	},
+	{
+		"type": "identifier",
+		"start": 976,
+		"end": 977,
+		"match": "y"
+	},
+	{
+		"type": "operator",
+		"start": 978,
+		"end": 981,
+		"match": "\\in"
+	},
+	{
+		"type": "number",
+		"start": 982,
+		"end": 983,
+		"match": "1"
+	},
+	{
+		"type": "operator",
+		"start": 983,
+		"end": 985,
+		"match": ".."
+	},
+	{
+		"type": "number",
+		"start": 985,
+		"end": 986,
+		"match": "3"
+	},
+	{
+		"type": "punctuation",
+		"start": 987,
+		"end": 989,
+		"match": "};"
+	},
+	{
+		"type": "punctuation",
+		"start": 992,
+		"end": 993,
+		"match": "{"
+	},
+	{
+		"type": "label",
+		"start": 994,
+		"end": 999,
+		"match": "trc :"
+	},
+	{
+		"type": "keyword",
+		"start": 1000,
+		"end": 1005,
+		"match": "while"
+	},
+	{
+		"type": "punctuation",
+		"start": 1006,
+		"end": 1007,
+		"match": "("
+	},
+	{
+		"type": "identifier",
+		"start": 1007,
+		"end": 1008,
+		"match": "x"
+	},
+	{
+		"type": "operator",
+		"start": 1009,
+		"end": 1010,
+		"match": "<"
+	},
+	{
+		"type": "number",
+		"start": 1011,
+		"end": 1012,
+		"match": "3"
+	},
+	{
+		"type": "punctuation",
+		"start": 1012,
+		"end": 1013,
+		"match": ")"
+	},
+	{
+		"type": "punctuation",
+		"start": 1014,
+		"end": 1015,
+		"match": "{"
+	},
+	{
+		"type": "label",
+		"start": 1016,
+		"end": 1019,
+		"match": "l1:"
+	},
+	{
+		"type": "identifier",
+		"start": 1020,
+		"end": 1021,
+		"match": "x"
+	},
+	{
+		"type": "operator",
+		"start": 1022,
+		"end": 1024,
+		"match": ":="
+	},
+	{
+		"type": "identifier",
+		"start": 1025,
+		"end": 1026,
+		"match": "x"
+	},
+	{
+		"type": "operator",
+		"start": 1027,
+		"end": 1028,
+		"match": "+"
+	},
+	{
+		"type": "number",
+		"start": 1029,
+		"end": 1030,
+		"match": "1"
+	},
+	{
+		"type": "punctuation",
+		"start": 1030,
+		"end": 1031,
+		"match": ";"
+	},
+	{
+		"type": "label",
+		"start": 1032,
+		"end": 1037,
+		"match": "l2 :+"
+	},
+	{
+		"type": "keyword",
+		"start": 1038,
+		"end": 1042,
+		"match": "skip"
+	},
+	{
+		"type": "punctuation",
+		"start": 1043,
+		"end": 1044,
+		"match": "}"
+	},
+	{
+		"type": "punctuation",
+		"start": 1045,
+		"end": 1046,
+		"match": "}"
+	},
+	{
+		"type": "punctuation",
+		"start": 1047,
+		"end": 1048,
+		"match": "}"
 	},
 	{
 		"type": "comment",
-		"start": 1062,
-		"end": 1064,
+		"start": 1048,
+		"end": 1179,
+		"match": "\n\nText after the closing brace is comment again: x := 1;\n**************************************************************************"
+	},
+	{
+		"type": "comment",
+		"start": 1179,
+		"end": 1181,
 		"match": "*)"
 	},
 	{
 		"type": "comment",
-		"start": 1065,
-		"end": 1069,
+		"start": 1182,
+		"end": 1186,
 		"match": "===="
 	}
 ];

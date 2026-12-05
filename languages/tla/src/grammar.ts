@@ -1,6 +1,7 @@
 /*
  * scope, TLA+ modules and fragments (.tla) as SANY reads them, with PlusCal
- * algorithms in a comment that opens on the line of `--algorithm`
+ * algorithms where the translator finds them. Where the TLA+ grammar, SANY
+ * or the PlusCal manual decide a case, this grammar follows them
  *
  * modules
  *   - when the input has a `---- MODULE Name ----` header, text before it and
@@ -12,12 +13,17 @@
  * names
  *   - `Name ==` and `Name ≜` define, `Name(` applies, both style as function,
  *     as does `f` in `f[x \in S] ==` when the brackets hold no other bracket
- *   - `Name == INSTANCE` and `Name!` style as namespace, `x'` as variable,
- *     `field |->` as property, `@` and the `!` of `EXCEPT ![i]` as variable
+ *   - `Name == INSTANCE` and `Name!` style as namespace, `x'` and `@` as
+ *     variable, `field |->` and `field :` after `[` or `,` as property
  *   - `WF_` and `SF_` are keywords and the subscript after them a plain name
- *   - infix and postfix operator definitions like `a \oplus b ==` style the
- *     operator as function and its operands as parameter
- *   - `[A]_v` styles as one operator, as the VS Code grammar shows it
+ *   - `BOOLEAN` and `STRING` are built-in constants, `TRUE` and `FALSE` boolean
+ *   - an operator definition is `a op b ==`, `-. a ==` or `a op ==`, with an
+ *     operator a module may define (SANY's operator table less its built-ins),
+ *     the operator styles as function and its operands as parameter
+ *   - `]_` and `>>_` are operators, as SANY reads them, so the action and
+ *     subscript of `[A]_v` and `<<A>>_v` style as code
+ *   - the names a quantifier, `PICK` or `LAMBDA` binds stay plain
+ *   - `!` is punctuation, an EXCEPT path marker or a selector
  *   - proof step names like `<1>2` and `<*>` style as label
  *
  * literals
@@ -27,15 +33,18 @@
  *   - block comments nest, `\*` comments end at the line end
  *
  * plus cal
- *   - starts at `--algorithm` or `--fair algorithm` on the line of a `(*` and
- *     runs to the `*)` that closes that comment, labels at a line start style
- *     as label
+ *   - starts at `--algorithm`, or `--fair` and then `algorithm`, anywhere in
+ *     a block comment, as the translator searches for them, and runs to the
+ *     `*)` that closes that comment
+ *   - a label is a name and `:` (with `+` or `-` after it) where a statement
+ *     starts: at a line start, after `;`, `{`, `}`, `)` or a keyword that
+ *     opens a statement, and not when a bound like `x \in` follows the `:`
  *
  * limitations
  *   - names are not resolved, so `f` in a definition `f[x] ==` whose
  *     brackets hold another bracket styles as a plain identifier
- *   - an `[A]_v` whose `A` holds a bracket, a string or a comment, or spans
- *     lines, styles its inside as code
+ *   - the translator reads only a file's first algorithm, here every comment
+ *     with `--algorithm` styles as one
  *   - comments nested more than 250 deep lose their nesting depth
  */
 import {
@@ -62,31 +71,98 @@ const LINE_END = ["\n", "\r"];
 const SPACE = [...BLANK, ...LINE_END];
 const START = ["_", LETTER];
 const WORD = ["_", ALNUM];
-const LOWER = range([["a", "z"]]);
-const POSTFIX = ["^+", "^*", "^#"];
-const PAREN_OPERATORS = ["(+)", "(-)", "(.)", "(/)", "(\\X)"];
-// symbols an infix operator definition can spell, as the VS Code grammar reads them
-const INFIX_START = [
-  "-",
-  "<",
-  ":",
-  ">",
-  "=",
-  "&",
-  "@",
-  "/",
-  "%",
-  "#",
-  "$",
-  "*",
-  "+",
-  ".",
-  "|",
-  "?",
-  "^",
-];
-const INFIX_SYMBOLS = [...INFIX_START, "!", "X", "\\"];
 const DIGIT_CHARS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+const DEFINE = ["==", "≜"];
+// SANY's postfix operators that a module can define, `'` is built in
+const POSTFIX = ["^+", "^*", "^#", "⁺"];
+// SANY's infix operators less its built-ins (`=`, `#`, `/\`, `\in`, `\cup`,
+// `\cdot`, `~>`, `-+->` and the rest), the ones a module can define
+const INFIX = [
+  "!!",
+  "##",
+  "$",
+  "$$",
+  "%",
+  "%%",
+  "&",
+  "&&",
+  "(+)",
+  "(-)",
+  "(.)",
+  "(/)",
+  "(\\X)",
+  "*",
+  "**",
+  "+",
+  "++",
+  "-",
+  "--",
+  "-|",
+  "..",
+  "...",
+  "/",
+  "//",
+  "::=",
+  ":=",
+  ":>",
+  "<",
+  "<:",
+  "<=",
+  "=<",
+  "=|",
+  ">",
+  ">=",
+  "??",
+  "@@",
+  "^",
+  "^^",
+  "|",
+  "|-",
+  "|=",
+  "||",
+];
+const INFIX_NAMES = [
+  "approx",
+  "asymp",
+  "bigcirc",
+  "bullet",
+  "circ",
+  "cong",
+  "div",
+  "doteq",
+  "geq",
+  "gg",
+  "leq",
+  "ll",
+  "o",
+  "odot",
+  "ominus",
+  "oplus",
+  "oslash",
+  "otimes",
+  "prec",
+  "preceq",
+  "propto",
+  "sim",
+  "simeq",
+  "sqcap",
+  "sqcup",
+  "sqsubset",
+  "sqsubseteq",
+  "sqsupset",
+  "sqsupseteq",
+  "star",
+  "subset",
+  "succ",
+  "succeq",
+  "supset",
+  "supseteq",
+  "uplus",
+  "wr",
+].map((name) => `\\${name}`);
+const INFIX_UNICODE = "≈≍◯●∘≅÷≐≥≫≤≪⊙⊖⊕⊘⊗≺⪯∝∼≃⊓⊔⊏⊑⊐⊒⋆⊂≻⪰⊃⊇⊎≀‥…‼⁇‖⊢⊨⊣⫤≔⩴";
+// a quantifier, PICK and LAMBDA bind a list of plain names
+const QUANTIFIERS = ["\\A", "\\E", "\\AA", "\\EE", "\\forall", "\\exists", "∀", "∃"];
 
 export const KEYWORDS = [
   "ACTION",
@@ -141,7 +217,14 @@ export const KEYWORDS = [
   "ELSE",
   "CASE",
   "OTHER",
+  "ACTIONS",
+  "TEMPORALS",
+  "MODULE",
 ];
+// SANY's built-in constants that are not booleans
+const CONSTANTS = ["BOOLEAN", "STRING"];
+// words that cannot name an operand
+const RESERVED = [...KEYWORDS, "TRUE", "FALSE", ...CONSTANTS];
 
 const PLUSCAL_KEYWORDS = [
   "algorithm",
@@ -174,8 +257,8 @@ const PLUSCAL_KEYWORDS = [
   "with",
 ];
 
-// the ascii forms are reached through `\name`, these are their unicode forms
-const UNICODE_OPERATORS = "∈∉⊆⊂⊇⊃∪∩⊏⊐⊑⊒⊓⊔⊎∧∨¬≡⇒⇔≤≥≪≫≺≻⪯⪰∼≃≍≈≅≠≐∝⊨÷⋅⋆∘●◯≀⊕⊖⊗⊘⊙∀∃×≜□◇↝→↦⊢⊣⊩≔‥…⇸∥∣⋈⦂";
+// SANY's unicode operator tokens, less the quantifiers, `⟨` and `⟩`
+const UNICODE_OPERATORS = "¬×÷‖‥…‼⁇⁺←→↝↦⇒⇔⇸∈∉∘∝∧∨∩∪∷∼≀≃≅≈≍≐≔≜≠≡≤≥≪≫≺≻⊂⊃⊆⊇⊎⊏⊐⊑⊒⊓⊔⊕⊖⊗⊘⊙⊢⊣⊨⋅⋆□◇●◯⩴⪯⪰⫤";
 
 function char_ranges(chars: string) {
   const codes = [...new Set([...chars].map((c) => c.charCodeAt(0)))].sort((a, b) => a - b);
@@ -249,6 +332,9 @@ const OPERATORS = [
   "(/)",
   "(\\X)",
   "[]",
+  "]_",
+  ">>_",
+  "::",
 ];
 
 // a rule that matches a word only when no word character follows, without a token
@@ -259,7 +345,7 @@ const word_on = (words: string[], transition: Partial<GrammarRule>): GrammarRule
 
 const COMMENTS = [
   match("\\*", TOKENS.comment, enter("line_comment")),
-  match("(*", TOKENS.comment, enter("block_comment_first")),
+  match("(*", TOKENS.comment, enter("block_comment")),
 ];
 
 const STRING = match('"', TOKENS.string, enter("string"));
@@ -284,22 +370,27 @@ const EXPRESSION: GrammarRule[] = [
   on(SPACE),
   ...COMMENTS,
   STRING,
+  keyword(["PICK", "LAMBDA"], enter("bound_names")),
   keyword(KEYWORDS),
   keyword(["TRUE", "FALSE"], {}, TOKENS.boolean),
+  keyword(CONSTANTS, {}, TOKENS.constant),
   match(["WF_", "SF_"], TOKENS.keyword, enter("fairness")),
   ...NUMBERS,
   on(START, enter("word_probe")),
+  match(QUANTIFIERS, TOKENS.operator, enter("bound_names")),
   match("\\", TOKENS.operator, enter("backslash_word")),
-  on("[", enter("bracket_probe")),
-  on("!", enter("bang_probe")),
+  on("-.", enter("prefix_operand_probe")),
+  match("[", TOKENS.punctuation, enter("field_start")),
+  match("!", TOKENS.punctuation),
   match("@", TOKENS.variable),
   match(["<*>", "<+>"], TOKENS.label, enter("step_name")),
   on("<", enter("step_probe")),
+  on("⟩", enter("angle_probe")),
   match(OPERATORS, TOKENS.operator),
   match(char_ranges(UNICODE_OPERATORS), TOKENS.operator),
   match(",", TOKENS.punctuation, enter("field_start")),
   match(":", TOKENS.operator),
-  match(["<<", ">>", "(", ")", "]", "{", "}", ";", ".", "⟨", "⟩"], TOKENS.punctuation),
+  match(["<<", ">>", "(", ")", "]", "{", "}", ";", ".", "⟨"], TOKENS.punctuation),
 ];
 
 // `----` starts a separator, or a module header when MODULE follows
@@ -308,6 +399,31 @@ const SEPARATOR = match("----", TOKENS.comment, enter("dashes"));
 const module_body = (footer: GrammarRule): GrammarState => ({
   rules: [SEPARATOR, footer, ...EXPRESSION],
 });
+
+// a probe that reads `op b ==` after a word, or `b ==` after a prefix operator
+const operand_probes = (
+  name: string,
+  resolve: (state: string) => Partial<GrammarRule>,
+  no: string,
+  yes: string,
+): Record<string, GrammarState> => {
+  const end = [on("====", resolve(no)), on(DEFINE, resolve(yes)), fallback(resolve(no))];
+  return {
+    [`${name}_operand_probe`]: probe(no, [
+      on(BLANK),
+      word_on(RESERVED, resolve(no)),
+      on(["WF_", "SF_"], resolve(no)),
+      on(START, goto(`${name}_operand_word_probe`)),
+      fallback(resolve(no)),
+    ]),
+    [`${name}_operand_word_probe`]: probe(no, [
+      on(WORD),
+      on(BLANK, goto(`${name}_operand_end_probe`)),
+      ...end,
+    ]),
+    [`${name}_operand_end_probe`]: probe(no, [on(BLANK), ...end]),
+  };
+};
 
 // the word's kind depends on what follows it, so a probe reads ahead first.
 // a field probe runs where a record field can start, after `[` or `,`, and
@@ -319,14 +435,21 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
     on("(*", resolve("word_plain")),
     on("(", resolve("word_function")),
     on("====", resolve("word_plain")),
-    on(["==", "≜"], goto(`${name}_definition_probe`)),
+    on(DEFINE, goto(`${name}_definition_probe`)),
     on("!", enter(`${name}_namespace_probe`)),
     on("[", enter(`${name}_bracket_probe`)),
-    ...(name === "field" ? [on(["|->", "↦"], resolve("word_property"))] : []),
-    on(POSTFIX, goto(`${name}_postfix_probe`)),
-    on(PAREN_OPERATORS, goto(`${name}_infix_right_probe`)),
-    on("\\", enter(`${name}_infix_backslash_probe`)),
-    on(INFIX_START, enter(`${name}_infix_symbol_probe`)),
+    ...(name === "field"
+      ? [
+          on(["|->", "↦"], resolve("word_property")),
+          on(["::", "∷"], resolve("word_plain")),
+          on(":", resolve("word_property")),
+        ]
+      : []),
+    // enter, as a sideways move on one character does not consume it
+    on(POSTFIX, enter(`${name}_postfix_probe`)),
+    on(INFIX, enter(`${name}_infix_operand_probe`)),
+    word_on(INFIX_NAMES, enter(`${name}_infix_operand_probe`)),
+    on(char_ranges(INFIX_UNICODE), enter(`${name}_infix_operand_probe`)),
     fallback(resolve("word_plain")),
   ];
   return {
@@ -350,50 +473,22 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
     [`${name}_bracket_close`]: probe("word_plain", [
       on(BLANK),
       on("====", resolve("word_plain")),
-      on(["==", "≜"], resolve("word_function")),
+      on(DEFINE, resolve("word_function")),
       fallback(resolve("word_plain")),
     ]),
     [`${name}_namespace_probe`]: probe("word_plain", [
       on(WORD, resolve("word_namespace")),
       fallback(resolve("word_plain")),
     ]),
-    // `a \oplus b ==` and `x^+ ==` define an operator with parameters
+    // `x^+ ==` defines a postfix operator
     [`${name}_postfix_probe`]: probe("word_plain", [
       on(BLANK),
       on("====", resolve("word_plain")),
-      on(["==", "≜"], resolve("postfix_definition")),
+      on(DEFINE, resolve("postfix_definition")),
       fallback(resolve("word_plain")),
     ]),
-    [`${name}_infix_backslash_probe`]: probe("word_plain", [
-      on("*", resolve("word_plain")),
-      on(LOWER, goto(`${name}_infix_letters_probe`)),
-      on(INFIX_SYMBOLS, goto(`${name}_infix_symbol_probe`)),
-      fallback(resolve("word_plain")),
-    ]),
-    [`${name}_infix_letters_probe`]: probe("word_plain", [
-      on(LOWER),
-      on(BLANK, enter(`${name}_infix_right_probe`)),
-      fallback(resolve("word_plain")),
-    ]),
-    [`${name}_infix_symbol_probe`]: probe("word_plain", [
-      on("\\*", resolve("word_plain")),
-      on(INFIX_SYMBOLS),
-      on(BLANK, enter(`${name}_infix_right_probe`)),
-      on(WORD, enter(`${name}_infix_word_probe`)),
-      fallback(resolve("word_plain")),
-    ]),
-    [`${name}_infix_right_probe`]: probe("word_plain", [
-      on(BLANK),
-      on(WORD, enter(`${name}_infix_word_probe`)),
-      fallback(resolve("word_plain")),
-    ]),
-    [`${name}_infix_word_probe`]: probe("word_plain", [
-      on(WORD),
-      on(BLANK),
-      on("====", resolve("word_plain")),
-      on(["==", "≜"], resolve("infix_definition")),
-      fallback(resolve("word_plain")),
-    ]),
+    // `a \oplus b ==` defines an infix operator
+    ...operand_probes(`${name}_infix`, resolve, "word_plain", "infix_definition"),
   };
 };
 
@@ -406,6 +501,56 @@ const probe = (fallback_state: string, rules: GrammarRule[]): GrammarState => ({
   fallback: fallback_state,
   rules,
 });
+
+// a label is `name :` where a statement starts, `yes` and `no` resolve the probe.
+// `{ x : x \in S }` maps a set, as a statement never starts with a bound
+// at the input's end, `before` and `after` are where a probe goes that has not
+// or has read the colon, and each consumes, so the statement cannot probe again
+const label_probes = (
+  name: string,
+  yes: Partial<GrammarRule>,
+  no: Partial<GrammarRule>,
+  [before, after]: [string, string],
+): Record<string, GrammarState> => {
+  const colon = [
+    on([":=", "::", "::=", ":>"], no),
+    // enter, as a sideways move on one character does not consume it
+    on(":", enter(`${name}_label_next_probe`)),
+    fallback(no),
+  ];
+  const bound = [word_on(["\\in"], no), on("∈", no), fallback(yes)];
+  return {
+    [`${name}_label_probe`]: probe(before, [
+      on(WORD),
+      on(BLANK, goto(`${name}_label_gap_probe`)),
+      ...colon,
+    ]),
+    [`${name}_label_gap_probe`]: probe(before, [on(BLANK), ...colon]),
+    [`${name}_label_next_probe`]: probe(after, [
+      on(["+", "-"]),
+      on(SPACE),
+      on(["<<", "⟨"], no),
+      on(START, goto(`${name}_label_bound_probe`)),
+      fallback(yes),
+    ]),
+    [`${name}_label_bound_probe`]: probe(after, [
+      on(WORD),
+      on(BLANK, goto(`${name}_label_bound_gap_probe`)),
+      ...bound,
+    ]),
+    [`${name}_label_bound_gap_probe`]: probe(after, [on(BLANK), ...bound]),
+  };
+};
+
+// statements in every block of an algorithm
+const PLUSCAL_BODY: GrammarRule[] = [
+  on(LINE_END, enter("pluscal_statement")),
+  match([";", ")"], TOKENS.punctuation, enter("pluscal_statement")),
+  keyword(["begin", "do", "then", "else", "either", "or"], enter("pluscal_statement")),
+  on("{", enter("brace_probe")),
+  keyword(PLUSCAL_KEYWORDS),
+  ...EXPRESSION,
+];
 
 export default define_grammar({
   name: "tla",
@@ -468,53 +613,128 @@ export default define_grammar({
     },
 
     line_comment: { rules: [on(LINE_END, leave()), fallback({ token: TOKENS.comment })] },
+    // the translator takes the first `--algorithm` or `--fair` it finds, on any line
     block_comment: {
       rules: [
         match("*)", TOKENS.comment, leave()),
         match("(*", TOKENS.comment, enter("block_comment")),
-        fallback({ token: TOKENS.comment }),
-      ],
-    },
-    // plus cal opens on the comment's first line
-    block_comment_first: {
-      rules: [
-        match("*)", TOKENS.comment, leave()),
-        match("(*", TOKENS.comment, enter("block_comment")),
-        match(LINE_END, TOKENS.comment, goto("block_comment")),
-        keyword(["--algorithm"], goto("pluscal")),
+        match("--algorithm", TOKENS.keyword, goto("pluscal_head")),
         on("--fair", enter("fair_probe")),
         fallback({ token: TOKENS.comment }),
       ],
     },
+    // `--fair` opens an algorithm only when `algorithm` is the next token
     fair_probe: probe("fair_comment", [
-      on(BLANK),
+      on(SPACE),
       word_on(["algorithm"], goto("pluscal_fair")),
-      fallback(goto("fair_comment")),
+      fallback(enter("fair_comment")),
     ]),
-    fair_comment: { rules: [match("--fair", TOKENS.comment, goto("block_comment_first"))] },
+    fair_comment: { rules: [match("--fair", TOKENS.comment, leave())] },
     pluscal_fair: {
-      rules: [match("--fair", TOKENS.keyword), on(BLANK), keyword(["algorithm"], goto("pluscal"))],
-    },
-
-    pluscal: {
       rules: [
-        match("*)", TOKENS.comment, leave()),
-        on(LINE_END, goto("pluscal_line")),
-        keyword(PLUSCAL_KEYWORDS),
-        ...EXPRESSION,
+        match("--fair", TOKENS.keyword),
+        on(SPACE),
+        keyword(["algorithm"], goto("pluscal_head")),
       ],
     },
-    pluscal_line: {
-      rules: [on(SPACE), on(START, enter("label_probe")), fallback(goto("pluscal"))],
+
+    // the algorithm's name, then `{` for the C syntax or anything else for the P syntax
+    pluscal_head: {
+      rules: [
+        match("*)", TOKENS.comment, leave()),
+        on(SPACE),
+        ...COMMENTS,
+        match(WORD, TOKENS.identifier, goto("pluscal_name")),
+        fallback(goto("pluscal_p")),
+      ],
     },
-    label_probe: probe("pluscal", [
-      on(WORD),
-      on(":=", goto("pluscal")),
-      on(":", goto("label")),
-      fallback(goto("pluscal")),
+    pluscal_name: { rules: [match(WORD, TOKENS.identifier), fallback(goto("pluscal_named"))] },
+    pluscal_named: {
+      rules: [
+        match("*)", TOKENS.comment, leave()),
+        on(SPACE),
+        ...COMMENTS,
+        match("{", TOKENS.punctuation, goto("pluscal_c")),
+        fallback(goto("pluscal_p")),
+      ],
+    },
+    // an algorithm ends at `end algorithm` or its closing brace, the rest of the comment is comment
+    pluscal_p: {
+      rules: [
+        match("*)", TOKENS.comment, leave()),
+        word_on(["end"], enter("pluscal_end_probe")),
+        ...PLUSCAL_BODY,
+      ],
+    },
+    pluscal_end_probe: probe("pluscal_end_word", [
+      on(SPACE),
+      word_on(["algorithm"], goto("pluscal_end")),
+      fallback(enter("pluscal_end_word")),
     ]),
+    pluscal_end_word: { rules: [keyword(["end"], leave())] },
+    pluscal_end: {
+      rules: [keyword(["end"]), on(SPACE), keyword(["algorithm"], goto("block_comment"))],
+    },
+    pluscal_c: {
+      rules: [
+        match("*)", TOKENS.comment, leave()),
+        match("}", TOKENS.punctuation, goto("block_comment")),
+        ...PLUSCAL_BODY,
+      ],
+    },
+    // braces nest, and the comment's close unwinds every open one
+    pluscal_block: {
+      rules: [on("*)", leave()), match("}", TOKENS.punctuation, leave()), ...PLUSCAL_BODY],
+    },
+
+    // where a statement, and so a label, can start, returns to the block it is in
+    pluscal_statement: {
+      rules: [on(SPACE), on(START, goto("statement_label_probe")), fallback(leave())],
+    },
+    ...label_probes("statement", goto("label"), goto("statement_end"), ["statement_eof", "label"]),
+    statement_end: { rules: [fallback(leave())] },
+    statement_eof: {
+      rules: [
+        keyword(PLUSCAL_KEYWORDS, leave()),
+        keyword(KEYWORDS, leave()),
+        keyword(["TRUE", "FALSE"], leave(), TOKENS.boolean),
+        keyword(CONSTANTS, leave(), TOKENS.constant),
+        match(WORD, TOKENS.identifier),
+        fallback(leave()),
+      ],
+    },
     label: {
-      rules: [match(WORD, TOKENS.label), match(":", TOKENS.label, goto("pluscal"))],
+      rules: [
+        match(WORD, TOKENS.label),
+        match(BLANK, TOKENS.label),
+        match(":", TOKENS.label, goto("label_fairness")),
+      ],
+    },
+    label_fairness: {
+      rules: [match(["+", "-"], TOKENS.label, leave()), fallback(leave())],
+    },
+    // after `{` the probe reads the brace too, so the block can open under the label
+    brace_probe: probe("brace", [
+      on(SPACE),
+      on(START, goto("brace_label_probe")),
+      fallback(enter("brace")),
+    ]),
+    ...label_probes("brace", enter("brace_label"), enter("brace"), ["brace", "brace_label"]),
+    brace: { rules: [match("{", TOKENS.punctuation, goto("pluscal_block"))] },
+    brace_label: { rules: [match("{", TOKENS.punctuation, goto("brace_label_start"))] },
+    brace_label_start: { rules: [on(SPACE), on(START, goto("brace_label_name"))] },
+    brace_label_name: {
+      rules: [
+        match(WORD, TOKENS.label),
+        match(BLANK, TOKENS.label),
+        match(":", TOKENS.label, goto("brace_label_fairness")),
+      ],
+    },
+    brace_label_fairness: {
+      rules: [
+        match(["+", "-"], TOKENS.label, goto("pluscal_block")),
+        fallback(goto("pluscal_block")),
+      ],
     },
 
     string: {
@@ -556,6 +776,16 @@ export default define_grammar({
       fallback(goto("fairness_word")),
     ]),
     fairness_word: word_state(TOKENS.identifier),
+    // `\A x, y :` binds names, the comma does not start a record field
+    bound_names: {
+      rules: [
+        on(SPACE),
+        ...COMMENTS,
+        match(",", TOKENS.punctuation),
+        match(WORD, TOKENS.identifier),
+        fallback(leave()),
+      ],
+    },
 
     ...word_probes("word", enter),
     ...word_probes("field", goto),
@@ -563,33 +793,28 @@ export default define_grammar({
       rules: [
         on(SPACE),
         ...COMMENTS,
-        word_on([...KEYWORDS, ...PLUSCAL_KEYWORDS, "TRUE", "FALSE"], leave()),
+        word_on([...RESERVED, ...PLUSCAL_KEYWORDS], leave()),
         on(["WF_", "SF_"], leave()),
         on(START, goto("field_probe")),
         fallback(leave()),
       ],
     },
     infix_definition: {
-      rules: [match(WORD, TOKENS.parameter), on(BLANK), fallback(goto("infix_operator"))],
-    },
-    infix_operator: {
       rules: [
-        match(PAREN_OPERATORS, TOKENS.function, goto("infix_right")),
-        match("\\", TOKENS.function, goto("infix_operator_name")),
-        match(INFIX_SYMBOLS, TOKENS.function, goto("infix_operator_symbols")),
-        fallback(goto("infix_right")),
+        match(WORD, TOKENS.parameter),
+        on(BLANK),
+        match([...INFIX, ...INFIX_NAMES], TOKENS.function, goto("operand")),
+        match(char_ranges(INFIX_UNICODE), TOKENS.function, goto("operand")),
       ],
     },
-    infix_operator_name: {
-      rules: [match([LETTER, ...INFIX_SYMBOLS], TOKENS.function), fallback(goto("infix_right"))],
-    },
-    infix_operator_symbols: {
-      rules: [match(INFIX_SYMBOLS, TOKENS.function), fallback(goto("infix_right"))],
-    },
-    infix_right: { rules: [on(BLANK), match(WORD, TOKENS.parameter), fallback(leave())] },
     postfix_definition: {
       rules: [match(WORD, TOKENS.parameter), on(BLANK), match(POSTFIX, TOKENS.function, leave())],
     },
+    // `-. a ==` defines prefix minus, the one prefix operator a module can define
+    ...operand_probes("prefix", enter, "prefix_operator", "prefix_definition"),
+    prefix_operator: { rules: [match("-.", TOKENS.operator, leave())] },
+    prefix_definition: { rules: [match("-.", TOKENS.function, goto("operand"))] },
+    operand: { rules: [on(BLANK), match(WORD, TOKENS.parameter), fallback(leave())] },
     word_plain: word_state(TOKENS.identifier),
     word_function: word_state(TOKENS.function),
     word_property: word_state(TOKENS.property),
@@ -610,25 +835,10 @@ export default define_grammar({
     },
     step_name: { rules: [match(WORD, TOKENS.label), fallback(leave())] },
 
-    // `![i]` and `!.f` in EXCEPT stand for the old value's parts
-    bang_probe: probe("bang", [on(["[", "."], enter("bang_except")), fallback(enter("bang"))]),
-    bang_except: { rules: [match("!", TOKENS.variable, leave())] },
-    bang: { rules: [match("!", TOKENS.operator, leave())] },
-
-    // `[A]_v` reads as one operator
-    bracket_probe: probe("bracket", [
-      on(["[", '"', "\\*", "(*", ...LINE_END], enter("bracket")),
-      on("]_", goto("action_probe")),
-      on("]", enter("bracket")),
-    ]),
-    action_probe: probe("bracket", [on(WORD, enter("action")), fallback(enter("bracket"))]),
-    bracket: { rules: [match("[", TOKENS.punctuation, goto("field_start"))] },
-    action: {
-      rules: [
-        match("]_", TOKENS.operator, goto("action_subscript")),
-        fallback({ token: TOKENS.operator }),
-      ],
-    },
-    action_subscript: { rules: [match(WORD, TOKENS.operator), fallback(leave())] },
+    // `⟩_` is one token as `>>_` is, a pattern cannot start with a non-ascii character
+    angle_probe: probe("angle", [on("_", enter("angle_action")), fallback(enter("angle"))]),
+    angle: { rules: [match("⟩", TOKENS.punctuation, leave())] },
+    angle_action: { rules: [match("⟩", TOKENS.operator, goto("angle_action_end"))] },
+    angle_action_end: { rules: [match("_", TOKENS.operator, leave())] },
   },
 });

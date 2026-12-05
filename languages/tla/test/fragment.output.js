@@ -162,16 +162,10 @@ export const test = [
 		"match": "Next"
 	},
 	{
-		"type": "punctuation",
+		"type": "operator",
 		"start": 146,
-		"end": 147,
-		"match": "]"
-	},
-	{
-		"type": "identifier",
-		"start": 147,
 		"end": 148,
-		"match": "_"
+		"match": "]_"
 	},
 	{
 		"type": "punctuation",

@@ -498,16 +498,10 @@ export const test = [
 		"match": "EXCEPT"
 	},
 	{
-		"type": "variable",
-		"start": 540,
-		"end": 541,
-		"match": "!"
-	},
-	{
 		"type": "punctuation",
-		"start": 541,
+		"start": 540,
 		"end": 542,
-		"match": "["
+		"match": "!["
 	},
 	{
 		"type": "identifier",
@@ -588,16 +582,10 @@ export const test = [
 		"match": "EXCEPT"
 	},
 	{
-		"type": "variable",
-		"start": 578,
-		"end": 579,
-		"match": "!"
-	},
-	{
 		"type": "punctuation",
-		"start": 579,
+		"start": 578,
 		"end": 580,
-		"match": "["
+		"match": "!["
 	},
 	{
 		"type": "identifier",
@@ -1334,14 +1322,32 @@ export const test = [
 	{
 		"type": "operator",
 		"start": 1060,
+		"end": 1062,
+		"match": "[]"
+	},
+	{
+		"type": "punctuation",
+		"start": 1062,
+		"end": 1063,
+		"match": "["
+	},
+	{
+		"type": "identifier",
+		"start": 1063,
 		"end": 1067,
-		"match": "[][Next"
+		"match": "Next"
 	},
 	{
 		"type": "operator",
 		"start": 1067,
+		"end": 1069,
+		"match": "]_"
+	},
+	{
+		"type": "identifier",
+		"start": 1069,
 		"end": 1073,
-		"match": "]_vars"
+		"match": "vars"
 	},
 	{
 		"type": "operator",
@@ -2238,7 +2244,7 @@ export const test = [
 		"match": "["
 	},
 	{
-		"type": "identifier",
+		"type": "property",
 		"start": 1538,
 		"end": 1542,
 		"match": "proc"
@@ -2262,7 +2268,7 @@ export const test = [
 		"match": ","
 	},
 	{
-		"type": "identifier",
+		"type": "property",
 		"start": 1552,
 		"end": 1554,
 		"match": "at"

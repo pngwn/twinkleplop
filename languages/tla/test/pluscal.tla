@@ -34,9 +34,13 @@ begin
 end algorithm; *)
 
 (***************************************************************************
---algorithm NotParsed
-  This algorithm does not start on the comment's first line, so it stays a
-  comment.
-end algorithm
+The translator finds the algorithm anywhere in the comment.
+
+--algorithm Later {
+  variables x = 0, s = { y : y \in 1..3 };
+  { trc : while (x < 3) { l1: x := x + 1; l2 :+ skip } }
+}
+
+Text after the closing brace is comment again: x := 1;
 ***************************************************************************)
 ====
