@@ -141,6 +141,87 @@ describe("hidden ranges from the overlays option", () => {
   });
 });
 
+describe("verbatim ranges from the overlays option", () => {
+  // "a(); // keep [!add] this": the marker is [13, 19)
+  const input = "a(); // keep [!add] this";
+
+  function both(items: { start: number; end: number; verbatim: true }[]) {
+    const result = js_tokenize({ annotation: { plugins: [add] } })(input);
+    const html = text_of(to_html(input, result, { overlays: items }));
+    expect(visible_text(input, result, { overlays: items })).toBe(html);
+    return html;
+  }
+
+  test("a verbatim range over the whitespace after a marker keeps it as written", () => {
+    expect(both([{ start: 19, end: 24, verbatim: true }])).toBe("a(); // keep  this");
+  });
+
+  test("a verbatim range over the whitespace before a marker keeps it as written", () => {
+    expect(both([{ start: 8, end: 13, verbatim: true }])).toBe("a(); // keep this");
+  });
+
+  test("verbatim ranges on both sides keep both gaps", () => {
+    expect(
+      both([
+        { start: 8, end: 13, verbatim: true },
+        { start: 19, end: 24, verbatim: true },
+      ]),
+    ).toBe("a(); // keep  this");
+  });
+
+  test("a verbatim range touching a marker with no whitespace between", () => {
+    const tight = "a(); // keep [!add]this";
+    const result = js_tokenize({ annotation: { plugins: [add] } })(tight);
+    const items = [{ start: 19, end: 23, verbatim: true as const }];
+    expect(text_of(to_html(tight, result, { overlays: items }))).toBe("a(); // keep this");
+  });
+
+  test("a verbatim range over the marker itself still throws", () => {
+    expect(() => js(input, { overlays: [{ start: 13, end: 24, verbatim: true }] })).toThrow(
+      "overlays[0] is a verbatim range that overlaps a hidden range",
+    );
+  });
+});
+
+describe("hide ranges from the overlays option next to a marker", () => {
+  const input = "a(); // keep [!add] this";
+
+  test.each([
+    // the hidden bytes of a hide range keep their width, the rest of the run is still removed
+    [12, 13, "a(); // keep this"],
+    [19, 20, "a(); // keep  this"],
+    [8, 13, "a(); //      this"],
+    [19, 24, "a(); // keep  " + "    "],
+  ])("hide [%i, %i) shows %j", (start, end, expected) => {
+    const items = [{ start, end, hide: true as const }];
+    const result = js_tokenize({ annotation: { plugins: [add] } })(input);
+    expect(text_of(to_html(input, result, { overlays: items }))).toBe(expected.trimEnd());
+    expect(visible_text(input, result, { overlays: items })).toBe(expected.trimEnd());
+  });
+});
+
+describe("a carriage return next to a marker", () => {
+  function both(input: string): string {
+    const result = js_tokenize({ annotation: { plugins: [add, hl] } })(input);
+    const html = text_of(to_html(input, result));
+    expect(visible_text(input, result)).toBe(html);
+    return html;
+  }
+
+  test.each([
+    ["a(); // x [!hl]\ry", "a(); // x \ry"],
+    ["a(); // x [!hl] \ry", "a(); // x \ry"],
+    ["a(); // x\r[!hl] y", "a(); // x\r y"],
+    ["a(); // x\r [!hl] y", "a(); // x\r y"],
+    ["a(); // x [!hl]\r[!add] y", "a(); // x \r y"],
+    ["a(); // x [!hl]\r", "a(); // x"],
+    ["a(); // x [!hl] \r\nb();", "a(); // x\nb();"],
+    ["a(); // x [!hl] y\r\nb();", "a(); // x y\nb();"],
+  ])("%j shows %j", (input, expected) => {
+    expect(both(input)).toBe(expected);
+  });
+});
+
 describe("other render paths", () => {
   const input = "a();\nb(); // keep [!add] this\nc();\n";
 
