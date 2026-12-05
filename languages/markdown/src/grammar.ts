@@ -47,12 +47,16 @@
 //     terminates at end of line rather than at end of paragraph.
 //   - a link title may run over line breaks, as in commonmark, and ends
 //     before a blank line or a line that starts a fence, an atx heading, a
-//     setext underline, a thematic break or a list item that can interrupt a
-//     paragraph. an html block start and a `>` outside a block quote do not
-//     end it, though they end the paragraph in commonmark. a lone cr is not a
-//     line break in a title, as in the other inline states. on a title's next
-//     line a `>` after a tab is title text, though after a marker and a tab
-//     commonmark may read it as a nested marker.
+//     thematic break or a list item that can interrupt a paragraph. a setext
+//     underline and a `>` line end it only in a paragraph known to be outside
+//     any block quote or list item: one that starts at column 0 with no
+//     marker. in any other paragraph they are read as lazy text, so a setext
+//     underline inside the container, a `>` that opens a nested quote, and a
+//     `>` line after a list item do not end it, though they end the paragraph
+//     in commonmark. an html block start does not end it either. a lone cr is
+//     not a line break in a title, as in the other inline states. on a
+//     title's next line a `>` after a tab is title text, though after a
+//     marker and a tab commonmark may read it as a nested marker.
 //   - a link destination does not run over a line break, so a title on the
 //     line after it is paragraph text.
 //   - code span only recognises single backticks. multi-backtick runs like
@@ -122,9 +126,6 @@ const ESCAPE_CHARS = [
 ];
 
 const ESCAPE_RULE = match(ESCAPE_CHARS, TOKENS.escape);
-
-// hard line break via `\<newline>`. must come before the escape rule so
-// the `\` + `\n` pair wins over the literal escape patterns.
 
 // a tokenless pop never consumes, so a nested body unwinds and the line state emits the break
 const HARD_BREAK_UNWIND = on("\\\n", leave());
@@ -386,7 +387,9 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
   },
 };
 
-// the line states of a paragraph pick the block_start that reads its next line
+// hard line break via `\<newline>`. must come before the escape rule so
+// the `\` + `\n` pair wins over the literal escape patterns. the line
+// states of a paragraph pick the block_start that reads the next line
 const line_sub_rules = (next: string) => [
   match("\\\n", TOKENS.hard_break, goto(next)),
   ESCAPE_RULE,
