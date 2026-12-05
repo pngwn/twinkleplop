@@ -190,6 +190,8 @@ const titles = (suffix: "_c" | "_x" | "_line") => [
   match("'", TOKENS.url_title, enter(`title_single${suffix}`)),
 ];
 
+const ANGLE_ESCAPES = ["\\<", "\\>", "\\\\"];
+
 // a `(` title stays on its line, as in markdown: it is one only when its `)`
 // comes before the line break and before another `(`, and otherwise the `(`
 // is url text. `open` opens the title at the `(`, the probe takes nothing
@@ -224,9 +226,31 @@ function destination_states(
   };
   const quoted = suffix === "_c" ? `${names.body}_x` : undefined;
   const quote_rules = quoted === undefined ? [] : [match(['"', "'"], TOKENS.url, goto(quoted))];
+  // a destination in `<…>` may hold spaces, quotes and parens. it is one when
+  // its `>` comes on its line before another `<`, otherwise the `<` is url
+  // text as before. the probe takes nothing
+  const angle = `${names.start}_angle`;
   const states: Record<string, GrammarState> = {
     [names.start]: {
-      rules: [...end, ...spaces(), ...quote_rules, fallback(goto(names.body))],
+      rules: [
+        ...end,
+        ...spaces(),
+        on("<", enter(`${angle}_probe`)),
+        ...quote_rules,
+        fallback(goto(names.body)),
+      ],
+    },
+    [`${angle}_probe`]: {
+      mode: "probe",
+      rules: [on(ANGLE_ESCAPES), on(">", goto(angle)), on(["<", "\n", "\r"], goto(names.body))],
+    },
+    [angle]: {
+      rules: [
+        ...(space === null ? [on(WS)] : []),
+        ...inner,
+        match(">", TOKENS.url, goto(names.body)),
+        fallback({ token: TOKENS.url }),
+      ],
     },
   };
   for (const x of quoted === undefined ? [""] : ["", "_x"]) {

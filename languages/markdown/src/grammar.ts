@@ -255,6 +255,16 @@ const line_interrupts = (kind: LineKind) => [
   ...(kind === "lazy" ? [] : [on("=", enter("title_next_equals"))]),
 ];
 
+const ANGLE_ESCAPES = ["\\<", "\\>", "\\\\"];
+
+// reads a `<` destination up to its `>`, the probe takes nothing
+function angle_probe(angle: string, url: string): GrammarState {
+  return {
+    mode: "probe",
+    rules: [on(ANGLE_ESCAPES), on(">", goto(angle)), on(["<", "\n", "\r"], goto(url))],
+  };
+}
+
 // a `(` title stays on its line: it is one only when its `)` comes before
 // the line break and before another `(`, and otherwise the `(` is url text,
 // so a `(` title never runs over the lines after it. `open` opens the title
@@ -525,8 +535,23 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
     rules: [
       ...close_rules,
       match(DESTINATION_SPACE, TOKENS.url),
+      on("<", enter(`${prefix}angle_probe`)),
       ...quote_rules,
       fallback(goto(`${prefix}link_destination_body`)),
+    ],
+  };
+  // a destination in `<…>` may hold spaces, quotes and parens. it is one when
+  // its `>` comes on its line before another `<`, otherwise the `<` is url
+  // text as before. the probe takes nothing
+  states[`${prefix}angle_probe`] = angle_probe(
+    `${prefix}link_destination_angle`,
+    `${prefix}link_destination_body`,
+  );
+  states[`${prefix}link_destination_angle`] = {
+    rules: [
+      match(ANGLE_ESCAPES, TOKENS.url),
+      match(">", TOKENS.url, goto(`${prefix}link_destination_body`)),
+      fallback({ token: TOKENS.url }),
     ],
   };
   for (const x of quoted === undefined ? [""] : ["", "_x"]) {
