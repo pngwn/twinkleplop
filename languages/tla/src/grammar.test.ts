@@ -222,6 +222,14 @@ describe("names", () => {
     expect(of_type(input, "identifier")).toEqual(["Op", "Op", "1st", "v", "A", "A"]);
   });
 
+  // SANY's IdPrefixElement is a name, its arguments, then `!`, so `I(x)!Op`
+  // names an instance with arguments, and `F(x)!1` selects a subexpression
+  it("styles a name with arguments before ! and a name as namespace", () => {
+    const input = "v == I(x)!Op /\\ J(a, (b)) (* c *) !Op /\\ F(x)!1 /\\ G(x)!_1 /\\ f(x) !! y";
+    expect(of_type(input, "namespace")).toEqual(["I", "J"]);
+    expect(of_type(input, "function")).toEqual(["v", "F", "G", "f"]);
+  });
+
   it("styles the module names after EXTENDS and INSTANCE as namespace", () => {
     const extend = "EXTENDS Naturals, TLC,\n  Sequences (* c *) , Bags \\* d\nVARIABLES x";
     expect(of_type(extend, "namespace")).toEqual(["Naturals", "TLC", "Sequences", "Bags"]);
