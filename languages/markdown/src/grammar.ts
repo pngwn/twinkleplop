@@ -236,8 +236,8 @@ function break_states(name: string, char: string, ends_at_one: boolean) {
 // list item is title text, so the title goes on, as it did before titles
 // ended. after a destination that holds a quote ("strict") the title is one
 // that did not run there before, so it ends at every line that ends the
-// paragraph in either reading: a setext underline, a `>` line and any list
-// item, empty or ordered from any number
+// paragraph in either reading: a setext underline, a `>` line, any list
+// item, empty or ordered from any number, and what may start an html block
 type LineKind = "top" | "lazy" | "strict";
 const line_interrupts = (kind: LineKind) => [
   on("```", goto("title_next_fence")),
@@ -249,7 +249,9 @@ const line_interrupts = (kind: LineKind) => [
   kind === "strict"
     ? on(["* ", "*\t", "*\n", "*\r", "+ ", "+\t", "+\n", "+\r"], goto("title_end"))
     : on(["* ", "*\t", "+ ", "+\t", "1. ", "1.\t", "1) ", "1)\t"], goto("title_next_item")),
-  ...(kind === "strict" ? [on(DIGIT, enter("title_next_ordered"))] : []),
+  ...(kind === "strict"
+    ? [on(DIGIT, enter("title_next_ordered")), on("<", enter("title_next_html"))]
+    : []),
   on("*", enter("title_next_star_1")),
   on("_", enter("title_next_under_1")),
   ...(kind === "lazy" ? [] : [on("=", enter("title_next_equals"))]),
@@ -390,6 +392,12 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
     fallback: "title_eof_end",
     rules: [fallback(enter("title_line_start_q"))],
   },
+  // `<` and a letter, `/`, `!` or `?` may start an html block
+  title_next_html: {
+    mode: "probe",
+    fallback: "title_eof_end",
+    rules: [on([LETTER, "/", "!", "?"], goto("title_end")), fallback(enter("title_line_start_q"))],
+  },
   // the digits of an ordered list marker
   title_next_ordered: {
     mode: "probe",
@@ -526,10 +534,10 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
   // (`("t")`, the destination is `"t"`), is url text. a lone cr is url text
   // that may come before a title, as a space
   const close_rules = [match(")", TOKENS.url_link, leave()), on("\n", leave())];
-  // in a paragraph that may be in a block quote or list item, a quote in the
-  // destination moves to the _x states. the title after them ends at every
-  // line that may end the paragraph (see line_interrupts)
-  const quoted = prefix === "c_" ? `${prefix}link_destination_body_x` : undefined;
+  // in a paragraph, a quote in the destination moves to the _x states. the
+  // title after them ends at every line that may end the paragraph (see
+  // line_interrupts)
+  const quoted = prefix === "h_" ? undefined : `${prefix}link_destination_body_x`;
   const quote_rules = quoted === undefined ? [] : [match(['"', "'"], TOKENS.url, goto(quoted))];
   states[`${prefix}link_destination`] = {
     rules: [

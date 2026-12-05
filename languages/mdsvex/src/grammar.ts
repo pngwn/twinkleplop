@@ -111,6 +111,7 @@ const MARKDOWN_STATES = [
   "title_next_item",
   "title_next_hash",
   "title_next_ordered",
+  "title_next_html",
   "title_next_equals",
   "title_next_equals_tail",
   ...["dash", "lazy_dash", "star", "under"].flatMap((name) =>
