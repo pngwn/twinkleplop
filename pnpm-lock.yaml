@@ -250,6 +250,12 @@ importers:
         specifier: workspace:*
         version: link:../../lib/core
 
+  languages/tla-cfg:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+
   languages/toml:
     dependencies:
       '@twinkleplop/core':

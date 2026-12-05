@@ -1,0 +1,82 @@
+import { describe, it, expect, test } from "vitest";
+import { tokenize as core_tokenize } from "@twinkleplop/core";
+import { verify } from "@twinkleplop/core/compile";
+import { grammar, raw_grammar, language } from "./index.js";
+import fs from "node:fs";
+import path from "node:path";
+
+const test_dir = path.join(import.meta.dirname, "..", "test");
+const snapshots = import.meta.glob("../test/*.output.js", { eager: true }) as Record<
+  string,
+  { test: { type: string; start: number; end: number; match: string }[] }
+>;
+
+function get_tokens(input: string) {
+  const result = core_tokenize(input, grammar);
+  const tokens = [];
+  for (let i = 0; i < result.tokens.length; i += 3) {
+    const type = result.token_types[result.tokens[i]];
+    const start = result.tokens[i + 1];
+    const end = result.tokens[i + 2];
+    tokens.push({ type, start, end, match: input.slice(start, end) });
+  }
+  return tokens;
+}
+const of_type = (input: string, type: string) =>
+  get_tokens(input)
+    .filter((t) => t.type === type)
+    .map((t) => t.match);
+
+describe("TLC config grammar", () => {
+  test("verify", () => expect(verify(raw_grammar)).toEqual([]));
+
+  for (const file of fs.readdirSync(test_dir).filter((f) => f.endsWith(".cfg"))) {
+    it(`tokenizes ${file}`, () => {
+      const input = fs.readFileSync(path.join(test_dir, file), "utf8");
+      const base = file.slice(0, file.lastIndexOf("."));
+      expect(get_tokens(input)).toEqual(snapshots[`../test/${base}.output.js`].test);
+    });
+  }
+
+  it("renders html through language()", () => {
+    expect(language()("INIT Init")).toContain('<span class="tok keyword">INIT</span>');
+  });
+
+  it("styles the name a constant line sets", () => {
+    const input = "CONSTANTS\n  N = 3  M=M  Op <- Impl\n  a1=a1  a2=a2";
+    expect(of_type(input, "constant")).toEqual(["N", "M", "Op", "a1", "a2"]);
+    expect(of_type(input, "identifier")).toEqual(["M", "Impl", "a1", "a2"]);
+  });
+
+  it("styles keywords only as whole words", () => {
+    expect(of_type("INIT Init INITx NEXT_ CHECK_DEADLOCK TRUE", "keyword")).toEqual([
+      "INIT",
+      "CHECK_DEADLOCK",
+    ]);
+  });
+
+  it("nests block comments and ends line comments at every line end", () => {
+    expect(of_type("(* a (* b *) c *) INIT", "keyword")).toEqual(["INIT"]);
+    for (const eol of ["\n", "\r\n", "\r"]) {
+      expect(of_type(`\\* note${eol}INIT Init`, "keyword")).toEqual(["INIT"]);
+      expect(of_type(`X = "open${eol}INIT Init`, "keyword")).toEqual(["INIT"]);
+    }
+  });
+
+  it("reads a word that starts with digits as a name", () => {
+    expect(of_type("N = 12 + 3rd", "number")).toEqual(["12"]);
+  });
+
+  it("tokenizes the tail after 300 of every construct", () => {
+    const unit = 'CONSTANT N = {"a\\"", 1} (* c (* d *) *) \\* e\nINIT Init\n';
+    const input = `${unit.repeat(300)}CHECK_DEADLOCK FALSE`;
+    expect(
+      get_tokens(input)
+        .slice(-2)
+        .map((t) => [t.type, t.match]),
+    ).toEqual([
+      ["keyword", "CHECK_DEADLOCK"],
+      ["boolean", "FALSE"],
+    ]);
+  });
+});
