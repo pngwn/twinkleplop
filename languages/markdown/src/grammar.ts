@@ -263,7 +263,7 @@ const line_interrupts = (kind: LineKind) => [
 // paragraph. in one that may be at the top level, an empty one is lazy text
 const container_item_ends = () => [
   on(["* ", "*\t", "*\n", "*\r", "+ ", "+\t", "+\n", "+\r"], goto("title_end")),
-  on(DIGIT, enter("title_next_ordered")),
+  on(DIGIT, enter("title_next_ordered_m")),
 ];
 
 const ANGLE_ESCAPES = ["\\<", "\\>", "\\\\"];
@@ -443,6 +443,16 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
       on(DIGIT),
       on([". ", ".\t", ".\n", ".\r", ") ", ")\t", ")\n", ")\r"], goto("title_end")),
       fallback(enter("title_line_start_q")),
+    ],
+  },
+  // the same after no `>`, the line's spaces join the title
+  title_next_ordered_m: {
+    mode: "probe",
+    fallback: "title_eof_end",
+    rules: [
+      on(DIGIT),
+      on([". ", ".\t", ".\n", ".\r", ") ", ")\t", ")\n", ")\r"], goto("title_end")),
+      fallback(enter("title_line_start")),
     ],
   },
   // an empty list item does not interrupt a paragraph
