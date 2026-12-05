@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { tokenize as core_tokenize } from "@twinkleplop/core";
 import { grammar, language, tokenize } from "./index.js";
 
+// the docs and the lab read input through tokenize
+const read = tokenize();
+
 // seeded, so a failure names the input that made it
 function random(seed: number) {
   return () => {
@@ -158,7 +161,7 @@ function reference_extents(input: string) {
 
 function extents(input: string) {
   const out = new Array<string>(input.length).fill("code");
-  const result = core_tokenize(input, grammar);
+  const result = read(input);
   for (let t = 0; t < result.tokens.length; t += 3) {
     const type = result.token_types[result.tokens[t]];
     const kind = type === "comment" ? "comment" : type.startsWith("string") ? "string" : "code";
@@ -183,7 +186,7 @@ describe("fuzz", () => {
   it("never throws, and keeps tokens in order and the text unchanged", () => {
     for (let seed = 1; seed <= 400; seed++) {
       const input = generate(random(seed), 1 + (seed % 120));
-      const result = core_tokenize(input, grammar);
+      const result = read(input);
       let end = 0;
       for (let t = 0; t < result.tokens.length; t += 3) {
         const start = result.tokens[t + 1];
@@ -228,7 +231,7 @@ describe("fuzz", () => {
       const eol = ["\n", "\r\n", "\r"][seed % 3];
       for (const opener of ['"open', "\\* open"]) {
         const input = `${prefix}${eol}a == ${opener}${eol}Next == TRUE`;
-        const tail = core_tokenize(input, grammar);
+        const tail = read(input);
         const n = tail.tokens.length;
         const last = [n - 9, n - 6, n - 3].map((t) => tail.token_types[tail.tokens[t]]);
         expect([seed, opener, last]).toEqual([seed, opener, ["function", "operator", "boolean"]]);
@@ -321,7 +324,7 @@ const NEUTRAL = [
 function piece_kinds(pieces: string[]) {
   const input = pieces.join("");
   const kinds = new Array<string>(input.length).fill("plain");
-  const result = core_tokenize(input, grammar);
+  const result = read(input);
   for (let t = 0; t < result.tokens.length; t += 3) {
     for (let k = result.tokens[t + 1]; k < result.tokens[t + 2]; k++) {
       kinds[k] = result.token_types[result.tokens[t]];
@@ -384,7 +387,7 @@ describe("plus cal", () => {
       const algorithm = seed % 2 ? P : C;
       const input = `(*${prose()} ${algorithm} ${prose(PROSE.filter((w) => w !== "a:"))} *)\nInit == TRUE`;
       const labels = [];
-      const result = core_tokenize(input, grammar);
+      const result = read(input);
       for (let t = 0; t < result.tokens.length; t += 3) {
         const text = input.slice(result.tokens[t + 1], result.tokens[t + 2]);
         if (result.token_types[result.tokens[t]] === "label") labels.push(text.replace(/\s/g, ""));
@@ -447,7 +450,7 @@ describe("comment ends in plus cal", () => {
       }
       // `self` is a keyword in an algorithm and a plain name after it
       const input = `${text.slice(0, cut)}${" *)".repeat(depth)}\nInit == self`;
-      const result = core_tokenize(input, grammar);
+      const result = read(input);
       const n = result.tokens.length;
       const last = [n - 9, n - 6, n - 3].map((t) => result.token_types[result.tokens[t]]);
       expect([seed, input, last]).toEqual([seed, input, ["function", "operator", "identifier"]]);
@@ -472,7 +475,7 @@ describe("comment ends in plus cal", () => {
       };
       const input = `(* --algorithm A { ${block(0)} } *)`;
       const found = [];
-      const result = core_tokenize(input, grammar);
+      const result = read(input);
       for (let t = 0; t < result.tokens.length; t += 3) {
         if (result.token_types[result.tokens[t]] === "label") {
           found.push(input.slice(result.tokens[t + 1], result.tokens[t + 2]));
@@ -492,7 +495,7 @@ describe("spec tokens", () => {
       for (let i = Math.floor(rand() * 6); i > 0; i--) gap += GAP[Math.floor(rand() * GAP.length)];
       const define = seed % 2 ? "==" : "≜";
       const input = `Inst ${define}${gap || " "}INSTANCE M`;
-      const result = core_tokenize(input, grammar);
+      const result = read(input);
       expect([seed, input, result.token_types[result.tokens[0]]]).toEqual([
         seed,
         input,
@@ -520,7 +523,7 @@ describe("spec tokens", () => {
       const want = STEP.map((re) => re.exec(step)?.[0] ?? "").reduce((a, b) =>
         b.length > a.length ? b : a,
       );
-      const result = core_tokenize(`${step} x`, grammar);
+      const result = read(`${step} x`);
       expect([seed, step, result.token_types[result.tokens[0]], result.tokens[2]]).toEqual([
         seed,
         step,
@@ -544,7 +547,7 @@ describe("spec tokens", () => {
         k++;
       }
       const got = new Array<string>(input.length).fill("none");
-      const result = core_tokenize(input, grammar);
+      const result = read(input);
       for (let t = 0; t < result.tokens.length; t += 3) {
         for (let k = result.tokens[t + 1]; k < result.tokens[t + 2]; k++) {
           got[k] = result.token_types[result.tokens[t]];
@@ -572,7 +575,7 @@ describe("spec tokens", () => {
       const want: string[] = [];
       const got: string[] = [];
       const kinds = new Array<string>(input.length).fill("none");
-      const result = core_tokenize(input, grammar);
+      const result = read(input);
       for (let t = 0; t < result.tokens.length; t += 3) {
         for (let k = result.tokens[t + 1]; k < result.tokens[t + 2]; k++) {
           kinds[k] = result.token_types[result.tokens[t]];
@@ -617,7 +620,7 @@ describe("spec tokens", () => {
       const gap = /^[ \t\n\r]*/.exec(input.slice(at))![0].length;
       if (!/[A-Za-z]/.test(input[at + gap])) continue;
       checked++;
-      const result = core_tokenize(input, grammar);
+      const result = read(input);
       let first = -1;
       for (let t = 0; t < result.tokens.length && first < 0; t += 3) {
         if (result.token_types[result.tokens[t]] === "namespace") first = result.tokens[t + 1];
@@ -637,7 +640,7 @@ describe("spec tokens", () => {
       for (let i = 1 + (seed % 20); i > 0; i--) between += PARTS[Math.floor(rand() * PARTS.length)];
       const first = "---- MODULE A ----\n---- MODULE N ----\ny == 2\n====\nx == 1\n====";
       const input = `${first}\n${between}\n---- MODULE B ----\nz == 1\n====`;
-      const result = core_tokenize(input, grammar);
+      const result = read(input);
       const tokens = [];
       for (let t = 0; t < result.tokens.length; t += 3) {
         if (result.tokens[t + 1] < first.length) continue;
@@ -714,12 +717,11 @@ describe("linear time", () => {
 // core's state stack holds 256 states, and a pop past them lands in the first
 // state, so the tail after a deeper nest must still read in linear time
 describe("past the state stack", () => {
-  const run = tokenize();
   const time = (input: string) => {
     let best = Infinity;
     for (let i = 0; i < 3; i++) {
       const start = performance.now();
-      run(input);
+      read(input);
       best = Math.min(best, performance.now() - start);
     }
     return best;

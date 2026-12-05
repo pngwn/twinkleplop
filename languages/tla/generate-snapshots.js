@@ -1,5 +1,4 @@
-import { tokenize } from "@twinkleplop/core";
-import { grammar } from "./dist/index.js";
+import { tokenize } from "./dist/index.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -10,8 +9,11 @@ const input_files = files
   .filter((file) => file.endsWith(".tla"))
   .map((file) => [file, fs.readFileSync(path.join(test_dir, file), "utf-8")]);
 
+// as the docs and the lab read it
+const read = tokenize();
+
 function get_tokens(input) {
-  const result = tokenize(input, grammar);
+  const result = read(input);
   const tokens = [];
   for (let i = 0; i < result.tokens.length / 3; i++) {
     const type = result.token_types[result.tokens[i * 3]];

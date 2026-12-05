@@ -1,7 +1,6 @@
 import { describe, it, expect, test } from "vitest";
-import { tokenize as core_tokenize } from "@twinkleplop/core";
 import { verify } from "@twinkleplop/core/compile";
-import { grammar, raw_grammar, language } from "./index.js";
+import { raw_grammar, language, tokenize } from "./index.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -11,8 +10,11 @@ const snapshots = import.meta.glob("../test/*.output.js", { eager: true }) as Re
   { test: { type: string; start: number; end: number; match: string }[] }
 >;
 
+// the docs and the lab read input through tokenize
+const read = tokenize();
+
 function get_tokens(input: string) {
-  const result = core_tokenize(input, grammar);
+  const result = read(input);
   const tokens = [];
   for (let i = 0; i < result.tokens.length; i += 3) {
     const type = result.token_types[result.tokens[i]];
