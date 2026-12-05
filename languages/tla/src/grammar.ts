@@ -703,10 +703,12 @@ export default define_grammar({
     dashes_gap: {
       rules: [on(" "), keyword(["MODULE"], goto("module_name")), fallback(leave())],
     },
-    // SANY skips line ends before the name and reads `----` and any dashes after it
+    // SANY skips line ends and comments before the name and reads `----` and
+    // any dashes after it
     module_name: {
       rules: [
         on(SPACE),
+        ...COMMENTS,
         match(WORD, TOKENS.namespace, goto("module_name_rest")),
         fallback(goto("module")),
       ],
@@ -717,6 +719,7 @@ export default define_grammar({
     module_tail: {
       rules: [
         on(SPACE),
+        ...COMMENTS,
         match("----", TOKENS.comment, goto("module_dashes")),
         fallback(goto("module")),
       ],
