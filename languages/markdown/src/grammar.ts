@@ -171,15 +171,14 @@ const LINE_BREAKS = ["\r\n", "\n"];
 const SPACE = [" ", "\t"];
 const DESTINATION_SPACE = [...SPACE, "\r"];
 
-// `next` reads the line after a line break, a title without one ends at a
-// line break or a lone cr. with `next` a lone cr is title text, as it is no
-// line break for the inline states here
+// `next` reads the line after a line break, a title without one ends there.
+// a lone cr is title text, as it is no line break for the inline states here
 function title_body(close: string, next?: string): GrammarState {
   return {
     rules: [
       match(close, TOKENS.url_title, leave()),
       match("\\", TOKENS.url_title, enter("title_escape")),
-      next === undefined ? on(EOL, leave()) : on(LINE_BREAKS, enter(next)),
+      next === undefined ? on(LINE_BREAKS, leave()) : on(LINE_BREAKS, enter(next)),
       fallback({ token: TOKENS.url_title }),
     ],
   };

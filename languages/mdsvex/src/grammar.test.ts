@@ -741,10 +741,6 @@ describe("quotes end where they should", () => {
     expect(titles(`[a](/u "t\n${line}`)).toEqual(['"t']);
   });
 
-  it("a title in a heading ends at a lone cr", () => {
-    expect(titles("# [a](/u 't\r#")).toEqual(["'t"]);
-  });
-
   it.each(
     ["#", "##", "###", "####", "#####", "######"].flatMap((hashes) =>
       [
