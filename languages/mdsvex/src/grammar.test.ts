@@ -832,4 +832,11 @@ describe("quotes end where they should", () => {
     }
     expect(type_at(input.lastIndexOf(")"))).toMatch(/url_link/);
   });
+
+  it.each([["# \r\nq *b*"], ["# \nq *b*"], ["### \r\nq *b*"]])(
+    "an empty heading ends at its line break (%j)",
+    (input) => {
+      expect(from(input, input.indexOf("q"))).toEqual(pairs("q *b*"));
+    },
+  );
 });
