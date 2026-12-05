@@ -415,7 +415,17 @@ export interface CompoundComposeConfig {
   // each entry maps a (open marker type, close marker type) pair to a
   // style name. when an open token appears, the style name is pushed
   // onto the stack; when the matching close appears, popped.
-  styles: { open_type: string; close_type: string; style_name: string }[];
+  styles: {
+    open_type: string;
+    close_type: string;
+    style_name: string;
+    // the markers are delimiter runs, as commonmark emphasis, that may close
+    // as well as open (see compound_compose)
+    run?: boolean;
+    // a run opened inside this style never closes down past it, as emphasis
+    // in link text stays in the link
+    bounds?: boolean;
+  }[];
   // when true, finding a `\n` in the source gap between two tokens flushes
   // the entire style stack -- handles grammars that drop back to a block
   // state on newlines without emitting close markers.

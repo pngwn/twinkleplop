@@ -740,6 +740,13 @@ describe("emphasis of the same kind nests in emphasis (#220)", () => {
   });
 
   it.each([
+    ["__[](> '\n')****__", "eeeeeeeeeeeeeeeee"],
+    ["_a **** b_", "eeeeeeeeee"],
+  ])("a run that holds its own close keeps the style around it (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+
+  it.each([
     ['**see [d](/u "t\nz") and *it***', "eeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],
     ['*[](u "\n")*q**', "eeeeeeeeeee.ee"],
     ["_[](u '\n')<v>_", "eeeeeeeeeeeeee"],
