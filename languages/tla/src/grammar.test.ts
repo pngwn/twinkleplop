@@ -148,6 +148,13 @@ describe("names", () => {
     expect(of_type(input, "function")).toEqual(["C"]);
   });
 
+  it("looks for INSTANCE past comments nested four deep, and no deeper", () => {
+    const nest = (n: number) => `${"(* ".repeat(n)}x${" *)".repeat(n)}`;
+    expect(of_type(`A == ${nest(4)} INSTANCE M`, "namespace")).toEqual(["A"]);
+    expect(of_type(`A == ${nest(5)} INSTANCE M`, "namespace")).toEqual([]);
+    expect(of_type(`A == ${nest(300)} INSTANCE M\nB == 1`, "function")).toEqual(["A", "B"]);
+  });
+
   it("reads an operator definition across line ends", () => {
     const parts = (input: string) =>
       get_tokens(input)
