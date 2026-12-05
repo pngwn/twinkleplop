@@ -180,6 +180,7 @@ const PARAGRAPH_ENDS = [
 ];
 
 const EOL = ["\n", "\r"];
+const LINE_BREAKS = ["\r\n", "\n"];
 
 // a link title in a paragraph runs over line breaks, past the `>` markers of
 // its next lines, until a blank line or a line that starts a block,
@@ -387,7 +388,13 @@ const INTRAWORD = [
   match("|~~", TOKENS.strike_open, enter("strike_body")),
 ];
 
-function line_openers(context: string, word: string): GrammarRule[] {
+// `bracket` is the probe of a link, a heading line with a lone cr takes the
+// paragraph's links (see heading_line_probe)
+function line_openers(
+  context: string,
+  word: string,
+  bracket = `${context}bracket_probe`,
+): GrammarRule[] {
   return [
     on(ALNUM, goto(word)),
     COMMENT,
@@ -395,9 +402,9 @@ function line_openers(context: string, word: string): GrammarRule[] {
     on("<", enter(`${context}lt_probe`)),
     EXPRESSION,
     ...lookahead_openers(context),
-    image(context === "h_" ? "h_" : ""),
+    image(bracket === "h_bracket_probe" ? "h_" : ""),
     FOOTNOTE_REFERENCE,
-    on("[", enter(`${context}bracket_probe`)),
+    on("[", enter(bracket)),
     on("&", enter(`${context}amp_probe`)),
     on(":", enter(`${context}colon_probe`)),
     on("_", enter(`${context}under_probe`)),
@@ -763,7 +770,7 @@ export default define_grammar({
         match(
           HASHES.flatMap((hashes) => [`${hashes} `, `${hashes}\t`]),
           TOKENS.heading_marker,
-          goto("heading_body"),
+          goto("heading_start"),
         ),
         match(
           HASHES.map((hashes) => `${hashes}\n`),
@@ -781,6 +788,22 @@ export default define_grammar({
       ],
     },
 
+    // a lone cr is no line break here, so a heading runs on over it as one
+    // line, where a real parser starts a new line. a heading line with a lone
+    // cr reads its links as a paragraph does (heading_body_cr), so their
+    // titles go on over the line break, as they did before titles ended
+    heading_start: {
+      rules: [
+        on(LINE_BREAKS, goto("heading_body")),
+        on("\r", goto("heading_body_cr")),
+        fallback(enter("heading_line_probe")),
+      ],
+    },
+    heading_line_probe: {
+      mode: "probe",
+      fallback: "heading_body",
+      rules: [on(LINE_BREAKS, goto("heading_body")), on("\r", goto("heading_body_cr"))],
+    },
     heading_body: {
       rules: [
         on("\n", goto("block_start")),
@@ -791,6 +814,17 @@ export default define_grammar({
         fallback({ token: TOKENS.heading }),
       ],
     },
+    heading_body_cr: {
+      rules: [
+        on("\n", goto("block_start")),
+        HARD_BREAK,
+        ESCAPE_RULE,
+        ...INTRAWORD,
+        ...line_openers("h_", "heading_word_cr", "hc_bracket_probe"),
+        fallback({ token: TOKENS.heading }),
+      ],
+    },
+    hc_bracket_probe: bracket_probe("h_bracket_literal", "bracket_open"),
 
     inline_content: {
       rules: [
@@ -805,6 +839,7 @@ export default define_grammar({
 
     inline_word: word_state("inline_content", undefined, ["_", "*"]),
     heading_word: word_state("heading_body", TOKENS.heading, ["_", "*"]),
+    heading_word_cr: word_state("heading_body_cr", TOKENS.heading, ["_", "*"]),
     table_word: word_state("table_row", undefined, ["_", "*"]),
     under_word: word_state("under_body", TOKENS.italic, ["*"], "_"),
     star_word: word_state("star_body", TOKENS.bold, ["_"], "*"),

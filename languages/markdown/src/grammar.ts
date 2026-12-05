@@ -685,9 +685,19 @@ export default define_grammar({
     heading_space: {
       rules: [
         on("\n", goto("block_start")),
-        on([" ", "\t"], goto("heading_body")),
+        on([" ", "\t"], enter("heading_line_probe")),
         fallback(goto("inline_content")),
       ],
+    },
+
+    // a lone cr is no line break here, so a heading runs on over it as one
+    // line, where a real parser starts a new line. a heading line with a lone
+    // cr reads its links as a paragraph does (heading_body_cr), so their
+    // titles go on over the line break, as they did before titles ended
+    heading_line_probe: {
+      mode: "probe",
+      fallback: "heading_body",
+      rules: [on(LINE_BREAKS, goto("heading_body")), on("\r", goto("heading_body_cr"))],
     },
 
     // heading_body — inline content inside an atx heading. ends at \n.
@@ -701,6 +711,15 @@ export default define_grammar({
         ...LINE_SUB_RULES,
         ...link_openers("h_"),
         ...emph_openers("h_"),
+        fallback({ token: TOKENS.heading }),
+      ],
+    },
+    heading_body_cr: {
+      rules: [
+        on("\n", goto("block_start")),
+        ...LINE_SUB_RULES,
+        ...link_openers(""),
+        ...emph_openers(""),
         fallback({ token: TOKENS.heading }),
       ],
     },
