@@ -243,6 +243,18 @@ describe("names", () => {
     expect(of_type(input, "function")).toEqual(["F", "K", "L", "f", "a", "b"]);
   });
 
+  // SANY reads nothing after the module's ====
+  it("reads the parameters of a name no further than the module's footer", () => {
+    for (const head of ["", "---- MODULE A ----\n"]) {
+      for (const params of ["f(x\n====\n)", "f((x)\n====\n)", "f(x, (\n====\n))"]) {
+        for (const tail of [" == INSTANCE M", " :: x", " ≜ INSTANCE M"]) {
+          const input = head + params + tail;
+          expect([input, of_type(input, "function")]).toEqual([input, ["f"]]);
+        }
+      }
+    }
+  });
+
   it("styles the name before ≜ INSTANCE as namespace, as before == INSTANCE", () => {
     expect(of_type("M ≜ INSTANCE N", "namespace")).toEqual(["M", "N"]);
     expect(of_type("M == INSTANCE N", "namespace")).toEqual(["M", "N"]);
