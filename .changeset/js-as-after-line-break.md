@@ -4,4 +4,4 @@
 "@twinkleplop/tsx": patch
 ---
 
-`as` and `satisfies` at the start of a line after a finished expression now read as names, as TypeScript reads them. In import and export lists, `export as namespace` and mapped types they stay keywords.
+`as` and `satisfies` after a line break now read as names after a finished expression, as TypeScript reads them, and stay keywords in import and export lists.
