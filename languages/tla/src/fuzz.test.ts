@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { tokenize as core_tokenize } from "@twinkleplop/core";
-import { grammar, language } from "./index.js";
+import { grammar, language, tokenize } from "./index.js";
 
 // seeded, so a failure names the input that made it
 function random(seed: number) {
@@ -708,5 +708,39 @@ describe("linear time", () => {
       expect(four / one).toBeLessThan(4.2);
       expect(sixteen / one).toBeLessThan(16.5);
     });
+  }
+});
+
+// core's state stack holds 256 states, and a pop past them lands in the first
+// state, so the tail after a deeper nest must still read in linear time
+describe("past the state stack", () => {
+  const run = tokenize();
+  const time = (input: string) => {
+    let best = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const start = performance.now();
+      run(input);
+      best = Math.min(best, performance.now() - start);
+    }
+    return best;
+  };
+  const tail = "a b ".repeat(4000);
+  const shapes: Record<string, (depth: number) => string> = {
+    comments: (d) => "(*".repeat(d) + "*)".repeat(d) + tail,
+    comments_in_a_module: (d) => "---- MODULE A ----\n" + "(*".repeat(d) + "*)".repeat(d) + tail,
+    comments_after_prose: (d) =>
+      "prose\n---- MODULE A ----\n" + "(*".repeat(d) + "*)".repeat(d) + tail,
+    modules: (d) => "---- MODULE A ----\n".repeat(d) + "====\n".repeat(d) + tail,
+    braces: (d) => "(* --algorithm a {\n" + "{ ".repeat(d) + "} ".repeat(d) + tail,
+    p_syntax_braces: (d) => "(* --algorithm a\nbegin\n" + "{ ".repeat(d) + "} ".repeat(d) + tail,
+    comments_in_an_algorithm: (d) =>
+      "(* --algorithm a {\n" + "(*".repeat(d) + "*)".repeat(d) + tail,
+  };
+  for (const [name, shape] of Object.entries(shapes)) {
+    for (const depth of [256, 300]) {
+      it(`reads the tail after ${depth} nested ${name.replace(/_/g, " ")} in linear time`, () => {
+        expect(time(shape(depth))).toBeLessThan(10 * time(shape(10)) + 10);
+      });
+    }
   }
 });
