@@ -12,14 +12,20 @@
  *   - a header has only spaces between its dashes and MODULE (BEGIN_MODULE)
  *   - input without a header is read as module body, so a fragment highlights
  *   - modules nest, each `====` closes the innermost one
+ *   - comments may come before the module name and the dashes after it, as
+ *     SANY skips them between any two tokens
  *   - a run of four or more dashes is a separator and styles as a comment
  *
  * names
  *   - `Name ==` and `Name ≜` define, `Name(` applies, both style as function,
- *     as does `f` in `f[x \in S] ==` when the brackets hold no other bracket
- *   - `Name == INSTANCE` and `Name ≜ INSTANCE`, also with line ends and
- *     comments before INSTANCE, and `Name!` style as namespace, `x'` and `@` as
- *     variable, `field |->` and `field :` after `[` or `,` as property
+ *     as does `f` in `f[x \in S] ==` when the brackets hold no other bracket.
+ *     line ends and comments may come before the `==`
+ *   - `Name == INSTANCE` and `Name(x) == INSTANCE`, as both define an instance
+ *     (ModuleDefinition), also with line ends and comments before INSTANCE,
+ *     and `Name!` style as namespace, `x'` and `@` as variable, `field |->`
+ *     and `field :` after `[` or `,` as property
+ *   - `Name ::` and `Name(x) ::` style the name as label, a TLA+2 label, as
+ *     `::` follows nothing else
  *   - `WF_` and `SF_` are keywords and the subscript after them a plain name
  *   - `BOOLEAN` and `STRING` are built-in constants, `TRUE` and `FALSE` boolean
  *   - an operator definition is `a op b ==`, `-. a ==` or `a op ==`, with an
@@ -62,8 +68,8 @@
  *     ends it and the rest reads as code from the start state, which reads
  *     no further than one dash group, so the rest still takes linear time
  *   - the compiled grammar alone reads text before a header as code
- *   - the look-ahead from `Name ==` to INSTANCE passes comments nested at
- *     most four deep
+ *   - a look-ahead passes comments nested at most four deep, and parameters
+ *     nested one level, so `I` in `I(F(G(_))) == INSTANCE M` styles as function
  */
 import {
   ALNUM,
