@@ -68,6 +68,9 @@ describe("a marker inside a block comment", () => {
     ["/* [!add] */ f()", "f()"],
     ["  /* [!add] */ f()", "  f()"],
     ["\t/* [!add] */\tf()", "\tf()"],
+    // the hidden start of a continuation line is its indentation and stays
+    ["a(); /* [!add]\n  */ b();", "a();\n  b();"],
+    ["a(); /* [!add]\n    */b();", "a();\n    b();"],
   ])("%j shows %j", (input, expected) => {
     expect(shown(input)).toBe(expected);
   });
