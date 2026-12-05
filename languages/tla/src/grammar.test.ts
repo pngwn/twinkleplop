@@ -236,6 +236,13 @@ describe("names", () => {
     expect(parts("f (* c *) + g /\\ h \\* d\n x /\\ a \\oplus (* e *) b")).toEqual([]);
   });
 
+  // TLA+2 labels, a `::` always follows a label (tla+.jj, COLONCOLON)
+  it("styles the name before :: as label, with or without parameters", () => {
+    const input = "Inv == P0:: x > 0 /\\ L(a, b) :: a\nT == <<a, L1 ∷ b>> /\\ M (* c *) :: c";
+    expect(of_type(input, "label")).toEqual(["P0", "L", "L1", "M"]);
+    expect(of_type(input, "function")).toEqual(["Inv", "T"]);
+  });
+
   it("reads an operator definition across line ends", () => {
     const parts = (input: string) =>
       get_tokens(input)
@@ -862,7 +869,7 @@ describe("plus cal", () => {
   it("does not take a bound or a field for a label", () => {
     const c =
       "(* --algorithm A {\n x := { y : y \\in S }; z := [a : S];\n w := { <<u, v>> : <<u, v>> ∈ T };\n q :: r;\n} *)";
-    expect(of_type(c, "label")).toEqual([]);
+    expect(of_type(c, "label")).toEqual(["q"]);
   });
 });
 

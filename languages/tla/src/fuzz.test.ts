@@ -719,6 +719,7 @@ describe("linear time", () => {
     plus_cal_strings: '(* --algorithm A { l: print "(* \\* *)" \\* (* "\n *) } } *)\n',
     escapes: '"\\n\\q\\\\\\" ',
     comments_before_define: "f (* c *) a \\oplus (* d *) b \\* e\n x^+ (* f ",
+    expression_labels: "P0:: L(a, b) :: <<a, Q ∷ ",
     parameterized_instances: "I(x, F(_, _)) == INSTANCE M\nf(a(b(c, ",
   };
   // runs that need text around them, [before, unit, after]
