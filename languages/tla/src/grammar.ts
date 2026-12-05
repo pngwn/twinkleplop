@@ -434,46 +434,49 @@ const module_body = (footer: GrammarRule): GrammarState => ({
 // how deep the comments a look-ahead passes may nest
 const COMMENT_DEPTH = 4;
 
-// a look-ahead passes comments as SANY does between any two tokens. a probe
-// enters them and they return to it, one state per depth, so a comment
-// nested deeper ends the look-ahead with `deep`, and `*)` is read before the
-// state that returns
-const comment_probes = (
-  prefix: string,
+// a look-ahead passes comments as SANY does between any two tokens. each
+// state that reads past them has its own comment states, one per depth, that
+// go back to it, a comment nested deeper ends the look-ahead with `resolve`.
+// they never pop, as past the 256 states the stack holds a pop would land in
+// the start state, which reads the same word and starts the same look-ahead
+const comment_probe = (
+  name: string,
   fallback_state: string,
-  deep: Partial<GrammarRule>,
+  resolve: Resolve,
+  rules: GrammarRule[],
 ): Record<string, GrammarState> => ({
-  [`${prefix}_line`]: probe(fallback_state, [on(LINE_END, leave())]),
-  [`${prefix}_end`]: probe(fallback_state, [fallback(leave())]),
+  [name]: probe(fallback_state, [
+    on("\\*", goto(`${name}_line`)),
+    on("(*", goto(`${name}_1`)),
+    ...rules,
+  ]),
+  // goto on one character does not consume it, the line end is read as space
+  [`${name}_line`]: probe(fallback_state, [on(LINE_END, goto(name))]),
   ...Object.fromEntries(
     Array.from({ length: COMMENT_DEPTH }, (_, i) => [
-      `${prefix}_${i + 1}`,
+      `${name}_${i + 1}`,
       probe(fallback_state, [
-        on("*)", goto(i ? `${prefix}_${i}` : `${prefix}_end`)),
-        on("(*", i + 1 < COMMENT_DEPTH ? goto(`${prefix}_${i + 2}`) : deep),
+        on("*)", goto(i ? `${name}_${i}` : name)),
+        on("(*", i + 1 < COMMENT_DEPTH ? goto(`${name}_${i + 2}`) : resolve(fallback_state)),
       ]),
     ]),
   ),
 });
-const pass_comments = (prefix: string) => [
-  on("\\*", enter(`${prefix}_line`)),
-  on("(*", enter(`${prefix}_1`)),
-];
+
+type Resolve = (state: string) => Partial<GrammarRule>;
 
 // a probe that reads `op b ==` after a word, or `b ==` after a prefix operator,
-// past comments (the `skip` probes)
+// past comments
 const operand_probes = (
   name: string,
-  resolve: (state: string) => Partial<GrammarRule>,
+  resolve: Resolve,
   no: string,
   yes: string,
-  skip: string,
 ): Record<string, GrammarState> => {
   const end = [on("====", resolve(no)), on(DEFINE, resolve(yes)), fallback(resolve(no))];
   return {
-    [`${name}_operand_probe`]: probe(no, [
+    ...comment_probe(`${name}_operand_probe`, no, resolve, [
       on(SPACE),
-      ...pass_comments(skip),
       word_on(RESERVED, resolve(no)),
       on(["WF_", "SF_"], resolve(no)),
       on(START, goto(`${name}_operand_word_probe`)),
@@ -483,21 +486,16 @@ const operand_probes = (
       on(WORD),
       fallback(goto(`${name}_operand_end_probe`)),
     ]),
-    [`${name}_operand_end_probe`]: probe(no, [on(SPACE), ...pass_comments(skip), ...end]),
+    ...comment_probe(`${name}_operand_end_probe`, no, resolve, [on(SPACE), ...end]),
   };
 };
 
 // the word's kind depends on what follows it, so a probe reads ahead first.
 // a field probe runs where a record field can start, after `[` or `,`, and
 // replaces that position's state instead of returning to it
-type Resolve = (state: string) => Partial<GrammarRule>;
-
 const word_probes = (name: string, resolve: Resolve): Record<string, GrammarState> => {
-  // comments the look-ahead passes, where the name is plain or a function
-  const plain = `${name}_comment_probe`;
-  const definition = `${name}_definition_comment_probe`;
   const followers = [
-    ...pass_comments(plain),
+    on(SPACE),
     on("(", enter(`${name}_paren_probe`)),
     on("====", resolve("word_plain")),
     // enter, as a sideways move on one character (`≜`) does not consume it
@@ -522,13 +520,10 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
       on("'", resolve("word_variable")),
       fallback(goto(`${name}_gap_probe`)),
     ]),
-    [`${name}_gap_probe`]: probe("word_plain", [on(SPACE), ...followers]),
-    ...comment_probes(plain, "word_plain", resolve("word_plain")),
-    ...comment_probes(definition, "word_function", resolve("word_function")),
+    ...comment_probe(`${name}_gap_probe`, "word_plain", resolve, followers),
     // `M == INSTANCE N` names an instance, past line ends and comments
-    [`${name}_definition_probe`]: probe("word_function", [
+    ...comment_probe(`${name}_definition_probe`, "word_function", resolve, [
       on(SPACE),
-      ...pass_comments(definition),
       word_on(["INSTANCE"], resolve("word_namespace")),
       fallback(resolve("word_function")),
     ]),
@@ -543,9 +538,8 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
       on(")", enter(`${name}_paren_probe`)),
       on("(", resolve("word_function")),
     ]),
-    [`${name}_paren_close`]: probe("word_function", [
+    ...comment_probe(`${name}_paren_close`, "word_function", resolve, [
       on(SPACE),
-      ...pass_comments(definition),
       on("====", resolve("word_function")),
       on(DEFINE, enter(`${name}_definition_probe`)),
       on(["::", "∷"], resolve("word_label")),
@@ -558,9 +552,8 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
       on("]", enter(`${name}_bracket_close`)),
       on(["[", ...LINE_END], resolve("word_plain")),
     ]),
-    [`${name}_bracket_close`]: probe("word_plain", [
+    ...comment_probe(`${name}_bracket_close`, "word_plain", resolve, [
       on(SPACE),
-      ...pass_comments(plain),
       on("====", resolve("word_plain")),
       on(DEFINE, resolve("word_function")),
       fallback(resolve("word_plain")),
@@ -570,15 +563,14 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
       fallback(resolve("word_plain")),
     ]),
     // `x^+ ==` defines a postfix operator
-    [`${name}_postfix_probe`]: probe("word_plain", [
+    ...comment_probe(`${name}_postfix_probe`, "word_plain", resolve, [
       on(SPACE),
-      ...pass_comments(plain),
       on("====", resolve("word_plain")),
       on(DEFINE, resolve("postfix_definition")),
       fallback(resolve("word_plain")),
     ]),
     // `a \oplus b ==` defines an infix operator
-    ...operand_probes(`${name}_infix`, resolve, "word_plain", "infix_definition", plain),
+    ...operand_probes(`${name}_infix`, resolve, "word_plain", "infix_definition"),
   };
 };
 
@@ -1033,14 +1025,7 @@ export default define_grammar({
       ],
     },
     // `-. a ==` defines prefix minus, the one prefix operator a module can define
-    ...operand_probes(
-      "prefix",
-      enter,
-      "prefix_operator",
-      "prefix_definition",
-      "prefix_comment_probe",
-    ),
-    ...comment_probes("prefix_comment_probe", "prefix_operator", enter("prefix_operator")),
+    ...operand_probes("prefix", enter, "prefix_operator", "prefix_definition"),
     prefix_operator: { rules: [match("-.", TOKENS.operator, leave())] },
     prefix_definition: { rules: [match("-.", TOKENS.function, goto("operand"))] },
     operand: { rules: [on(SPACE), ...COMMENTS, match(WORD, TOKENS.parameter), fallback(leave())] },
