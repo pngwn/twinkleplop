@@ -692,4 +692,34 @@ describe("quotes end where they should", () => {
       [],
     );
   });
+  it.each([
+    ["[](' '\n>'", ["'"]],
+    ['[](" "\n> x\ny"', ['"']],
+    ['[](" "\n===\nx"', ['"']],
+    ["> [](' '\n*\nx'", ["'"]],
+    ["> [](' '\n2. y\nx'", ["'"]],
+    ['[a]: it\'s "t\n> x"', ['"t']],
+    ["[a](/u'x 't\n- - -\ny'", ["'t"]],
+  ])(
+    "a title after a destination that holds a quote ends at a line that may end its paragraph (%j)",
+    (input, expected) => {
+      expect(titles(input)).toEqual(expected);
+    },
+  );
+
+  it.each([['[a](/u "t\n*\nx")'], ['[a](/u "t\n===\nx")'], ['> [a](/u "t\n> u")']])(
+    "a title after a destination with no quote goes on over a line that may be lazy, as before (%j)",
+    (input) => {
+      const close = input.lastIndexOf(")");
+      expect(get_tokens(input).find((token) => token.start === close)?.type).toBe("url_link");
+    },
+  );
+
+  it.each([["#"], ["###"]])("a title ends before a `#` line at the end of input (%j)", (line) => {
+    expect(titles(`[a](/u "t\n${line}`)).toEqual(['"t']);
+  });
+
+  it("a title in a heading ends at a lone cr", () => {
+    expect(titles("# [a](/u 't\r#")).toEqual(["'t"]);
+  });
 });
