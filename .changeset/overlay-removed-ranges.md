@@ -1,5 +1,5 @@
 ---
-"@twinkleplop/core": patch
+"@twinkleplop/core": minor
 ---
 
-`OverlayResult` has an optional `removed_ranges`, pairs inside `skip_ranges` whose hidden bytes render with no width. `overlays()`, `visible_text()` and ranged renders keep them, and a `hide` item over one still renders at full width.
+`OverlayResult` has a new optional `removed_ranges`: sorted pairs of bytes that render with no width, which a marker inside a line uses to remove itself and the whitespace beside it.
