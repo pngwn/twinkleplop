@@ -992,7 +992,7 @@ describe("markdown link titles", () => {
             "x ![a](b.png ",
             ...(name === "mdsvex" ? ["[a]: /u "] : []),
           ),
-          fc.constantFrom(['"', '"'], ["'", "'"], ["(", ")"]),
+          fc.constantFrom(['"', '"'], ["'", "'"]),
           word,
           fc.constantFrom("\n", "\r\n", "\r"),
           fc.stringMatching(/^[ \t]{0,3}$/),
@@ -1005,6 +1005,40 @@ describe("markdown link titles", () => {
             expect(read(list.filter((token) => token.type === "url_title"))).toEqual([
               ["url_title", title],
             ]);
+          },
+        ),
+        params,
+      );
+    },
+  );
+});
+
+describe("markdown paren titles", () => {
+  test.each(TITLE_LANGUAGES)(
+    "%s: a paren title that does not close on its line is no title",
+    (name) => {
+      const language = run.get(name)!;
+      const text = body.map((value) => value.replace(/[()<]/g, ""));
+      fc.assert(
+        fc.property(
+          fc.constantFrom(
+            "",
+            "x ",
+            "> ",
+            "- ",
+            "  ",
+            "*",
+            ...(name === "mdsvex" ? ["[a]: /u "] : []),
+          ),
+          text,
+          fc.constantFrom("\n", "\r\n"),
+          text,
+          (head, first, eol, second) => {
+            const link = head === "[a]: /u " ? head : `${head}[a](/u `;
+            const input = `${link}(${first}${eol}${second})) after`;
+            expect(
+              tokens(language, input).filter((token) => token.type.includes("url_title")),
+            ).toEqual([]);
           },
         ),
         params,
