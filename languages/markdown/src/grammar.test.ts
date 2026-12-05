@@ -518,6 +518,13 @@ describe("link titles end where the paragraph ends", () => {
     },
   );
 
+  it.each([['- [a](/u " \n 0 ") after'], ['> [a](/u "t\n12x\nu") after']])(
+    "in a block quote or list item, a title over a line that starts with digits and no marker is one url_title (%j)",
+    (input) => {
+      expect(titles(input)).toEqual([input.slice(input.indexOf('"'), input.lastIndexOf('"') + 1)]);
+    },
+  );
+
   it.each([
     ['- \n[a](/u "t\n*\nx")'],
     ['>\n[a](/u "t\n*\nx")'],
