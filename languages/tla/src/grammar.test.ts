@@ -99,6 +99,24 @@ describe("modules", () => {
     expect(of_type("lead\n----MODULE Tight----\nx == 1", "namespace")).toEqual(["Tight"]);
   });
 
+  // BEGIN_MODULE ends at MODULE, so SANY reads `MODULEFoo` as MODULE and the name Foo
+  it("reads a name right after MODULE, as SANY does", () => {
+    expect(pairs("---- MODULEFoo ----\nx == 1\n====")).toEqual([
+      ["comment", "----"],
+      ["keyword", "MODULE"],
+      ["namespace", "Foo"],
+      ["comment", "----"],
+      ["function", "x"],
+      ["operator", "=="],
+      ["number", "1"],
+      ["comment", "===="],
+    ]);
+    expect(of_type("lead x\n----MODULES ----\ny == 1\n====", "namespace")).toEqual(["S"]);
+    expect(of_type("lead x\n----MODULES ----\ny == 1\n====", "identifier")).toEqual([]);
+    const nested = "---- MODULE A ----\n---- MODULEB ----\n====\n====";
+    expect(of_type(nested, "namespace")).toEqual(["A", "B"]);
+  });
+
   it("reads each module of a monolith file, and the text between them stays plain", () => {
     const input =
       "---- MODULE A ----\nx == 1\n====\nIF a\n---- CONFIG A ----\nINIT Init\n====\n---- MODULE B ----\ny == 2\n====";

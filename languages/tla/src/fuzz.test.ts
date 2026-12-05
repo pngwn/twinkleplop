@@ -647,7 +647,8 @@ describe("spec tokens", () => {
   });
 
   // SANY skips text until BEGIN_MODULE, "----" ("-")* (" ")* "MODULE", then
-  // reads the module name past spaces and line ends
+  // reads the module name past spaces and line ends. the token ends at
+  // MODULE, so a name may follow it with no space
   it("finds the first header and its name where SANY does", () => {
     const PARTS = [
       "-",
@@ -661,6 +662,7 @@ describe("spec tokens", () => {
       "x",
       "MODULE ",
       "MODULE\n",
+      "MODULE",
       "= ",
     ];
     let checked = 0;
