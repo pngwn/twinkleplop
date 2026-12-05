@@ -617,11 +617,21 @@ describe("linear time", () => {
     plus_cal_strings: '(* --algorithm A { l: print "(* \\* *)" \\* (* "\n *) } } *)\n',
     escapes: '"\\n\\q\\\\\\" ',
   };
-  for (const [name, unit] of Object.entries(units)) {
+  // runs that need text around them, [before, unit, after]
+  const framed: Record<string, [string, string, string]> = {
+    dashes_after_module: ["---- MODULE A ----\n====\n", "---- ", ""],
+    dashes_before_header: ["", "---- ", "\n---- MODULE A ----\n====\n"],
+  };
+  const cases: Record<string, [string, string, string]> = {
+    ...Object.fromEntries(Object.entries(units).map(([name, unit]) => [name, ["", unit, ""]])),
+    ...framed,
+  };
+  for (const [name, [before, unit, after]] of Object.entries(cases)) {
     it(`grows linearly on ${name}`, () => {
-      const one = steps(unit.repeat(64));
-      const four = steps(unit.repeat(256));
-      const sixteen = steps(unit.repeat(1024));
+      const run = (n: number) => steps(before + unit.repeat(n) + after);
+      const one = run(64);
+      const four = run(256);
+      const sixteen = run(1024);
       expect(four / one).toBeLessThan(4.2);
       expect(sixteen / one).toBeLessThan(16.5);
     });
