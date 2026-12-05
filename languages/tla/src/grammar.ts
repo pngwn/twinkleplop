@@ -504,12 +504,10 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
     on(DEFINE, enter(`${name}_definition_probe`)),
     on("!", enter(`${name}_namespace_probe`)),
     on("[", enter(`${name}_bracket_probe`)),
+    // a TLA+2 label, `::` follows nothing else
+    on(["::", "∷"], resolve("word_label")),
     ...(name === "field"
-      ? [
-          on(["|->", "↦"], resolve("word_property")),
-          on(["::", "∷"], resolve("word_plain")),
-          on(":", resolve("word_property")),
-        ]
+      ? [on(["|->", "↦"], resolve("word_property")), on(":", resolve("word_property"))]
       : []),
     // enter, as a sideways move on one character does not consume it
     on(POSTFIX, enter(`${name}_postfix_probe`)),
@@ -535,7 +533,7 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
       fallback(resolve("word_function")),
     ]),
     // `I(x) == INSTANCE M` defines an instance as `M == INSTANCE N` does
-    // (ModuleDefinition), the parameters nest one level for `F(_, _)`, and
+    // (ModuleDefinition), `P(x) ::` is a label, the parameters nest one level for `F(_, _)`, and
     // the scan stops at a deeper `(` so it stays linear
     [`${name}_paren_probe`]: probe("word_function", [
       on(")", enter(`${name}_paren_close`)),
@@ -550,6 +548,7 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
       ...pass_comments(definition),
       on("====", resolve("word_function")),
       on(DEFINE, enter(`${name}_definition_probe`)),
+      on(["::", "∷"], resolve("word_label")),
       fallback(resolve("word_function")),
     ]),
     // `f[x \in S] ==` defines f, the scan stops at any other bracket so it stays
@@ -1043,6 +1042,7 @@ export default define_grammar({
     prefix_definition: { rules: [match("-.", TOKENS.function, goto("operand"))] },
     operand: { rules: [on(SPACE), ...COMMENTS, match(WORD, TOKENS.parameter), fallback(leave())] },
     word_plain: word_state(TOKENS.identifier),
+    word_label: word_state(TOKENS.label),
     word_function: word_state(TOKENS.function),
     word_property: word_state(TOKENS.property),
     word_variable: word_state(TOKENS.variable, [match("'", TOKENS.variable, leave())]),
