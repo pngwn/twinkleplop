@@ -1,7 +1,7 @@
 import { describe, it, expect, test } from "vitest";
 import { tokenize } from "@twinkleplop/core";
 import { verify } from "@twinkleplop/core/compile";
-import { grammar, raw_grammar } from "./index.js";
+import { grammar, raw_grammar, tokenize as make_language } from "./index.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -839,4 +839,40 @@ describe("quotes end where they should", () => {
       expect(from(input, input.indexOf("q"))).toEqual(pairs("q *b*"));
     },
   );
+});
+
+describe("emphasis of the same kind nests in emphasis (#220)", () => {
+  const language = make_language();
+  // "e" marks a char with an emphasis class, "." one without
+  const emphasis = (input: string) => {
+    const result = language(input);
+    const marks = [...input].map(() => ".");
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (/\b(italic|bold|strike)\b/.test(result.token_types[result.tokens[i]])) {
+        marks.fill("e", result.tokens[i + 1], result.tokens[i + 2]);
+      }
+    }
+    return marks.join("");
+  };
+
+  it.each([
+    ["*a **b** c*", "eeeeeeeeeee"],
+    ["_a __b__ c_", "eeeeeeeeeee"],
+    ["_a ~b~ c_", "eeeeeeeee"],
+    ["_a *b* c_", "eeeeeeeee"],
+    ["*a _b_ c*", "eeeeeeeee"],
+  ])("emphasis keeps its style past a closed inner one (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+
+  it.each([
+    ['*a [b](/u "t\nz") [*c*](/v) d*', "eeeeeeeeeeeeeeeeeeeeeeeeeeeee"],
+    ['**see [d](/u "t\nz") and *it***', "eeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],
+    ['*[](u "\n")*q**', "eeeeeeeeeeeeee"],
+    ["*[](u '\n')[*]()*", "eeeeeeeeeeeeeeee"],
+    ['*a [d](/u "t\nz") x *c* y* end', "eeeeeeeeeeeeeeeeeeeeeeeee...."],
+    ['*a [d](/u "t\nz") _c_*', "eeeeeeeeeeeeeeeeeeeee"],
+  ])("emphasis after a title over two lines keeps its style (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
 });

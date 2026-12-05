@@ -688,3 +688,64 @@ describe("link titles end where the paragraph ends", () => {
     expect(type_at(input.lastIndexOf(")"))).toMatch(/url_link/);
   });
 });
+
+describe("emphasis of the same kind nests in emphasis (#220)", () => {
+  // "e" marks a char with an emphasis class, "." one without
+  const emphasis = (input: string) => {
+    const marks = [...input].map(() => ".");
+    for (const t of get_tokens(input)) {
+      if (/\b(italic|bold|strike)\b/.test(t.type)) marks.fill("e", t.start, t.end);
+    }
+    return marks.join("");
+  };
+
+  it.each([
+    ["_a *b* c_", "eeeeeeeee"],
+    ["*a _b_ c*", "eeeeeeeee"],
+    ["**a __b__ c**", "eeeeeeeeeeeee"],
+    ["__a **b** c__", "eeeeeeeeeeeee"],
+    ["# _a *b* c_", "..eeeeeeeee"],
+    ["> *a _b_ c*", "..eeeeeeeee"],
+  ])("emphasis keeps its style past a closed inner one (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+
+  it("an inner one keeps the italic class", () => {
+    const tokens = get_tokens("_a *b* c_");
+    for (const t of tokens) expect(t.type).toMatch(/\bitalic\b/);
+  });
+
+  it.each([
+    ["_[*em*](/u)_ x", "eeeeeeeeeeee.."],
+    ["[_a *b* c_](/u)", ".eeeeeeeee....."],
+    ["_[*b*](/u) c_", "eeeeeeeeeeeee"],
+    ["*[_b_](/u) c*", "eeeeeeeeeeeee"],
+    ["**[__b__](/u) c**", "eeeeeeeeeeeeeeeee"],
+    ["*[](u '\n')[*]()*", "eeeeeeeeeeeeeeee"],
+  ])("emphasis in or around a link keeps its style (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+
+  it.each([
+    ['_see [d](/u "t\nz") *it*_', "eeeeeeeeeeeeeeeeeeeeeeee"],
+    ['*a [d](/u "t\nz") _c_*', "eeeeeeeeeeeeeeeeeeeee"],
+    ['**a [d](/u "t\nz") x __c__ y**', "eeeeeeeeeeeeeeeeeeeeeeeeeeeee"],
+    ['*a [b](/u "t\nz") [*c*](/v) d*', "eeeeeeeeeeeeeeeeeeeeeeeeeeeee"],
+    ['_[d](/u "t\nz") *b* c_', "eeeeeeeeeeeeeeeeeeeee"],
+    ["*[d](/u 't\nz') _b_ c*", "eeeeeeeeeeeeeeeeeeeee"],
+    ['__[d](/u "t\nz") **b** c__', "eeeeeeeeeeeeeeeeeeeeeeeee"],
+    ['**[d](/u "t\r\nz") __b__ c**', "eeeeeeeeeeeeeeeeeeeeeeeeee"],
+  ])("emphasis after a title over two lines keeps its style (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+
+  it.each([
+    ['**see [d](/u "t\nz") and *it***', "eeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],
+    ['*[](u "\n")*q**', "eeeeeeeeeee.ee"],
+    ["_[](u '\n')<v>_", "eeeeeeeeeeeeee"],
+    ["_~~_ _", "eeeee."],
+    ["*_*本**", "eeeeee"],
+  ])("other runs read as before (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+});
