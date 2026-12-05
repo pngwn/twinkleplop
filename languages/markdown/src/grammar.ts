@@ -476,10 +476,20 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
     rules: [
       ...close_rules,
       match(DESTINATION_SPACE, TOKENS.url),
+      on(['"', "'", "("], goto(`${prefix}link_title`)),
+      fallback(goto(`${prefix}link_destination_body`)),
+    ],
+  };
+  // opens the title and reads what follows it: spaces and the `)`. any other
+  // text after a title makes the link no link, so the link ends there
+  states[`${prefix}link_title`] = {
+    rules: [
+      ...close_rules,
+      match(DESTINATION_SPACE, TOKENS.url),
       match('"', TOKENS.url_title, enter(`title_double${title}`)),
       match("'", TOKENS.url_title, enter(`title_single${title}`)),
       match("(", TOKENS.url_title, enter(`title_paren${title}`)),
-      fallback(goto(`${prefix}link_destination_body`)),
+      fallback(leave()),
     ],
   };
   return states;

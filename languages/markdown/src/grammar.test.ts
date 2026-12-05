@@ -447,8 +447,8 @@ describe("link titles end where the paragraph ends", () => {
   });
 
   it.each([
-    ['[a](/u "t" x) after', " x) after"],
-    ["[a](/u (t)\r\r## h", "\r## h"],
+    ['[a](/u "t" x) after', "x) after"],
+    ["[a](/u (t)\r\r## h", "## h"],
     ["[a](/u 't'x) after", "x) after"],
   ])("after a closed title only spaces and the `)` belong to the link (%j)", (input, rest) => {
     const cut = input.length - rest.length;

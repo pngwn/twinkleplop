@@ -184,9 +184,11 @@ const titles = (suffix: "_c" | "_line") => [
 
 // a destination: `start` right after the `(` or `:`, where a quote or paren
 // is url text, `body` in the url, and `space` after a space or tab, the only
-// place a title may start. `end` closes the link, `inner` is the rest
+// place a title may start. `end` closes the link, `inner` is the rest. a
+// link has `title`, which opens the title and then takes only spaces and the
+// end, any other text after a title makes the link no link
 function destination_states(
-  names: { start: string; body: string; space: string },
+  names: { start: string; body: string; space: string; title?: string },
   end: GrammarRule[],
   inner: GrammarRule[],
   suffix: "_c" | "_line",
@@ -207,8 +209,16 @@ function destination_states(
       rules: [...end, ...spaces(names.space), ...inner, fallback({ token: TOKENS.url })],
     },
     [names.space]: {
-      rules: [...end, ...spaces(), ...titles(suffix), fallback(goto(names.body))],
+      rules: [
+        ...end,
+        ...spaces(),
+        ...(names.title === undefined ? titles(suffix) : [on(['"', "'", "("], goto(names.title))]),
+        fallback(goto(names.body)),
+      ],
     },
+    ...(names.title === undefined
+      ? {}
+      : { [names.title]: { rules: [...end, ...spaces(), ...titles(suffix), fallback(leave())] } }),
   };
 }
 
@@ -243,6 +253,7 @@ function link_states(prefix: "" | "h_"): Record<string, GrammarState> {
         start: name("link_destination"),
         body: name("link_destination_body"),
         space: name("link_destination_space"),
+        title: name("link_title"),
       },
       [match(")", TOKENS.url_link, leave()), on("\n", leave())],
       [ESCAPE_RULE, EXPRESSION],
