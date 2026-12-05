@@ -386,13 +386,14 @@ const INTRAWORD = [
   match("|~~", TOKENS.strike_open, enter("strike_body")),
 ];
 
-// `bracket` is the probe of a link, a heading line with a lone cr takes the
-// paragraph's links (see heading_line_probe)
+// `links` names the link states, a heading line with a lone cr takes the
+// paragraph's links (see heading_line_probe), through a probe of its own
 function line_openers(
   context: string,
   word: string,
-  bracket = `${context}bracket_probe`,
+  links: "" | "h_" = context === "h_" ? "h_" : "",
 ): GrammarRule[] {
+  const bracket = context === "h_" && links === "" ? "hc_bracket_probe" : `${context}bracket_probe`;
   return [
     on(ALNUM, goto(word)),
     COMMENT,
@@ -400,7 +401,7 @@ function line_openers(
     on("<", enter(`${context}lt_probe`)),
     EXPRESSION,
     ...lookahead_openers(context),
-    image(bracket === "h_bracket_probe" ? "h_" : ""),
+    image(links),
     FOOTNOTE_REFERENCE,
     on("[", enter(bracket)),
     on("&", enter(`${context}amp_probe`)),
@@ -824,7 +825,7 @@ export default define_grammar({
         HARD_BREAK,
         ESCAPE_RULE,
         ...INTRAWORD,
-        ...line_openers("h_", "heading_word_cr", "hc_bracket_probe"),
+        ...line_openers("h_", "heading_word_cr", ""),
         fallback({ token: TOKENS.heading }),
       ],
     },
