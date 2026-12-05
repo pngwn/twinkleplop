@@ -234,6 +234,21 @@ describe("annotation extractor", () => {
     expect(overlays!.skip_ranges[1]).toBe(skip_start + "[!em]".length);
   });
 
+  test("a marker inside a line removes itself and the space after it", () => {
+    const input = `a // [!em] more\nb\n`;
+    const overlays = extract(input, [em_plugin()]);
+    const skip_start = input.indexOf("[!em]");
+    expect(Array.from(overlays!.removed_ranges!)).toEqual([skip_start, skip_start + 6]);
+  });
+
+  test("a marker at a line end is hidden but not removed", () => {
+    const input = `a // more [!em]\nb\n`;
+    const overlays = extract(input, [em_plugin()]);
+    const skip_start = input.indexOf("[!em]");
+    expect(Array.from(overlays!.skip_ranges)).toEqual([skip_start, skip_start + 5]);
+    expect(overlays!.removed_ranges).toBeUndefined();
+  });
+
   test("elided line: marker-only comment line is elided", () => {
     // line 2 is `// [!em :1]` — the comment hosts only the marker, so the
     // whole comment is treated as marker-only and the line elides.
@@ -271,6 +286,7 @@ describe("annotation extractor", () => {
       input.indexOf("/*"),
       input.indexOf("*/") + 2,
     ]);
+    expect(Array.from(overlays!.removed_ranges!)).toEqual(Array.from(overlays!.skip_ranges));
     expect(overlays!.elided_lines[0]).toBe(0);
   });
 
@@ -285,6 +301,7 @@ describe("annotation extractor", () => {
     const overlays = extract(input, [em_plugin()]);
     const marker_start = input.indexOf("[!em]");
     expect(Array.from(overlays!.skip_ranges)).toEqual([marker_start, marker_start + 5]);
+    expect(Array.from(overlays!.removed_ranges!)).toEqual([marker_start, marker_start + 6]);
   });
 
   test("consecutive line comments stay separate comments", () => {

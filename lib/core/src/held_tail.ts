@@ -25,12 +25,16 @@ function clip_pairs(pairs: Uint32Array, stride: number, end: number): Uint32Arra
 }
 
 function clip_overlays(overlays: OverlayResult, end: number): OverlayResult {
-  return {
+  const out: OverlayResult = {
     ranges: clip_pairs(overlays.ranges, 4, end),
     classifications: overlays.classifications,
     skip_ranges: clip_pairs(overlays.skip_ranges, 2, end),
     elided_lines: overlays.elided_lines,
   };
+  if (overlays.removed_ranges !== undefined) {
+    out.removed_ranges = clip_pairs(overlays.removed_ranges, 2, end);
+  }
+  return out;
 }
 
 export function hold_tail(input: string, result: TokenizeResult, mode: "plain" | "hide"): Held {
@@ -145,9 +149,13 @@ export function render_range(
       skip_ranges: shift_pairs(overlays.skip_ranges, 2, from, end),
       elided_lines: elided.subarray(Math.min(line_base, elided.length)),
     };
+    if (overlays.removed_ranges !== undefined) {
+      ranged.removed_ranges = shift_pairs(overlays.removed_ranges, 2, from, end);
+    }
     if (
       ranged.ranges.length === 0 &&
       ranged.skip_ranges.length === 0 &&
+      (ranged.removed_ranges === undefined || ranged.removed_ranges.length === 0) &&
       !ranged.elided_lines.includes(1)
     ) {
       ranged = undefined;

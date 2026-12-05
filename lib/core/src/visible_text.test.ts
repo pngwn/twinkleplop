@@ -154,6 +154,7 @@ describe("matches the renderer", () => {
     "\taa <b> & 'c' // [!hl]\n\n\n",
     "aa // [!hl =aa]\n  aa bb aa  \nzz",
     "aa {x}  // [!hl]\n{y} bb\n",
+    "aa // x [!hl] y\n\t// [!hl]\tz\r\ncc //[!hl]dd\n",
     "",
     "\n",
   ];

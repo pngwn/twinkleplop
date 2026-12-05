@@ -1304,7 +1304,7 @@ describe("whitespace and indent guides", () => {
       const html = render_ws("a // [!hl] b\n  b", { ...options }, [hl]);
       expect(html).toContain('<span class="l highlight">');
       expect(lines(html)).toEqual([
-        `${ID("a")}${SP}<span class="tok comment">//       b</span>`,
+        `${ID("a")}${SP}<span class="tok comment">// b</span>`,
         `${IND(SP + SP)}${ID("b")}`,
       ]);
       const hidden = render_ws("a /* x */ b", {

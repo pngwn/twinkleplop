@@ -413,10 +413,41 @@ function finalize(
     skip_ranges[i * 2 + 1] = merged[i].end;
   }
 
-  return {
+  const out: OverlayResult = {
     ranges,
     classifications,
     skip_ranges,
     elided_lines: compute_elided_lines(source, merged, line_starts),
   };
+  const removed = existing?.removed_ranges;
+  if (removed !== undefined && removed.length !== 0) {
+    const kept = outside_items(removed, collected, hidden);
+    if (kept.length !== 0) out.removed_ranges = Uint32Array.from(kept);
+  }
+  return out;
+}
+
+// a hide item renders as spaces of equal width and a verbatim item as written,
+// so neither loses the bytes a marker beside it would remove
+function outside_items(removed: Uint32Array, collected: Collected[], hidden: Hidden[]): number[] {
+  const items: { start: number; end: number }[] = [];
+  for (const h of hidden) if (h.index >= 0) items.push(h);
+  for (const o of collected) if (o.index >= 0 && (o.flags & OVERLAY_VERBATIM) !== 0) items.push(o);
+  items.sort((x, y) => x.start - y.start);
+  const out: number[] = [];
+  let first = 0;
+  for (let r = 0; r < removed.length; r += 2) {
+    let start = removed[r];
+    const end = removed[r + 1];
+    while (first < items.length && items[first].end <= start) first++;
+    for (let k = first; k < items.length && items[k].start < end; k++) {
+      const h = items[k];
+      if (h.end <= start) continue;
+      if (h.start > start) out.push(start, h.start);
+      start = h.end;
+      if (start >= end) break;
+    }
+    if (start < end) out.push(start, end);
+  }
+  return out;
 }
