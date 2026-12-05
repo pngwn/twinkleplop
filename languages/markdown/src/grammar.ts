@@ -281,12 +281,12 @@ function angle_probes(
 // a `(` title stays on its line: it is one only when its `)` comes before
 // the line break and before another `(`, and otherwise the `(` is url text,
 // so a `(` title never runs over the lines after it. `open` opens the title
-// at the `(`, the probe takes nothing. at the end of input it enters `eof`,
-// which goes on in the url, as at a line break
-function paren_title_probe(open: Partial<GrammarRule>, url: string, eof: string): GrammarState {
+// at the `(`, the probe takes nothing. at the end of input it enters the
+// url, as at a line break, the rest of the input has no `)` to leave it
+function paren_title_probe(open: Partial<GrammarRule>, url: string): GrammarState {
   return {
     mode: "probe",
-    fallback: eof,
+    fallback: url,
     rules: [on(["\\(", "\\)", "\\\\"]), on(")", open), on(["(", "\n", "\r"], goto(url))],
   };
 }
@@ -583,9 +583,7 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
     states[name("paren_title_probe")] = paren_title_probe(
       goto(name("link_title")),
       name("link_destination_body"),
-      name("paren_title_eof"),
     );
-    states[name("paren_title_eof")] = { rules: [fallback(goto(name("link_destination_body")))] };
     // opens the title and reads what follows it: spaces and the `)`. any other
     // text after a title makes the link no link, so the link ends there
     states[name("link_title")] = {

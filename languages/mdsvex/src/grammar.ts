@@ -198,11 +198,11 @@ const ANGLE_ESCAPES = ["\\<", "\\>", "\\\\"];
 // a `(` title stays on its line, as in markdown: it is one only when its `)`
 // comes before the line break and before another `(`, and otherwise the `(`
 // is url text. `open` opens the title at the `(`, the probe takes nothing.
-// at the end of input it enters `eof`, which goes on in the url
-function paren_title_probe(open: Partial<GrammarRule>, url: string, eof: string): GrammarState {
+// at the end of input it enters the url, the rest has no `)` to leave it
+function paren_title_probe(open: Partial<GrammarRule>, url: string): GrammarState {
   return {
     mode: "probe",
-    fallback: eof,
+    fallback: url,
     rules: [on(["\\(", "\\)", "\\\\"]), on(")", open), on(["(", "\n", "\r"], goto(url))],
   };
 }
@@ -304,9 +304,7 @@ function destination_states(
       [name(names.paren)]: paren_title_probe(
         title === undefined ? enter("title_paren_line") : goto(title),
         name(names.body),
-        name(`${names.paren}_eof`),
       ),
-      [name(`${names.paren}_eof`)]: { rules: [fallback(goto(name(names.body)))] },
       ...(title === undefined
         ? {}
         : {
