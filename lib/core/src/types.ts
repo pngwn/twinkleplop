@@ -415,7 +415,26 @@ export interface CompoundComposeConfig {
   // each entry maps a (open marker type, close marker type) pair to a
   // style name. when an open token appears, the style name is pushed
   // onto the stack; when the matching close appears, popped.
-  styles: { open_type: string; close_type: string; style_name: string }[];
+  styles: {
+    open_type: string;
+    close_type: string;
+    style_name: string;
+    // how much of a close marker an open marker surely pairs with, after the
+    // part taken, or 0 when they do not surely pair: the grammar closed the
+    // open with that close, on its line. a grammar merges adjacent tokens of
+    // one type, so a close may hold the closes of frames below too, each
+    // asked with taken set to the part the frames inside it took. an open of
+    // a style already open is read as a leaked close down to that frame,
+    // unless both that frame and the new one surely pair: then it nests
+    pairs?: (
+      input: string,
+      open_start: number,
+      open_end: number,
+      close_start: number,
+      close_end: number,
+      taken: number,
+    ) => number;
+  }[];
   // when true, finding a `\n` in the source gap between two tokens flushes
   // the entire style stack -- handles grammars that drop back to a block
   // state on newlines without emitting close markers.

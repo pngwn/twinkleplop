@@ -7,6 +7,13 @@
 //
 // known limitations
 //   link text, subscript and superscript stop at a line end
+//   a link title ends before a blank line or a line that starts a block, as in markdown, but not at
+//   the end of a table row, since a `|` line may be a paragraph
+//   a link title reads its paragraph as maybe in a block quote or list item, so a setext underline
+//   of `=` or `--`, a `>` line and an empty list item go on in it, though they may end the
+//   paragraph. after a destination that holds a quote they end it, and a list item from any
+//   number does too
+//   a link inside emphasis in a heading has a title that may run onto the next line
 //   emphasis over a line end stops at a block quote marker and at an indented block start
 //   a delimiter opens after anything that is not an ascii letter or digit
 //   a delimiter other than `:` rejected inside emphasis, link text or a label has no token
@@ -84,8 +91,38 @@ function borrow(
 
 const svelte_states = borrow(svelte, "@twinkleplop/svelte", SVELTE_STATES);
 
-// link titles, so markdown and mdsvex read them the same way
-const MARKDOWN_STATES = ["title_double", "title_single", "title_escape"];
+// link titles, so markdown and mdsvex end them the same way
+const MARKDOWN_STATES = [
+  "title_double",
+  "title_single",
+  "title_double_x",
+  "title_single_x",
+  "title_double_line",
+  "title_single_line",
+  "title_paren_line",
+  "title_escape",
+  "title_next_line",
+  "title_next_line_x",
+  "title_next_quoted_line",
+  "title_next_text",
+  "title_next_quoted_text",
+  "title_next_fence",
+  "title_next_fence_info",
+  "title_next_item",
+  "title_next_hash",
+  "title_next_ordered",
+  "title_next_html",
+  "title_next_equals",
+  "title_next_equals_tail",
+  ...["dash", "lazy_dash", "star", "under"].flatMap((name) =>
+    [1, 2, 3].map((n) => `title_next_${name}_${n}`),
+  ),
+  "title_end",
+  "title_eof_end",
+  "angle_eof",
+  "title_line_start",
+  "title_line_start_q",
+];
 
 const link_title_states = borrow(markdown, "@twinkleplop/markdown", MARKDOWN_STATES);
 
@@ -143,12 +180,189 @@ const PARAGRAPH_ENDS = [
 ];
 
 const EOL = ["\n", "\r"];
+const LINE_BREAKS = ["\r\n", "\n"];
 
-// a link title, its states come from markdown
-const TITLES = [
-  match('"', TOKENS.url_title, enter("title_double")),
-  match("'", TOKENS.url_title, enter("title_single")),
+// a link title in a paragraph runs over line breaks, past the `>` markers of
+// its next lines, until a blank line or a line that starts a block,
+// one in a heading ends at the line break ("_line"). the title states come
+// from markdown. a paragraph here may always be in a block quote or list
+// item, so a setext underline and a `>` line are lazy text in its title,
+// unless the destination holds a quote ("_x", see destination_states)
+const titles = (suffix: "" | "_x" | "_line") => [
+  match('"', TOKENS.url_title, enter(`title_double${suffix}`)),
+  match("'", TOKENS.url_title, enter(`title_single${suffix}`)),
 ];
+
+const ANGLE_ESCAPES = ["\\<", "\\>", "\\\\"];
+
+// a `(` title stays on its line, as in markdown: it is one only when its `)`
+// comes before the line break and before another `(`, and otherwise the `(`
+// is url text. `open` opens the title at the `(`, the probe takes nothing.
+// at the end of input it enters the url, the rest has no `)` to leave it
+function paren_title_probe(open: Partial<GrammarRule>, url: string): GrammarState {
+  return {
+    mode: "probe",
+    fallback: url,
+    rules: [on(["\\(", "\\)", "\\\\"]), on(")", open), on(["(", "\n", "\r"], goto(url))],
+  };
+}
+
+// a destination: `start` right after the `(` or `:`, where a quote or paren
+// is url text, `body` in the url, and `space` after a space or tab, the only
+// place a title may start. `end` closes the link, `inner` is the rest. a
+// link has `title`, which opens the title and then takes only spaces and the
+// end, any other text after a title makes the link no link. in a paragraph a
+// quote in the destination moves to a copy of the states named with `_x`,
+// whose title ends at every line that may end the paragraph, as in markdown
+function destination_states(
+  names: { start: string; body: string; space: string; paren: string; title?: string },
+  end: GrammarRule[],
+  inner: GrammarRule[],
+  suffix: "" | "_line",
+  space: string | null = TOKENS.url,
+): Record<string, GrammarState> {
+  // a lone cr is url text that may come before a title, as a space
+  const spaces = (next?: string) => {
+    const move = next === undefined ? undefined : goto(next);
+    return space === null
+      ? [on(WS, move), match("\r", TOKENS.url, move)]
+      : [match([...WS, "\r"], space, move)];
+  };
+  const quoted = suffix === "" ? `${names.body}_x` : undefined;
+  const quote_rules = quoted === undefined ? [] : [match(['"', "'"], TOKENS.url, goto(quoted))];
+  // a destination in `<…>` may hold spaces, quotes and parens. it is one when
+  // its `>` comes on its line before another `<`, and then spaces and the
+  // end or a title. otherwise the `<` is url text as before. the gate holds
+  // the `<`, at the end of input the probes enter angle_eof over it, which
+  // takes the `<` as url and leaves, and the gate goes on in the url
+  const angle = `${names.start}_angle`;
+  const states: Record<string, GrammarState> = {
+    [names.start]: {
+      rules: [
+        ...end,
+        ...spaces(),
+        on("<", goto(`${angle}_gate`)),
+        ...quote_rules,
+        fallback(goto(names.body)),
+      ],
+    },
+    [`${angle}_gate`]: { rules: [on("<", enter(`${angle}_probe`)), fallback(goto(names.body))] },
+    [`${angle}_probe`]: {
+      mode: "probe",
+      fallback: "angle_eof",
+      rules: [
+        on(ANGLE_ESCAPES),
+        on(">", enter(`${angle}_end`)),
+        on(["<", "\n", "\r"], goto(names.body)),
+      ],
+    },
+    [`${angle}_end`]: {
+      mode: "probe",
+      fallback: "angle_eof",
+      rules: [
+        on([...WS, "\r"]),
+        ...(names.title === undefined ? [] : [on(")", goto(angle))]),
+        on(['"', "'", "("], goto(angle)),
+        ...(names.title === undefined ? [on("\n", goto(angle))] : []),
+        fallback(goto(names.body)),
+      ],
+    },
+    [angle]: {
+      rules: [
+        ...(space === null ? [on(WS)] : []),
+        ...inner,
+        match(">", TOKENS.url, goto(names.body)),
+        fallback({ token: TOKENS.url }),
+      ],
+    },
+  };
+  for (const x of quoted === undefined ? [""] : ["", "_x"]) {
+    const name = (state: string) => `${state}${x}`;
+    const kind = x === "_x" ? "_x" : suffix;
+    const title = names.title === undefined ? undefined : name(names.title);
+    Object.assign(states, {
+      [name(names.body)]: {
+        rules: [
+          ...end,
+          ...spaces(name(names.space)),
+          ...inner,
+          ...(x === "" ? quote_rules : []),
+          fallback({ token: TOKENS.url }),
+        ],
+      },
+      [name(names.space)]: {
+        rules: [
+          ...end,
+          ...spaces(),
+          ...(title === undefined ? titles(kind) : [on(['"', "'"], goto(title))]),
+          on("(", enter(name(names.paren))),
+          fallback(goto(name(names.body))),
+        ],
+      },
+      // a link's title state opens the title, a definition's title goes back
+      // to the space state
+      [name(names.paren)]: paren_title_probe(
+        title === undefined ? enter("title_paren_line") : goto(title),
+        name(names.body),
+      ),
+      ...(title === undefined
+        ? {}
+        : {
+            [title]: {
+              rules: [
+                ...end,
+                ...spaces(),
+                ...titles(kind),
+                match("(", TOKENS.url_title, enter("title_paren_line")),
+                fallback(leave()),
+              ],
+            },
+          }),
+    });
+  }
+  return states;
+}
+
+// the states of an inline link, named with `prefix`: "" in a paragraph or
+// inside emphasis, "h_" in a heading, which is one line
+function link_states(prefix: "" | "h_"): Record<string, GrammarState> {
+  const name = (state: string) => `${prefix}${state}`;
+  return {
+    [name("bracket_open")]: {
+      rules: [match("[", TOKENS.link_text_open, goto(name("link_text")))],
+    },
+    [name("link_text")]: {
+      rules: [
+        match("]", TOKENS.link_text_close, goto(name("link_after_close"))),
+        ...body_rules(TOKENS.link_text, {
+          links: false,
+          word: "link_word",
+          enter_word: true,
+          colon: "l_",
+        }),
+      ],
+    },
+    [name("link_after_close")]: {
+      rules: [
+        match("(", TOKENS.url_link, goto(name("link_destination"))),
+        match("[", TOKENS.url_link, goto("link_reference_label")),
+        fallback(leave()),
+      ],
+    },
+    ...destination_states(
+      {
+        start: name("link_destination"),
+        body: name("link_destination_body"),
+        space: name("link_destination_space"),
+        paren: name("paren_title_probe"),
+        title: name("link_title"),
+      },
+      [match(")", TOKENS.url_link, leave()), on("\n", leave())],
+      [ESCAPE_RULE, EXPRESSION],
+      prefix === "h_" ? "_line" : "",
+    ),
+  };
+}
 
 const COMMENT = within("<!--", "-->", TOKENS.comment);
 const CLOSE_TAG = match("</", TOKENS.punctuation, enter("close_tag"));
@@ -161,7 +375,9 @@ const lookahead_openers = (context: string): GrammarRule[] => [
   on("~~", enter(`${context}strike_probe`)),
 ];
 
-const IMAGE = match("![", TOKENS.link_text_open, enter("link_text"));
+const image = (prefix: "" | "h_") =>
+  match("![", TOKENS.link_text_open, enter(`${prefix}link_text`));
+const IMAGE = image("");
 const FOOTNOTE_REFERENCE = match("[^", TOKENS.link_text_open, enter("footnote_label"));
 
 const INTRAWORD = [
@@ -170,7 +386,14 @@ const INTRAWORD = [
   match("|~~", TOKENS.strike_open, enter("strike_body")),
 ];
 
-function line_openers(context: string, word: string): GrammarRule[] {
+// `links` names the link states, a heading line with a lone cr takes the
+// paragraph's links (see heading_line_probe), through a probe of its own
+function line_openers(
+  context: string,
+  word: string,
+  links: "" | "h_" = context === "h_" ? "h_" : "",
+): GrammarRule[] {
+  const bracket = context === "h_" && links === "" ? "hc_bracket_probe" : `${context}bracket_probe`;
   return [
     on(ALNUM, goto(word)),
     COMMENT,
@@ -178,9 +401,9 @@ function line_openers(context: string, word: string): GrammarRule[] {
     on("<", enter(`${context}lt_probe`)),
     EXPRESSION,
     ...lookahead_openers(context),
-    IMAGE,
+    image(links),
     FOOTNOTE_REFERENCE,
-    on("[", enter(`${context}bracket_probe`)),
+    on("[", enter(bracket)),
     on("&", enter(`${context}amp_probe`)),
     on(":", enter(`${context}colon_probe`)),
     on("_", enter(`${context}under_probe`)),
@@ -220,6 +443,14 @@ function colon_states(context: string, token: string | undefined): Record<string
       rules: [on("]", enter("directive_inline")), on("\n", enter(name("colon_literal")))],
     },
     [name("colon_literal")]: literal(":", token),
+  };
+}
+
+function bracket_probe(literal: string, open: string): GrammarState {
+  return {
+    mode: "probe",
+    fallback: literal,
+    rules: [on(["\\]", "\\["]), on(["](", "]["], enter(open)), on(["]", "\n"], enter(literal))],
   };
 }
 
@@ -303,15 +534,10 @@ function line_states(context: string, token: string | undefined): Record<string,
   };
   states[name("strike_literal")] = literal("~~", token);
 
-  states[name("bracket_probe")] = {
-    mode: "probe",
-    fallback: name("bracket_literal"),
-    rules: [
-      on(["\\]", "\\["]),
-      on(["](", "]["], enter("bracket_open")),
-      on(["]", "\n"], enter(name("bracket_literal"))),
-    ],
-  };
+  states[name("bracket_probe")] = bracket_probe(
+    name("bracket_literal"),
+    token === undefined ? "bracket_open" : "h_bracket_open",
+  );
   states[name("bracket_literal")] = literal("[", token);
 
   states[name("amp_probe")] = {
@@ -369,6 +595,8 @@ interface BodyOptions {
   links?: boolean;
   images?: boolean;
   word: string;
+  // the word state is pushed and pops back, so bodies in two places share it
+  enter_word?: boolean;
   colon: string;
   multiline?: boolean;
 }
@@ -376,7 +604,7 @@ interface BodyOptions {
 // bodies borrow the paragraph probes, so a delimiter they reject has no token there
 function body_rules(token: string, options: BodyOptions): GrammarRule[] {
   const rules: GrammarRule[] = [
-    on(ALNUM, goto(options.word)),
+    options.enter_word ? match(ALNUM, token, enter(options.word)) : on(ALNUM, goto(options.word)),
     ...(options.multiline
       ? [
           on([...PARAGRAPH_ENDS, "\\\n\n"], leave()),
@@ -541,7 +769,7 @@ export default define_grammar({
         match(
           HASHES.flatMap((hashes) => [`${hashes} `, `${hashes}\t`]),
           TOKENS.heading_marker,
-          goto("heading_body"),
+          goto("heading_start"),
         ),
         match(
           HASHES.map((hashes) => `${hashes}\n`),
@@ -559,6 +787,28 @@ export default define_grammar({
       ],
     },
 
+    // a lone cr is no line break here, so a heading runs on over it as one
+    // line, where a real parser starts a new line. a heading line with a lone
+    // cr reads its links as a paragraph does (heading_body_cr), so their
+    // titles go on over the line break, as they did before titles ended
+    heading_start: {
+      rules: [
+        on("\n", goto("block_start")),
+        on("\r", enter("heading_cr_probe")),
+        fallback(enter("heading_line_probe")),
+      ],
+    },
+    // a cr right after the marker, the probes take it
+    heading_cr_probe: {
+      mode: "probe",
+      fallback: "heading_body_cr",
+      rules: [on("\n", goto("heading_body")), fallback(goto("heading_body_cr"))],
+    },
+    heading_line_probe: {
+      mode: "probe",
+      fallback: "heading_body",
+      rules: [on(LINE_BREAKS, goto("heading_body")), on("\r", goto("heading_body_cr"))],
+    },
     heading_body: {
       rules: [
         on("\n", goto("block_start")),
@@ -569,6 +819,17 @@ export default define_grammar({
         fallback({ token: TOKENS.heading }),
       ],
     },
+    heading_body_cr: {
+      rules: [
+        on("\n", goto("block_start")),
+        HARD_BREAK,
+        ESCAPE_RULE,
+        ...INTRAWORD,
+        ...line_openers("h_", "heading_word_cr", ""),
+        fallback({ token: TOKENS.heading }),
+      ],
+    },
+    hc_bracket_probe: bracket_probe("h_bracket_literal", "bracket_open"),
 
     inline_content: {
       rules: [
@@ -583,11 +844,19 @@ export default define_grammar({
 
     inline_word: word_state("inline_content", undefined, ["_", "*"]),
     heading_word: word_state("heading_body", TOKENS.heading, ["_", "*"]),
+    heading_word_cr: word_state("heading_body_cr", TOKENS.heading, ["_", "*"]),
     table_word: word_state("table_row", undefined, ["_", "*"]),
     under_word: word_state("under_body", TOKENS.italic, ["*"], "_"),
     star_word: word_state("star_body", TOKENS.bold, ["_"], "*"),
     strike_word: word_state("strike_body", TOKENS.strike, ["_", "*"]),
-    link_word: word_state("link_text", TOKENS.link_text, ["_", "*"]),
+    // a word in link text, in a paragraph or a heading, pops back to it
+    link_word: {
+      rules: [
+        match(ALNUM, TOKENS.link_text),
+        match(["_", "*"], TOKENS.link_text),
+        fallback(leave()),
+      ],
+    },
     label_word: word_state("directive_label", TOKENS.link_text, ["_", "*"]),
 
     ...line_states("p_", undefined),
@@ -718,16 +987,18 @@ export default define_grammar({
       ],
     },
 
-    link_definition_destination: {
-      rules: [
-        on("\n", goto("block_start")),
-        on(WS),
-        ESCAPE_RULE,
-        EXPRESSION,
-        ...TITLES,
-        fallback({ token: TOKENS.url }),
-      ],
-    },
+    ...destination_states(
+      {
+        start: "link_definition_destination",
+        body: "link_definition_destination_body",
+        space: "link_definition_destination_space",
+        paren: "link_definition_paren_title_probe",
+      },
+      [on("\n", goto("block_start"))],
+      [ESCAPE_RULE, EXPRESSION],
+      "",
+      null,
+    ),
 
     under_open: {
       rules: [match("_", TOKENS.italic_open, goto("under_body"))],
@@ -828,35 +1099,8 @@ export default define_grammar({
       ],
     },
 
-    bracket_open: {
-      rules: [match("[", TOKENS.link_text_open, goto("link_text"))],
-    },
-
-    link_text: {
-      rules: [
-        match("]", TOKENS.link_text_close, goto("link_after_close")),
-        ...body_rules(TOKENS.link_text, { links: false, word: "link_word", colon: "l_" }),
-      ],
-    },
-
-    link_after_close: {
-      rules: [
-        match("(", TOKENS.url_link, goto("link_destination")),
-        match("[", TOKENS.url_link, goto("link_reference_label")),
-        fallback(leave()),
-      ],
-    },
-
-    link_destination: {
-      rules: [
-        match(")", TOKENS.url_link, leave()),
-        on("\n", leave()),
-        ESCAPE_RULE,
-        EXPRESSION,
-        ...TITLES,
-        fallback({ token: TOKENS.url }),
-      ],
-    },
+    ...link_states(""),
+    ...link_states("h_"),
 
     link_reference_label: {
       rules: [
