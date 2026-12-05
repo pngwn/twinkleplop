@@ -639,4 +639,25 @@ describe("link titles end where the paragraph ends", () => {
   ])("an angle bracket that does not close on its line reads as before (%j)", (input, rest) => {
     expect(from(input, input.length - rest.length)).toEqual(from(rest, 0));
   });
+  it.each([
+    ["[a](<u>"],
+    ["[a](<u v>"],
+    ["[a](<u> "],
+    ["[a](<u"],
+    ['[a](< "t'],
+    ["[a](<u) x"],
+    ["[a](/u (t"],
+    ["[a](/u ( t"],
+    ["# [a](<u v>"],
+    ["# [a](/u (t"],
+    ["*[a](<u v>"],
+    ["*[a](/u (t"],
+    ["> [a](<u v>"],
+    ["- [a](/u (t"],
+  ])(
+    "a `<` or `(` in a destination at the end of input reads as at the end of its line (%j)",
+    (input) => {
+      expect(from(input, 0)).toEqual(from(`${input}\n`, 0));
+    },
+  );
 });
