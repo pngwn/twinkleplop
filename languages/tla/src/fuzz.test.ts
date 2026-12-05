@@ -749,6 +749,29 @@ describe("linear time", () => {
     comments_before_define: "f (* c *) a \\oplus (* d *) b \\* e\n x^+ (* f *) ",
     expression_labels: "P0:: L(a, b) :: <<a, Q ∷ ",
     parameterized_instances: "I(x, F(_, _)) == INSTANCE M\nf(a(b(c, ",
+    // a look-ahead in an algorithm stops at the comment's close, a `\\*`
+    // comment's too, so it does not read on through the comments after it
+    plus_cal_line_comments: "(* --algorithm a { x \\* *)\n",
+    plus_cal_line_comments_between: "(* --algorithm a { x \\* *)\n(* c *)\n",
+    plus_cal_line_comment_closes: "(* --algorithm a { x \\*)\n",
+    plus_cal_open_parens: "(* --algorithm a { f( *)\n",
+    plus_cal_open_parens_p: "(* --algorithm a\nbegin f( *)\n",
+    plus_cal_inner_parens: "(* --algorithm a { f((x) *)\n",
+    plus_cal_paren_strings: '(* --algorithm a { f( "*)" ',
+    plus_cal_open_brackets: "(* --algorithm a { f[x *) ",
+    plus_cal_definitions: "(* --algorithm a { x == \\* *)\n",
+    plus_cal_parameters: "(* --algorithm a { f() \\* *)\n",
+    plus_cal_brackets: "(* --algorithm a { f[x] \\* *)\n",
+    plus_cal_infix: "(* --algorithm a { x + \\* *)\n",
+    plus_cal_infix_operands: "(* --algorithm a { x + y \\* *)\n",
+    plus_cal_prefix: "(* --algorithm a { -. \\* *)\n",
+    plus_cal_prefix_operands: "(* --algorithm a { -. x \\* *)\n",
+    plus_cal_postfix: "(* --algorithm a { x^+ \\* *)\n",
+    plus_cal_fields: "(* --algorithm a { [ x \\* *)\n",
+    plus_cal_labels: "(* --algorithm a { l: x \\* *)\n",
+    plus_cal_runs: "(* --algorithm a { _x 1x \\* *)\n",
+    plus_cal_p_line_comments: "(* --algorithm a\nbegin x \\* *)\n(* c *)\n",
+    plus_cal_comment_in_line_comment: "(* --algorithm a { x \\* (* c *) *)\n",
   };
   // runs that need text around them, [before, unit, after]
   const framed: Record<string, [string, string, string]> = {

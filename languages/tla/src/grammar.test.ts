@@ -861,6 +861,38 @@ describe("plus cal", () => {
     expect(of_type(c, "operator")).toEqual(["=="]);
   });
 
+  it("ends every look-ahead at the comment's close, also inside a line comment", () => {
+    // [body, the word a look-ahead decides, its kind]
+    const cases: [string, string, string][] = [
+      ["x \\* *)\n== 1", "x", "identifier"],
+      ["x \\*)\n== 1", "x", "identifier"],
+      ["x (* c *) \\* *)\n== 1", "x", "identifier"],
+      ["M == \\* *)\nINSTANCE N", "M", "function"],
+      ["f( *)\n) == INSTANCE M", "f", "function"],
+      ["f((x) *)\n) == INSTANCE M", "f", "function"],
+      ["f(a) \\* *)\n:: x", "f", "function"],
+      ["f[x *) ] == 1", "f", "identifier"],
+      ["f[x] \\* *)\n== 1", "f", "identifier"],
+      ["x^+ \\* *)\n== 1", "x", "identifier"],
+      ["a + \\* *)\nb == 1", "a", "identifier"],
+      ["a + b \\* *)\n== 1", "a", "identifier"],
+      ["-. \\* *)\na == 1", "-.", "operator"],
+      ["-. a \\* *)\n== 1", "-.", "operator"],
+      ["[ x \\* *)\n|-> 1", "x", "identifier"],
+      ["l: x \\* *)\n== 1", "x", "identifier"],
+      ["_x \\* *)\n== 1", "_x", "identifier"],
+      ["1x \\* *)\n== 1", "1x", "identifier"],
+      ["[ _x \\* *)\n|-> 1", "_x", "identifier"],
+    ];
+    for (const head of ["(* --algorithm A { ", "(* --algorithm A\nbegin "]) {
+      for (const [body, word, kind] of cases) {
+        const input = head + body;
+        const token = get_tokens(input).find((t) => t.start >= head.length && t.match === word);
+        expect([input, token?.type]).toEqual([input, kind]);
+      }
+    }
+  });
+
   it("finds a label after a closing brace on the same line", () => {
     const input = "(* --algorithm A { { while (x) { a: skip } b: skip } } *)";
     expect(of_type(input, "label")).toEqual(["a:", "b:"]);
