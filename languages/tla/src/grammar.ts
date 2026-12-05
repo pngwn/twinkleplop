@@ -23,9 +23,11 @@
  *     line ends and comments may come before the `==`
  *   - `Name == INSTANCE` and `Name(x) == INSTANCE`, as both define an instance
  *     (ModuleDefinition), also with line ends and comments before INSTANCE,
- *     and `Name!` before a name style as namespace (not `Op!1`, which selects
- *     a subexpression), `x'` and `@` as variable, `field |->` and `field :`
- *     after `[` or `,` as property
+ *     `x'` and `@` as variable, `field |->` and `field :` after `[` or `,`
+ *     as property
+ *   - `M!Op` and `I(x)!Op` style `M`, `I` and the `!` as namespace, also with
+ *     line ends and comments around the `!`, as SANY's NoOpExtension reads
+ *     them as tokens. `Op!1` selects a subexpression and keeps `Op` plain
  *   - `Name ::` and `Name(x) ::` style the name as label, a TLA+2 label, as
  *     `::` follows nothing else
  *   - `WF_` and `SF_` are keywords and the subscript after them a plain name
@@ -37,7 +39,8 @@
  *   - `]_` and `>>_` are operators, as SANY reads them, so the action and
  *     subscript of `[A]_v` and `<<A>>_v` style as code
  *   - the names a quantifier, `PICK` or `LAMBDA` binds stay plain
- *   - `!` is punctuation, an EXCEPT path marker or a selector
+ *   - a `!` with no name after it is punctuation, an EXCEPT path marker or a
+ *     selector
  *   - proof step names like `<1>2`, `<1>2.`, `<1>.` and `<*>` style as label,
  *     the dots after one are part of SANY's step token
  *
@@ -417,7 +420,7 @@ const expression = (p: Context): GrammarRule[] => [
   keyword(["EXTENDS"], enter(`${p}extends_names`)),
   keyword(["INSTANCE"], enter(`${p}instance_name`)),
   keyword(KEYWORDS),
-  match(["WF_", "SF_"], TOKENS.keyword, enter("fairness")),
+  match(["WF_", "SF_"], TOKENS.keyword, enter(`${p}fairness`)),
   ...numbers(p),
   on(LETTER, enter(`${p}word_probe`)),
   on("_", enter(`${p}run_probe`)),
@@ -425,7 +428,7 @@ const expression = (p: Context): GrammarRule[] => [
   match("\\", TOKENS.operator, enter("backslash_word")),
   on("-.", enter(`${p}prefix_operand_probe`)),
   match("[", TOKENS.punctuation, enter(`${p}field_start`)),
-  match("!", TOKENS.punctuation),
+  on("!", enter(`${p}bang_probe`)),
   match("@", TOKENS.variable),
   match(["<*>", "<+>"], TOKENS.label, enter("implicit_step")),
   on("<", enter("step_probe")),
@@ -528,6 +531,28 @@ const operand_probes = (
   };
 };
 
+// a probe that reads past `!` for the name SANY's NoOpExtension reads after it,
+// past line ends and comments, `Op!1` selects a subexpression and names none
+const bang_probes = (
+  name: string,
+  resolve: Resolve,
+  no: string,
+  yes: string,
+  p: Context,
+): Record<string, GrammarState> => {
+  const name_rules = [on(LETTER, resolve(yes)), fallback(resolve(no))];
+  return {
+    ...comment_probe(
+      name,
+      no,
+      resolve,
+      [on(SPACE), on(["_", DIGIT], goto(`${name}_run`)), ...name_rules],
+      p,
+    ),
+    [`${name}_run`]: probe(no, [on(["_", DIGIT]), ...name_rules]),
+  };
+};
+
 // the word's kind depends on what follows it, so a probe reads ahead first.
 // a field probe runs where a record field can start, after `[` or `,`, and
 // replaces that position's state instead of returning to it
@@ -610,11 +635,7 @@ const word_probes = (
     ),
     // `I(x)!Op` names an instance with arguments (IdPrefixElement), `F(x)!1`
     // selects a subexpression
-    [`${name}_paren_namespace_probe`]: probe("word_function", [
-      on(["_", DIGIT]),
-      on(LETTER, resolve("word_namespace")),
-      fallback(resolve("word_function")),
-    ]),
+    ...bang_probes(`${name}_paren_namespace_probe`, resolve, "word_function", "word_namespace", p),
     // `f[x \in S] ==` defines f, the scan stops at any other bracket so it stays
     // linear, `[]` is the box operator and no bracket
     [`${name}_bracket_probe`]: probe("word_plain", [
@@ -636,11 +657,7 @@ const word_probes = (
       p,
     ),
     // `M!Op` names a module, `Op!1` selects a subexpression of an operator
-    [`${name}_namespace_probe`]: probe("word_plain", [
-      on(["_", DIGIT]),
-      on(LETTER, resolve("word_namespace")),
-      fallback(resolve("word_plain")),
-    ]),
+    ...bang_probes(`${name}_namespace_probe`, resolve, "word_plain", "word_namespace", p),
     // `x^+ ==` defines a postfix operator
     ...comment_probe(
       `${name}_postfix_probe`,
@@ -991,21 +1008,29 @@ export default define_grammar({
     number_hex: { rules: [match(HEX, TOKENS.number), fallback(leave())] },
 
     backslash_word: { rules: [match(LETTER, TOKENS.operator), fallback(leave())] },
-    // the subscript after `WF_` is a name or a tuple, never an operator applied
-    fairness: { rules: [on(START, goto("fairness_probe")), fallback(leave())] },
-    fairness_probe: probe("fairness_word", [
-      on(WORD),
-      on("!", enter("fairness_namespace_probe")),
-      fallback(goto("fairness_word")),
-    ]),
-    fairness_namespace_probe: probe("fairness_word", [
-      on(["_", DIGIT]),
-      on(LETTER, goto("word_namespace")),
-      fallback(goto("fairness_word")),
-    ]),
     fairness_word: word_state(TOKENS.identifier),
     // `\A x, y :` binds names, the comma does not start a record field
     ...contexts((p) => ({
+      // the subscript after `WF_` is a name or a tuple, never an operator applied
+      [`${p}fairness`]: { rules: [on(START, goto(`${p}fairness_probe`)), fallback(leave())] },
+      [`${p}fairness_probe`]: probe("fairness_word", [
+        on(WORD),
+        fallback(goto(`${p}fairness_gap_probe`)),
+      ]),
+      ...comment_probe(
+        `${p}fairness_gap_probe`,
+        "fairness_word",
+        goto,
+        [
+          on(SPACE),
+          on("!", enter(`${p}fairness_namespace_probe`)),
+          fallback(goto("fairness_word")),
+        ],
+        p,
+      ),
+      ...bang_probes(`${p}fairness_namespace_probe`, goto, "fairness_word", "word_namespace", p),
+      // `!` ends an instance prefix when a name follows it
+      ...bang_probes(`${p}bang_probe`, enter, "bang_punctuation", "bang_namespace", p),
       [`${p}number_probe`]: probe("number", [
         on(DIGIT),
         on(LETTER, goto(`${p}word_probe`)),
@@ -1130,10 +1155,9 @@ export default define_grammar({
     word_function: word_state(TOKENS.function),
     word_property: word_state(TOKENS.property),
     word_variable: word_state(TOKENS.variable, [match("'", TOKENS.variable, leave())]),
-    word_namespace: word_state(TOKENS.namespace, [
-      on(BLANK),
-      match("!", TOKENS.namespace, leave()),
-    ]),
+    word_namespace: word_state(TOKENS.namespace),
+    bang_namespace: { rules: [match("!", TOKENS.namespace, leave())] },
+    bang_punctuation: { rules: [match("!", TOKENS.punctuation, leave())] },
 
     // proof step names as SANY's tokens read them, `<1>`, `<2>3.`, `<1>a`,
     // `<1>.`, `<*>`, `<+>2..`, the dots that follow are part of the name
