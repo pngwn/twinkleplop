@@ -441,6 +441,9 @@ const operand_probes = (
 // the word's kind depends on what follows it, so a probe reads ahead first.
 // a field probe runs where a record field can start, after `[` or `,`, and
 // replaces that position's state instead of returning to it
+// how deep the comments between `M ==` and `INSTANCE` may nest
+const DEFINITION_COMMENT_DEPTH = 4;
+
 type Resolve = (state: string) => Partial<GrammarRule>;
 
 const word_probes = (name: string, resolve: Resolve): Record<string, GrammarState> => {
@@ -477,11 +480,30 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
     // `M == INSTANCE N` names an instance, past line ends and comments
     [`${name}_definition_probe`]: probe("word_function", [
       on(SPACE),
-      on("\\*", enter("definition_line_comment_probe")),
-      on("(*", enter("definition_comment_probe")),
+      on("\\*", goto(`${name}_definition_line_probe`)),
+      on("(*", goto(`${name}_definition_comment_1_probe`)),
       word_on(["INSTANCE"], resolve("word_namespace")),
       fallback(resolve("word_function")),
     ]),
+    [`${name}_definition_line_probe`]: probe("word_function", [
+      on(LINE_END, goto(`${name}_definition_probe`)),
+    ]),
+    // one state per comment depth, so the probe needs no stack, a comment
+    // nested deeper ends the look-ahead
+    ...Object.fromEntries(
+      Array.from({ length: DEFINITION_COMMENT_DEPTH }, (_, i) => [
+        `${name}_definition_comment_${i + 1}_probe`,
+        probe("word_function", [
+          on("*)", goto(i ? `${name}_definition_comment_${i}_probe` : `${name}_definition_probe`)),
+          on(
+            "(*",
+            i + 1 < DEFINITION_COMMENT_DEPTH
+              ? goto(`${name}_definition_comment_${i + 2}_probe`)
+              : resolve("word_function"),
+          ),
+        ]),
+      ]),
+    ),
     // `f[x \in S] ==` defines f, the scan stops at any other bracket so it stays
     // linear, `[]` is the box operator and no bracket
     [`${name}_bracket_probe`]: probe("word_plain", [
@@ -852,13 +874,6 @@ export default define_grammar({
 
     ...word_probes("word", enter),
     ...word_probes("field", goto),
-    // comments between `M ==` and `INSTANCE`, read by the definition probe
-    definition_line_comment_probe: probe("word_function", [on(LINE_END, leave())]),
-    definition_comment_probe: probe("word_function", [
-      on("*)", goto("definition_comment_end_probe")),
-      on("(*", enter("definition_comment_probe")),
-    ]),
-    definition_comment_end_probe: probe("word_function", [fallback(leave())]),
     infix_definition: {
       rules: [
         match(WORD, TOKENS.parameter),
