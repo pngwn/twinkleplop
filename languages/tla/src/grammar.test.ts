@@ -255,6 +255,13 @@ describe("names", () => {
     }
   });
 
+  it("reads a bracket after a name no further than the module's footer", () => {
+    for (const head of ["", "---- MODULE A ----\n"]) {
+      const input = `${head}f[x ==== ] == 1`;
+      expect([input, of_type(input, "function")]).toEqual([input, []]);
+    }
+  });
+
   it("styles the name before ≜ INSTANCE as namespace, as before == INSTANCE", () => {
     expect(of_type("M ≜ INSTANCE N", "namespace")).toEqual(["M", "N"]);
     expect(of_type("M == INSTANCE N", "namespace")).toEqual(["M", "N"]);
