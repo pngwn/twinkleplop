@@ -700,6 +700,8 @@ describe("quotes end where they should", () => {
     ["> [](' '\n2. y\nx'", ["'"]],
     ['[a]: it\'s "t\n> x"', ['"t']],
     ["[a](/u'x 't\n- - -\ny'", ["'t"]],
+    ['[](" "\n<p>\nx"', ['"']],
+    ["[](' '\n<!-- c -->", ["'"]],
   ])(
     "a title after a destination that holds a quote ends at a line that may end its paragraph (%j)",
     (input, expected) => {
