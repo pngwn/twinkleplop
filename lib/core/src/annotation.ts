@@ -1554,7 +1554,7 @@ function comment_end_containing(ranges: Uint32Array, pos: number): number {
 function finalize(
   overlays: CollectedOverlay[],
   classifications: string[],
-  marker_skips: SkipRange[],
+  skip_ranges: SkipRange[],
   verbatim: number[],
   input: string,
   ensure_line_index: () => Int32Array,
@@ -1572,9 +1572,7 @@ function finalize(
     ranges[i * 4 + 3] = o.flags;
   }
 
-  marker_skips.sort((a, b) => a.start - b.start);
-  const removed: number[] = [];
-  const skip_ranges = collapse_inline(input, marker_skips, verbatim, removed);
+  skip_ranges.sort((a, b) => a.start - b.start);
   const skip = new Uint32Array(skip_ranges.length * 2);
   for (let i = 0; i < skip_ranges.length; i++) {
     skip[i * 2] = skip_ranges[i].start;
@@ -1589,29 +1587,25 @@ function finalize(
     skip_ranges: skip,
     elided_lines,
   };
+  const removed = removed_around(input, skip_ranges, verbatim);
   if (removed.length !== 0) out.removed_ranges = Uint32Array.from(removed);
   return out;
 }
 
-// a run is the hidden bytes on a line plus the spaces and tabs touching them.
-// at a line end the renderer drops the whole run. at a line start the
-// indentation stays. inside a line one gap stays: the whitespace before the
-// markers, else the whitespace after them, else one hidden byte as a space.
-// the rest of the run is hidden and removed, so it takes no width.
-function collapse_inline(
-  input: string,
-  skips: SkipRange[],
-  verbatim: number[],
-  removed: number[],
-): SkipRange[] {
-  const out: SkipRange[] = [];
-  const len = input.length;
+// a run is the hidden bytes on a line plus the whitespace touching them. at a
+// line end the renderer drops the whole run. at a line start the indentation
+// stays. inside a line one gap stays: the whitespace before the markers, else
+// the whitespace after them, else one hidden byte as a space. the rest of the
+// run is removed, so it takes no width. the bytes stay hidden or not as they
+// were: only their width changes. whitespace inside a verbatim range is never
+// part of a run.
+function removed_around(input: string, skips: SkipRange[], verbatim: number[]): number[] {
+  const removed: number[] = [];
   let i = 0;
   while (i < skips.length) {
     const line = skips[i].line;
     let a = skips[i].start;
-    while (a > 0 && is_run_space(input.charCodeAt(a - 1)) && !in_pairs(verbatim, a - 1)) a--;
-    const first = i;
+    while (a > 0 && is_run_space(input, a - 1) && !in_pairs(verbatim, a - 1)) a--;
     let b = skips[i].end;
     i++;
     while (true) {
@@ -1620,67 +1614,41 @@ function collapse_inline(
         i++;
         continue;
       }
-      if (b < len && is_run_space(input.charCodeAt(b)) && !in_pairs(verbatim, b)) {
+      if (is_run_space(input, b) && !in_pairs(verbatim, b)) {
         b++;
         continue;
       }
       break;
     }
-    const at_end = b === len || input.charCodeAt(b) === 10;
-    let cut_start = b;
-    let cut_end = b;
-    if (!at_end) {
-      let lead = a;
-      while (lead < b && is_run_space(input.charCodeAt(lead))) lead++;
-      let trail = b;
-      while (trail > lead && is_run_space(input.charCodeAt(trail - 1))) trail--;
-      const at_start = a === 0 || input.charCodeAt(a - 1) === 10;
-      if (at_start || lead > a) {
-        cut_start = lead;
-        cut_end = b;
-      } else if (trail < b) {
-        cut_start = a;
-        cut_end = trail;
-      } else {
-        cut_start = a;
-        cut_end = b - 1;
-      }
+    if (b === input.length || input.charCodeAt(b) === 10) continue;
+    let lead = a;
+    while (lead < b && is_run_space(input, lead)) lead++;
+    let trail = b;
+    while (trail > lead && is_run_space(input, trail - 1)) trail--;
+    let cut_start: number;
+    let cut_end: number;
+    if (a === 0 || input.charCodeAt(a - 1) === 10 || lead > a) {
+      cut_start = lead;
+      cut_end = b;
+    } else if (trail < b) {
+      cut_start = a;
+      cut_end = trail;
+    } else {
+      cut_start = a;
+      cut_end = b - 1;
     }
-    if (cut_start >= cut_end) {
-      for (let k = first; k < i; k++) out.push(skips[k]);
-      continue;
-    }
-    removed.push(cut_start, cut_end);
-    // the removed stretch joins the hidden bytes it touches into one range
-    let joined: SkipRange = { start: cut_start, end: cut_end, line };
-    let placed = false;
-    for (let k = first; k < i; k++) {
-      const s = skips[k];
-      if (s.end < joined.start) {
-        out.push(s);
-        continue;
-      }
-      if (s.start > joined.end) {
-        if (!placed) {
-          out.push(joined);
-          placed = true;
-        }
-        out.push(s);
-        continue;
-      }
-      joined = {
-        start: s.start < joined.start ? s.start : joined.start,
-        end: s.end > joined.end ? s.end : joined.end,
-        line,
-      };
-    }
-    if (!placed) out.push(joined);
+    if (cut_start < cut_end) removed.push(cut_start, cut_end);
   }
-  return out;
+  return removed;
 }
 
-function is_run_space(c: number): boolean {
-  return c === 32 || c === 9 || c === 13;
+// a carriage return is whitespace only as part of a line break, a lone one stays
+function is_run_space(input: string, pos: number): boolean {
+  if (pos >= input.length) return false;
+  const c = input.charCodeAt(pos);
+  if (c === 32 || c === 9) return true;
+  if (c !== 13) return false;
+  return pos + 1 === input.length || input.charCodeAt(pos + 1) === 10;
 }
 
 // pairs are sorted and disjoint

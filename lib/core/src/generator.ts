@@ -839,6 +839,8 @@ function to_html_overlay(
   const ws_active = ws_mode !== 0 || indent_size !== 0;
   const { ranges, classifications, skip_ranges, elided_lines } = overlays;
   const removed = overlays.removed_ranges ?? NO_REMOVED;
+  // bytes that render as spaces or not at all, which removed whitespace joins
+  const blanked = removed.length === 0 ? skip_ranges : union_pairs(skip_ranges, removed);
 
   // built on first use, a render with no ranges and no skip ranges never needs it
   let line_starts: Int32Array | null = null;
@@ -915,9 +917,10 @@ function to_html_overlay(
     }
   }
 
-  // skip-range cursor: advances monotonically with byte position.
+  // blanked-range cursor: advances monotonically with byte position.
   let skip_idx = 0;
   const skip_count = skip_ranges.length / 2;
+  const blanked_count = blanked.length / 2;
 
   // returns the index of the skip range containing `pos`, or -1. binary
   // search over the sorted [start, end) pairs.
@@ -1118,11 +1121,11 @@ function to_html_overlay(
     }
     if (chunk_renders_whitespace(seg_start, seg_end)) {
       close_span();
-      push_substituted(out, input, seg_start, seg_end, skip_ranges, removed, skip_idx_after, esc);
+      push_substituted(out, input, seg_start, seg_end, blanked, removed, skip_idx_after, esc);
       return;
     }
     ensure_span(base_cls);
-    push_substituted(out, input, seg_start, seg_end, skip_ranges, removed, skip_idx_after, esc);
+    push_substituted(out, input, seg_start, seg_end, blanked, removed, skip_idx_after, esc);
   }
 
   // walk a per-token chunk through the line's wrapper events. opens a
@@ -1187,9 +1190,9 @@ function to_html_overlay(
   function push_substituted_gap(start: number, end: number) {
     let idx = skip_idx_after(start, end);
     let chunk_start = start;
-    while (idx < skip_count) {
-      const sstart = skip_ranges[idx * 2];
-      const send = skip_ranges[idx * 2 + 1];
+    while (idx < blanked_count) {
+      const sstart = blanked[idx * 2];
+      const send = blanked[idx * 2 + 1];
       if (sstart >= end) break;
       if (sstart > chunk_start) emit_gap_text(chunk_start, sstart);
       const sub_end = send < end ? send : end;
@@ -1232,7 +1235,7 @@ function to_html_overlay(
   }
 
   function skip_idx_after(_chunk_start: number, _chunk_end: number): number {
-    while (skip_idx < skip_count && skip_ranges[skip_idx * 2 + 1] <= _chunk_start) {
+    while (skip_idx < blanked_count && blanked[skip_idx * 2 + 1] <= _chunk_start) {
       skip_idx++;
     }
     return skip_idx;
@@ -1552,6 +1555,31 @@ function push_substituted(
 }
 
 const NO_REMOVED = new Uint32Array(0);
+
+// sorted disjoint pairs covering both inputs, which are sorted and disjoint
+export function union_pairs(a: Uint32Array, b: Uint32Array): Uint32Array {
+  const out: number[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    let start: number;
+    let end: number;
+    if (j >= b.length || (i < a.length && a[i] <= b[j])) {
+      start = a[i];
+      end = a[i + 1];
+      i += 2;
+    } else {
+      start = b[j];
+      end = b[j + 1];
+      j += 2;
+    }
+    const n = out.length;
+    if (n !== 0 && start <= out[n - 1]) {
+      if (end > out[n - 1]) out[n - 1] = end;
+    } else out.push(start, end);
+  }
+  return Uint32Array.from(out);
+}
 
 // a hidden stretch renders one space per byte, less the bytes removed from it
 export function hidden_width(removed: Uint32Array, from: number, to: number): number {

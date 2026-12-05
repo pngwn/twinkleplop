@@ -421,15 +421,19 @@ function finalize(
   };
   const removed = existing?.removed_ranges;
   if (removed !== undefined && removed.length !== 0) {
-    const kept = outside_hide_items(removed, hidden);
+    const kept = outside_items(removed, collected, hidden);
     if (kept.length !== 0) out.removed_ranges = Uint32Array.from(kept);
   }
   return out;
 }
 
-// a hide item renders as spaces of equal width, even over a removed marker
-function outside_hide_items(removed: Uint32Array, hidden: Hidden[]): number[] {
-  const items = hidden.filter((h) => h.index >= 0);
+// a hide item renders as spaces of equal width and a verbatim item as written,
+// so neither loses the bytes a marker beside it would remove
+function outside_items(removed: Uint32Array, collected: Collected[], hidden: Hidden[]): number[] {
+  const items: { start: number; end: number }[] = [];
+  for (const h of hidden) if (h.index >= 0) items.push(h);
+  for (const o of collected) if (o.index >= 0 && (o.flags & OVERLAY_VERBATIM) !== 0) items.push(o);
+  items.sort((x, y) => x.start - y.start);
   const out: number[] = [];
   let first = 0;
   for (let r = 0; r < removed.length; r += 2) {
