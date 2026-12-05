@@ -660,4 +660,31 @@ describe("link titles end where the paragraph ends", () => {
       expect(from(input, 0)).toEqual(from(`${input}\n`, 0));
     },
   );
+
+  it.each([
+    ['# h\r[b](/u "t\nz")\n'],
+    ["## h\r[b](/u 't\r\nz')\n"],
+    ['# *a\r[b](/u "t\nz")*\n'],
+    ['# **a\r[b](/u "t\nz")**\n'],
+    ['# ~~a\r[b](/u "t\nz")~~\n'],
+    ['# *a\rb* [c](/u "t\nz")\n'],
+    ['# [a\rb](/u "t\nz")\n'],
+    ['# [a](/u\r"t\nz")\n'],
+    ['# [a](\r/u "t\nz")\n'],
+    ['# [a](/u "t\rx\nz")\n'],
+    ['# h x\r[b](/u "t\nz")\n'],
+    ['# h_x\r[b](/u "t\nz")\n'],
+    ['# h\r> [b](/u "t\nz")\n'],
+    ['# h\r[b](<u> "t\nz")\n'],
+    ['# h\r![b](/u "t\nz")\n'],
+  ])("a title after a lone cr in a heading goes on over a line break, as before (%j)", (input) => {
+    const tokens = get_tokens(input);
+    const type_at = (at: number) => tokens.find((t) => t.start <= at && at < t.end)?.type ?? "";
+    const open = input.search(/["']t/);
+    const close = input.lastIndexOf(input[open]);
+    for (let at = open; at <= close; at++) {
+      if (input[at] !== "\n" && input[at] !== "\r") expect(type_at(at)).toMatch(/url_title/);
+    }
+    expect(type_at(input.lastIndexOf(")"))).toMatch(/url_link/);
+  });
 });
