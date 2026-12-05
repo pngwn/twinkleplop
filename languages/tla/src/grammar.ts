@@ -51,7 +51,8 @@
  *     a block comment, as the translator searches for them, and ends at
  *     `end algorithm` or the brace that closes its body, the rest of the
  *     comment is comment, a `*)` before that end closes both, also inside a
- *     string or a `\*` comment, as the translator counts only `(*` and `*)`
+ *     string or a `\*` comment, as the translator counts only `(*` and `*)`,
+ *     and every look-ahead in an algorithm stops there too
  *   - a label is a name and `:` (with `+` or `-` after it) where a statement
  *     starts: at a line start, after `;`, `{`, `}` (also one that closes a
  *     block), `)` or a keyword that opens a statement, and not when a bound
@@ -384,7 +385,7 @@ const contexts = (states: (p: Context) => Record<string, GrammarState>) => ({
 // SANY's escapes, any other backslash is a plain character of the string
 const ESCAPES = ["\\n", "\\t", "\\r", "\\f", "\\\\", '\\"'];
 
-const NUMBERS = [
+const numbers = (p: Context) => [
   match(["\\b0", "\\b1", "\\B0", "\\B1"], TOKENS.number, enter("number_binary")),
   match(
     ["0", "1", "2", "3", "4", "5", "6", "7"].flatMap((d) => [`\\o${d}`, `\\O${d}`]),
@@ -396,7 +397,7 @@ const NUMBERS = [
     TOKENS.number,
     enter("number_hex"),
   ),
-  on(DIGIT, enter("number_probe")),
+  on(DIGIT, enter(`${p}number_probe`)),
 ];
 
 // shared by module bodies, fragments and plus cal
@@ -411,12 +412,12 @@ const expression = (p: Context): GrammarRule[] => [
   keyword(["INSTANCE"], enter(`${p}instance_name`)),
   keyword(KEYWORDS),
   match(["WF_", "SF_"], TOKENS.keyword, enter("fairness")),
-  ...NUMBERS,
-  on(LETTER, enter("word_probe")),
-  on("_", enter("run_probe")),
+  ...numbers(p),
+  on(LETTER, enter(`${p}word_probe`)),
+  on("_", enter(`${p}run_probe`)),
   match(QUANTIFIERS, TOKENS.operator, enter(`${p}bound_names`)),
   match("\\", TOKENS.operator, enter("backslash_word")),
-  on("-.", enter("prefix_operand_probe")),
+  on("-.", enter(`${p}prefix_operand_probe`)),
   match("[", TOKENS.punctuation, enter(`${p}field_start`)),
   match("!", TOKENS.punctuation),
   match("@", TOKENS.variable),
@@ -444,30 +445,48 @@ const COMMENT_DEPTH = 4;
 // state that reads past them has its own comment states, one per depth, that
 // go back to it, a comment nested deeper ends the look-ahead with `resolve`.
 // they never pop, as past the 256 states the stack holds a pop would land in
-// the start state, which reads the same word and starts the same look-ahead
+// no state, which core reads with state 0's character table, so the same
+// look-ahead could start again at the same place. in an algorithm (`p`) the
+// first `*)` that closes no comment the look-ahead opened ends the comment
+// that holds the algorithm, also in a `\*` comment, so it ends the look-ahead
+// too, and a `(*` in a `\*` comment nests, as in pluscal_line_comment
 const comment_probe = (
   name: string,
   fallback_state: string,
   resolve: Resolve,
   rules: GrammarRule[],
-): Record<string, GrammarState> => ({
-  [name]: probe(fallback_state, [
-    on("\\*", goto(`${name}_line`)),
-    on("(*", goto(`${name}_1`)),
-    ...rules,
-  ]),
-  // goto on one character does not consume it, the line end is read as space
-  [`${name}_line`]: probe(fallback_state, [on(LINE_END, goto(name))]),
-  ...Object.fromEntries(
-    Array.from({ length: COMMENT_DEPTH }, (_, i) => [
-      `${name}_${i + 1}`,
-      probe(fallback_state, [
-        on("*)", goto(i ? `${name}_${i}` : name)),
-        on("(*", i + 1 < COMMENT_DEPTH ? goto(`${name}_${i + 2}`) : resolve(fallback_state)),
+  p: Context = "",
+): Record<string, GrammarState> => {
+  const end = resolve(fallback_state);
+  const depths = (base: string) =>
+    Object.fromEntries(
+      Array.from({ length: COMMENT_DEPTH }, (_, i) => [
+        `${base}_${i + 1}`,
+        probe(fallback_state, [
+          on("*)", goto(i ? `${base}_${i}` : base)),
+          on("(*", i + 1 < COMMENT_DEPTH ? goto(`${base}_${i + 2}`) : end),
+        ]),
       ]),
+    );
+  const line = `${name}_line`;
+  return {
+    [name]: probe(fallback_state, [
+      ...(p ? [on(["*)", "\\*)"], end)] : []),
+      on("\\*", goto(line)),
+      on("(*", goto(`${name}_1`)),
+      ...rules,
     ]),
-  ),
-});
+    // goto on one character does not consume it, the line end is read as space
+    [line]: probe(
+      fallback_state,
+      p
+        ? [on("*)", end), on("(*", goto(`${line}_1`)), on(LINE_END, goto(name))]
+        : [on(LINE_END, goto(name))],
+    ),
+    ...depths(name),
+    ...(p ? depths(line) : {}),
+  };
+};
 
 type Resolve = (state: string) => Partial<GrammarRule>;
 
@@ -478,28 +497,42 @@ const operand_probes = (
   resolve: Resolve,
   no: string,
   yes: string,
+  p: Context,
 ): Record<string, GrammarState> => {
   const end = [on("====", resolve(no)), on(DEFINE, resolve(yes)), fallback(resolve(no))];
   return {
-    ...comment_probe(`${name}_operand_probe`, no, resolve, [
-      on(SPACE),
-      word_on(RESERVED, resolve(no)),
-      on(["WF_", "SF_"], resolve(no)),
-      on(START, goto(`${name}_operand_word_probe`)),
-      fallback(resolve(no)),
-    ]),
+    ...comment_probe(
+      `${name}_operand_probe`,
+      no,
+      resolve,
+      [
+        on(SPACE),
+        word_on(RESERVED, resolve(no)),
+        on(["WF_", "SF_"], resolve(no)),
+        on(START, goto(`${name}_operand_word_probe`)),
+        fallback(resolve(no)),
+      ],
+      p,
+    ),
     [`${name}_operand_word_probe`]: probe(no, [
       on(WORD),
       fallback(goto(`${name}_operand_end_probe`)),
     ]),
-    ...comment_probe(`${name}_operand_end_probe`, no, resolve, [on(SPACE), ...end]),
+    ...comment_probe(`${name}_operand_end_probe`, no, resolve, [on(SPACE), ...end], p),
   };
 };
 
 // the word's kind depends on what follows it, so a probe reads ahead first.
 // a field probe runs where a record field can start, after `[` or `,`, and
 // replaces that position's state instead of returning to it
-const word_probes = (name: string, resolve: Resolve): Record<string, GrammarState> => {
+const word_probes = (
+  kind: "word" | "field",
+  resolve: Resolve,
+  p: Context,
+): Record<string, GrammarState> => {
+  const name = `${p}${kind}`;
+  // in an algorithm the comment's close ends a scan that skips all but brackets
+  const close = (state: string) => (p ? [on("*)", resolve(state))] : []);
   const followers = [
     on(SPACE),
     on("(", enter(`${name}_paren_probe`)),
@@ -510,7 +543,7 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
     on("[", enter(`${name}_bracket_probe`)),
     // a TLA+2 label, `::` follows nothing else
     on(["::", "∷"], resolve("word_label")),
-    ...(name === "field"
+    ...(kind === "field"
       ? [on(["|->", "↦"], resolve("word_property")), on(":", resolve("word_property"))]
       : []),
     // enter, as a sideways move on one character does not consume it
@@ -526,59 +559,86 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
       on("'", resolve("word_variable")),
       fallback(goto(`${name}_gap_probe`)),
     ]),
-    ...comment_probe(`${name}_gap_probe`, "word_plain", resolve, followers),
+    ...comment_probe(`${name}_gap_probe`, "word_plain", resolve, followers, p),
     // `M == INSTANCE N` names an instance, past line ends and comments
-    ...comment_probe(`${name}_definition_probe`, "word_function", resolve, [
-      on(SPACE),
-      word_on(["INSTANCE"], resolve("word_namespace")),
-      fallback(resolve("word_function")),
-    ]),
+    ...comment_probe(
+      `${name}_definition_probe`,
+      "word_function",
+      resolve,
+      [
+        on(SPACE),
+        word_on(["INSTANCE"], resolve("word_namespace")),
+        fallback(resolve("word_function")),
+      ],
+      p,
+    ),
     // `I(x) == INSTANCE M` defines an instance as `M == INSTANCE N` does
     // (ModuleDefinition), `P(x) ::` is a label, the parameters nest one level for `F(_, _)`, and
     // the scan stops at a deeper `(` so it stays linear
     [`${name}_paren_probe`]: probe("word_function", [
+      ...close("word_function"),
       on(")", enter(`${name}_paren_close`)),
       on("(", enter(`${name}_paren_inner`)),
     ]),
     [`${name}_paren_inner`]: probe("word_function", [
+      ...close("word_function"),
       on(")", enter(`${name}_paren_probe`)),
       on("(", resolve("word_function")),
     ]),
-    ...comment_probe(`${name}_paren_close`, "word_function", resolve, [
-      on(SPACE),
-      on("====", resolve("word_function")),
-      on(DEFINE, enter(`${name}_definition_probe`)),
-      // `::=` is one operator token, as SANY reads the longest
-      on("::=", resolve("word_function")),
-      on(["::", "∷"], resolve("word_label")),
-      fallback(resolve("word_function")),
-    ]),
+    ...comment_probe(
+      `${name}_paren_close`,
+      "word_function",
+      resolve,
+      [
+        on(SPACE),
+        on("====", resolve("word_function")),
+        on(DEFINE, enter(`${name}_definition_probe`)),
+        // `::=` is one operator token, as SANY reads the longest
+        on("::=", resolve("word_function")),
+        on(["::", "∷"], resolve("word_label")),
+        fallback(resolve("word_function")),
+      ],
+      p,
+    ),
     // `f[x \in S] ==` defines f, the scan stops at any other bracket so it stays
     // linear, `[]` is the box operator and no bracket
     [`${name}_bracket_probe`]: probe("word_plain", [
+      ...close("word_plain"),
       on("[]"),
       on("]", enter(`${name}_bracket_close`)),
       on(["[", ...LINE_END], resolve("word_plain")),
     ]),
-    ...comment_probe(`${name}_bracket_close`, "word_plain", resolve, [
-      on(SPACE),
-      on("====", resolve("word_plain")),
-      on(DEFINE, resolve("word_function")),
-      fallback(resolve("word_plain")),
-    ]),
+    ...comment_probe(
+      `${name}_bracket_close`,
+      "word_plain",
+      resolve,
+      [
+        on(SPACE),
+        on("====", resolve("word_plain")),
+        on(DEFINE, resolve("word_function")),
+        fallback(resolve("word_plain")),
+      ],
+      p,
+    ),
     [`${name}_namespace_probe`]: probe("word_plain", [
       on(WORD, resolve("word_namespace")),
       fallback(resolve("word_plain")),
     ]),
     // `x^+ ==` defines a postfix operator
-    ...comment_probe(`${name}_postfix_probe`, "word_plain", resolve, [
-      on(SPACE),
-      on("====", resolve("word_plain")),
-      on(DEFINE, resolve("postfix_definition")),
-      fallback(resolve("word_plain")),
-    ]),
+    ...comment_probe(
+      `${name}_postfix_probe`,
+      "word_plain",
+      resolve,
+      [
+        on(SPACE),
+        on("====", resolve("word_plain")),
+        on(DEFINE, resolve(`${p}postfix_definition`)),
+        fallback(resolve("word_plain")),
+      ],
+      p,
+    ),
     // `a \oplus b ==` defines an infix operator
-    ...operand_probes(`${name}_infix`, resolve, "word_plain", "infix_definition"),
+    ...operand_probes(`${name}_infix`, resolve, "word_plain", `${p}infix_definition`, p),
   };
 };
 
@@ -895,17 +955,6 @@ export default define_grammar({
 
     // a name needs a letter (CASE0, CASE1, CASEN), so `1_2` and `_2` are
     // numbers and `_` tokens
-    number_probe: probe("number", [
-      on(DIGIT),
-      on(LETTER, goto("word_probe")),
-      on("_", goto("run_probe")),
-      fallback(enter("number")),
-    ]),
-    run_probe: probe("run", [
-      on(["_", DIGIT]),
-      on(LETTER, goto("word_probe")),
-      fallback(enter("run")),
-    ]),
     run: {
       rules: [match(DIGIT, TOKENS.number), match("_", TOKENS.punctuation), fallback(leave())],
     },
@@ -933,6 +982,17 @@ export default define_grammar({
     fairness_word: word_state(TOKENS.identifier),
     // `\A x, y :` binds names, the comma does not start a record field
     ...contexts((p) => ({
+      [`${p}number_probe`]: probe("number", [
+        on(DIGIT),
+        on(LETTER, goto(`${p}word_probe`)),
+        on("_", goto(`${p}run_probe`)),
+        fallback(enter("number")),
+      ]),
+      [`${p}run_probe`]: probe("run", [
+        on(["_", DIGIT]),
+        on(LETTER, goto(`${p}word_probe`)),
+        fallback(enter("run")),
+      ]),
       [`${p}bound_names`]: {
         rules: [
           on(SPACE),
@@ -958,8 +1018,8 @@ export default define_grammar({
           ...comments(p),
           word_on([...RESERVED, ...PLUSCAL_KEYWORDS], leave()),
           on(["WF_", "SF_"], leave()),
-          on(LETTER, goto("field_probe")),
-          on("_", goto("field_run_probe")),
+          on(LETTER, goto(`${p}field_probe`)),
+          on("_", goto(`${p}field_run_probe`)),
           fallback(leave()),
         ],
       },
@@ -990,6 +1050,38 @@ export default define_grammar({
           fallback(leave()),
         ],
       },
+      [`${p}field_run_probe`]: probe("run", [
+        on(["_", DIGIT]),
+        on(LETTER, goto(`${p}field_probe`)),
+        fallback(goto("run")),
+      ]),
+      ...word_probes("word", enter, p),
+      ...word_probes("field", goto, p),
+      [`${p}infix_definition`]: {
+        rules: [
+          match(WORD, TOKENS.parameter),
+          on(SPACE),
+          ...comments(p),
+          match([...INFIX, ...INFIX_NAMES], TOKENS.function, goto(`${p}operand`)),
+          match(char_ranges(INFIX_UNICODE), TOKENS.function, goto(`${p}operand`)),
+        ],
+      },
+      [`${p}postfix_definition`]: {
+        rules: [
+          match(WORD, TOKENS.parameter),
+          on(SPACE),
+          ...comments(p),
+          match(POSTFIX, TOKENS.function, leave()),
+        ],
+      },
+      // `-. a ==` defines prefix minus, the one prefix operator a module can define
+      ...operand_probes(`${p}prefix`, enter, "prefix_operator", `${p}prefix_definition`, p),
+      [`${p}prefix_definition`]: {
+        rules: [match("-.", TOKENS.function, goto(`${p}operand`))],
+      },
+      [`${p}operand`]: {
+        rules: [on(SPACE), ...comments(p), match(WORD, TOKENS.parameter), fallback(leave())],
+      },
       [`${p}instance_name`]: {
         rules: [
           on(SPACE),
@@ -1008,35 +1100,7 @@ export default define_grammar({
       on(LETTER, goto("instance_name_rest")),
       fallback(goto("run")),
     ]),
-    field_run_probe: probe("run", [
-      on(["_", DIGIT]),
-      on(LETTER, goto("field_probe")),
-      fallback(goto("run")),
-    ]),
-    ...word_probes("word", enter),
-    ...word_probes("field", goto),
-    infix_definition: {
-      rules: [
-        match(WORD, TOKENS.parameter),
-        on(SPACE),
-        ...COMMENTS,
-        match([...INFIX, ...INFIX_NAMES], TOKENS.function, goto("operand")),
-        match(char_ranges(INFIX_UNICODE), TOKENS.function, goto("operand")),
-      ],
-    },
-    postfix_definition: {
-      rules: [
-        match(WORD, TOKENS.parameter),
-        on(SPACE),
-        ...COMMENTS,
-        match(POSTFIX, TOKENS.function, leave()),
-      ],
-    },
-    // `-. a ==` defines prefix minus, the one prefix operator a module can define
-    ...operand_probes("prefix", enter, "prefix_operator", "prefix_definition"),
     prefix_operator: { rules: [match("-.", TOKENS.operator, leave())] },
-    prefix_definition: { rules: [match("-.", TOKENS.function, goto("operand"))] },
-    operand: { rules: [on(SPACE), ...COMMENTS, match(WORD, TOKENS.parameter), fallback(leave())] },
     word_plain: word_state(TOKENS.identifier),
     word_label: word_state(TOKENS.label),
     word_function: word_state(TOKENS.function),
