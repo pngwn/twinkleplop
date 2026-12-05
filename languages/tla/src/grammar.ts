@@ -68,8 +68,10 @@
  *   - core's state stack holds 256 states, so a block comment keeps its
  *     depth up to 256 open `(*` in a fragment (255 inside an algorithm, 254
  *     braces), one fewer for each enclosing module. past that its first `*)`
- *     ends it and the rest reads as code from the start state, which reads
- *     no further than one dash group, so the rest still takes linear time
+ *     ends it: the pop lands in no defined state, which core reads with the
+ *     start state's character table and none of its multi-character
+ *     patterns, so the next ASCII character that is not a space goes to the
+ *     fragment state and the rest reads as code, still in linear time
  *   - the compiled grammar alone reads text before a header as code
  *   - a look-ahead passes comments nested at most four deep, and parameters
  *     nested one level, so `I` in `I(F(G(_))) == INSTANCE M` styles as function
@@ -711,7 +713,9 @@ export default define_grammar({
   states: {
     // tokenize hands over the input from its first module header on
     // (module_start in index.ts), so the start reads one dash group at most.
-    // a pop past core's 256 states lands here too, and reads on as code
+    // a pop past core's 256 states lands in no defined state, which core reads
+    // with this state's character table but none of its multi-character
+    // patterns, so it reads on as code
     start: { rules: [on(SPACE), on("----", goto("start_probe")), fallback(goto("fragment"))] },
     // BEGIN_MODULE allows only spaces between the dashes and MODULE, and ends there
     start_probe: probe("fragment", [
