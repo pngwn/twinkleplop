@@ -360,4 +360,64 @@ describe("link titles end where the paragraph ends", () => {
     expect(titles(input)).toEqual(["(t\nx"]);
     expect(from(input, input.length - next.length)).toEqual(from(next, 0));
   });
+
+  it.each([
+    ["# h"],
+    ["## h"],
+    ["```js"],
+    ["~~~"],
+    ["- item"],
+    ["* item"],
+    ["+ item"],
+    ["1. item"],
+    ["---"],
+    ["- - -"],
+    ["***"],
+    ["* * *"],
+    ["___"],
+    ["==="],
+    ["-"],
+    ["  # h"],
+    ["> # h"],
+    ["> - item"],
+    ["** *"],
+    ["-- -"],
+    ["--"],
+    ["_ _ _"],
+  ])("a title ends before a line that starts a block (%j)", (line) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const head = line.startsWith(">") ? '> [a](/u "t' : '[a](/u "t';
+      const input = `${head}${eol}${line}${eol}"`;
+      expect(titles(input)).toEqual(['"t']);
+    }
+  });
+
+  it.each([
+    ["#hashtag"],
+    ["####### seven"],
+    ["```a`b"],
+    ["-x"],
+    ["--x"],
+    ["**bold**"],
+    ["*"],
+    ["+"],
+    ["2. item"],
+    ["1."],
+    ["__x"],
+    ["=x"],
+    ["    # code"],
+    ["\t- code"],
+    ["> text"],
+    ["__"],
+    ["**"],
+    ["-- x"],
+    ["* "],
+  ])("a title goes on over a line that does not start a block (%j)", (line) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const input = `[a](/u "t${eol}${line}${eol}u") after`;
+      const close = input.lastIndexOf(")");
+      expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+      expect(titles(input).join("").endsWith('u"')).toBe(true);
+    }
+  });
 });

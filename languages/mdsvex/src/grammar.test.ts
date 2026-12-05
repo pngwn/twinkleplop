@@ -531,12 +531,12 @@ describe("quotes end where they should", () => {
   });
 
   it.each([["| [a](/u "], ["| x | ![a](/u "]])(
-    "a title in a table row after %j ends at the row's end, a row is one line",
+    "a `|` line may be a paragraph, so a title after %j runs on and stops at a blank line",
     (head) => {
       for (const eol of ["\n", "\r\n"]) {
-        const next = "| b | c _d_ |";
-        const input = `${head}"t |${eol}${next}`;
-        expect(titles(input)).toEqual(['"t |']);
+        const next = "next _b_";
+        const input = `${head}"t |${eol}| u |${eol}${eol}${next}`;
+        expect(titles(input).join("")).toBe(`"t |${eol}| u |`);
         expect(from(input, input.length - next.length)).toEqual(pairs(next));
       }
     },
@@ -595,5 +595,65 @@ describe("quotes end where they should", () => {
     const input = `[a](/u (t\nx\n\n${next}`;
     expect(titles(input)).toEqual(["(t\nx"]);
     expect(from(input, input.length - next.length)).toEqual(pairs(next));
+  });
+
+  it.each([
+    ["# h"],
+    ["## h"],
+    ["```js"],
+    ["~~~"],
+    ["- item"],
+    ["* item"],
+    ["+ item"],
+    ["1. item"],
+    ["---"],
+    ["- - -"],
+    ["***"],
+    ["* * *"],
+    ["___"],
+    ["==="],
+    ["-"],
+    ["  # h"],
+    ["> # h"],
+    ["> - item"],
+    ["** *"],
+    ["-- -"],
+    ["--"],
+    ["_ _ _"],
+  ])("a title ends before a line that starts a block (%j)", (line) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const head = line.startsWith(">") ? '> [a](/u "t' : '[a](/u "t';
+      const input = `${head}${eol}${line}${eol}"`;
+      expect(titles(input)).toEqual(['"t']);
+    }
+  });
+
+  it.each([
+    ["#hashtag"],
+    ["####### seven"],
+    ["```a`b"],
+    ["-x"],
+    ["--x"],
+    ["**bold**"],
+    ["*"],
+    ["+"],
+    ["2. item"],
+    ["1."],
+    ["__x"],
+    ["=x"],
+    ["    # code"],
+    ["\t- code"],
+    ["> text"],
+    ["__"],
+    ["**"],
+    ["-- x"],
+    ["* "],
+  ])("a title goes on over a line that does not start a block (%j)", (line) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const input = `[a](/u "t${eol}${line}${eol}u") after`;
+      const close = input.lastIndexOf(")");
+      expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+      expect(titles(input).join("").endsWith('u"')).toBe(true);
+    }
   });
 });
