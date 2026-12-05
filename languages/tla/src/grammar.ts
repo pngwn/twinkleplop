@@ -5,7 +5,9 @@
  *
  * modules
  *   - when the input has a `---- MODULE Name ----` header, text before it and
- *     after the module's closing `====` is plain, as SANY ignores it
+ *     after the module's closing `====` is plain, as SANY ignores it, and a
+ *     later header opens the next module of a monolith file, as TLC reads it
+ *   - a header has only spaces between its dashes and MODULE (BEGIN_MODULE)
  *   - input without a header is read as module body, so a fragment highlights
  *   - modules nest, each `====` closes the innermost one
  *   - a run of four or more dashes is a separator and styles as a comment
@@ -13,21 +15,25 @@
  * names
  *   - `Name ==` and `Name ≜` define, `Name(` applies, both style as function,
  *     as does `f` in `f[x \in S] ==` when the brackets hold no other bracket
- *   - `Name == INSTANCE` and `Name!` style as namespace, `x'` and `@` as
+ *   - `Name == INSTANCE` and `Name ≜ INSTANCE`, also with line ends and
+ *     comments before INSTANCE, and `Name!` style as namespace, `x'` and `@` as
  *     variable, `field |->` and `field :` after `[` or `,` as property
  *   - `WF_` and `SF_` are keywords and the subscript after them a plain name
  *   - `BOOLEAN` and `STRING` are built-in constants, `TRUE` and `FALSE` boolean
  *   - an operator definition is `a op b ==`, `-. a ==` or `a op ==`, with an
  *     operator a module may define (SANY's operator table less its built-ins),
- *     the operator styles as function and its operands as parameter
+ *     the operator styles as function and its operands as parameter, and the
+ *     definition may run over several lines
  *   - `]_` and `>>_` are operators, as SANY reads them, so the action and
  *     subscript of `[A]_v` and `<<A>>_v` style as code
  *   - the names a quantifier, `PICK` or `LAMBDA` binds stay plain
  *   - `!` is punctuation, an EXCEPT path marker or a selector
- *   - proof step names like `<1>2` and `<*>` style as label
+ *   - proof step names like `<1>2`, `<1>2.`, `<1>.` and `<*>` style as label,
+ *     the dots after one are part of SANY's step token
  *
  * literals
- *   - strings end at their quote or at the line end
+ *   - strings end at their quote or at the line end, and only SANY's escapes
+ *     `\n \t \r \f \\ \"` style as escape
  *   - numbers are decimal, with a fraction, or `\b`, `\o`, `\h` based, so
  *     `\hff` is a number as no operator name starts with `\h`
  *   - block comments nest, `\*` comments end at the line end
@@ -36,10 +42,12 @@
  *   - starts at `--algorithm`, or `--fair` and then `algorithm`, anywhere in
  *     a block comment, as the translator searches for them, and ends at
  *     `end algorithm` or the brace that closes its body, the rest of the
- *     comment is comment, a `*)` before that end closes both
+ *     comment is comment, a `*)` before that end closes both, also inside a
+ *     string or a `\*` comment, as the translator counts only `(*` and `*)`
  *   - a label is a name and `:` (with `+` or `-` after it) where a statement
- *     starts: at a line start, after `;`, `{`, `}`, `)` or a keyword that
- *     opens a statement, and not when a bound like `x \in` follows the `:`
+ *     starts: at a line start, after `;`, `{`, `}` (also one that closes a
+ *     block), `)` or a keyword that opens a statement, and not when a bound
+ *     like `x \in` follows the `:`
  *
  * limitations
  *   - names are not resolved, so `f` in a definition `f[x] ==` whose
@@ -48,6 +56,8 @@
  *     with `--algorithm` styles as one
  *   - comments nested more than 250 deep, and braces as deep in an
  *     algorithm, lose their nesting depth
+ *   - the look-ahead from `Name ==` to INSTANCE passes comments nested at
+ *     most four deep
  */
 import {
   ALNUM,
