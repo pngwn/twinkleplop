@@ -601,10 +601,18 @@ const word_probes = (
         // `::=` is one operator token, as SANY reads the longest
         on("::=", resolve("word_function")),
         on(["::", "∷"], resolve("word_label")),
+        on("!", enter(`${name}_paren_namespace_probe`)),
         fallback(resolve("word_function")),
       ],
       p,
     ),
+    // `I(x)!Op` names an instance with arguments (IdPrefixElement), `F(x)!1`
+    // selects a subexpression
+    [`${name}_paren_namespace_probe`]: probe("word_function", [
+      on(["_", DIGIT]),
+      on(LETTER, resolve("word_namespace")),
+      fallback(resolve("word_function")),
+    ]),
     // `f[x \in S] ==` defines f, the scan stops at any other bracket so it stays
     // linear, `[]` is the box operator and no bracket
     [`${name}_bracket_probe`]: probe("word_plain", [
