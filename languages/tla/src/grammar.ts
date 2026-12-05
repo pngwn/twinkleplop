@@ -22,8 +22,9 @@
  *     line ends and comments may come before the `==`
  *   - `Name == INSTANCE` and `Name(x) == INSTANCE`, as both define an instance
  *     (ModuleDefinition), also with line ends and comments before INSTANCE,
- *     and `Name!` style as namespace, `x'` and `@` as variable, `field |->`
- *     and `field :` after `[` or `,` as property
+ *     and `Name!` before a name style as namespace (not `Op!1`, which selects
+ *     a subexpression), `x'` and `@` as variable, `field |->` and `field :`
+ *     after `[` or `,` as property
  *   - `Name ::` and `Name(x) ::` style the name as label, a TLA+2 label, as
  *     `::` follows nothing else
  *   - `WF_` and `SF_` are keywords and the subscript after them a plain name
@@ -620,8 +621,10 @@ const word_probes = (
       ],
       p,
     ),
+    // `M!Op` names a module, `Op!1` selects a subexpression of an operator
     [`${name}_namespace_probe`]: probe("word_plain", [
-      on(WORD, resolve("word_namespace")),
+      on(["_", DIGIT]),
+      on(LETTER, resolve("word_namespace")),
       fallback(resolve("word_plain")),
     ]),
     // `x^+ ==` defines a postfix operator
@@ -976,7 +979,12 @@ export default define_grammar({
     fairness: { rules: [on(START, goto("fairness_probe")), fallback(leave())] },
     fairness_probe: probe("fairness_word", [
       on(WORD),
-      on("!", goto("word_namespace")),
+      on("!", enter("fairness_namespace_probe")),
+      fallback(goto("fairness_word")),
+    ]),
+    fairness_namespace_probe: probe("fairness_word", [
+      on(["_", DIGIT]),
+      on(LETTER, goto("word_namespace")),
       fallback(goto("fairness_word")),
     ]),
     fairness_word: word_state(TOKENS.identifier),
