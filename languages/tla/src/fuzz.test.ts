@@ -804,8 +804,9 @@ describe("linear time", () => {
 });
 
 // core's state stack holds 256 states, and a pop past them lands in no state,
-// which core reads with state 0's character table and none of its patterns,
-// so the tail after a deeper nest must still read in linear time
+// which core reads with state 0's character table and none of its
+// multi-character patterns, so the tail after a deeper nest must still read
+// in linear time
 describe("past the state stack", () => {
   // what tokenize hands the grammar for these shapes: the text before the
   // header blanked
