@@ -141,33 +141,38 @@ export function compound_compose(config: CompoundComposeConfig): Reclassifier {
     // the grammar's frames, from its open and close markers: pair[k] is 1 when
     // the frame token k opened ends at a close marker, before a line break
     // flushed it, and 2 when that close is in the delimiter run of the open,
-    // which holds no emphasis
-    const pair = new Uint8Array(tokens.length / 3);
-    const opens: number[] = [];
-    for (let i = 0; i < tokens.length; i += 3) {
-      const start = tokens[i + 1];
-      if (config.auto_pop_on_newline && opens.length > 0) {
-        if (next_nl !== -1 && next_nl < last_end) next_nl = input.indexOf("\n", last_end);
-        if (next_nl !== -1 && next_nl < start) opens.length = 0;
-      }
-      const style = close_by_id[tokens[i]];
-      if (open_by_id[tokens[i]] !== undefined) opens.push(i);
-      else if (style !== undefined) {
-        let k = opens.length - 1;
-        while (k >= 0 && open_by_id[tokens[opens[k]]] !== style) k--;
-        if (k >= 0) {
-          const open_end = tokens[opens[k] + 2];
-          const c = input.charCodeAt(open_end - 1);
-          let p = open_end;
-          while (p < start && input.charCodeAt(p) === c) p++;
-          pair[opens[k] / 3] = p === start && input.charCodeAt(start) === c ? 2 : 1;
-          opens.length = k;
+    // which holds no emphasis. read once, at the first open of a style
+    // already open, so input without one pays nothing
+    let pairs: Uint8Array | undefined;
+    const read_pairs = (): Uint8Array => {
+      const pair = new Uint8Array(tokens.length / 3);
+      const opens: number[] = [];
+      let end = 0;
+      let nl = -2;
+      for (let i = 0; i < tokens.length; i += 3) {
+        const start = tokens[i + 1];
+        if (config.auto_pop_on_newline && opens.length > 0) {
+          if (nl !== -1 && nl < end) nl = input.indexOf("\n", end);
+          if (nl !== -1 && nl < start) opens.length = 0;
         }
+        const style = close_by_id[tokens[i]];
+        if (open_by_id[tokens[i]] !== undefined) opens.push(i);
+        else if (style !== undefined) {
+          let k = opens.length - 1;
+          while (k >= 0 && open_by_id[tokens[opens[k]]] !== style) k--;
+          if (k >= 0) {
+            const open_end = tokens[opens[k] + 2];
+            const c = input.charCodeAt(open_end - 1);
+            let p = open_end;
+            while (p < start && input.charCodeAt(p) === c) p++;
+            pair[opens[k] / 3] = p === start && input.charCodeAt(start) === c ? 2 : 1;
+            opens.length = k;
+          }
+        }
+        end = tokens[i + 2];
       }
-      last_end = tokens[i + 2];
-    }
-    last_end = 0;
-    next_nl = -2;
+      return pair;
+    };
 
     for (let i = 0; i < tokens.length; i += 3) {
       const old_type_id = tokens[i];
@@ -192,10 +197,10 @@ export function compound_compose(config: CompoundComposeConfig): Reclassifier {
         if (to !== -1) {
           const run = styles.runs.has(open_style);
           const bound = run ? bound_depth() : -1;
-          const k = i / 3;
+          const pair = bound > to ? 0 : (pairs ??= read_pairs())[i / 3];
           if (bound > to) to = -1;
-          else if (pair[k] === 1 && !(run && can_close(input, end))) to = -1;
-          else if (pair[k] === 2 && chars.lastIndexOf(input.charCodeAt(end - 1)) <= bound) to = -1;
+          else if (pair === 1 && !(run && can_close(input, end))) to = -1;
+          else if (pair === 2 && chars.lastIndexOf(input.charCodeAt(end - 1)) <= bound) to = -1;
         }
         if (to !== -1) {
           new_tokens[i] = intern(classes);
