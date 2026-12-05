@@ -36,13 +36,17 @@ function module_start(input: string): number {
 
 // the grammar cannot tell text before a header from a fragment without
 // reading to the end, so tokenize finds the header first, in one pass, and
-// hands the grammar the input with the text before it blanked
+// hands the grammar the input with the text before it blanked. the line ends
+// stay, as annotations count lines in that input, and the start reads them as
+// space
+const blank = (text: string) => text.replace(/[^\r\n]/g, " ");
+
 export const tokenize: LanguageFactory = (options) => {
   const run = base(options);
   return (input, call) => {
     const open = call?.open === true;
     const at = module_start(input);
-    if (at > 0) return run(" ".repeat(at) + input.slice(at), call);
+    if (at > 0) return run(blank(input.slice(0, at)) + input.slice(at), call);
     const result = run(input, call);
     // a header still to come would make all of it text SANY skips
     if (at < 0 && open) result.stable_end = 0;
