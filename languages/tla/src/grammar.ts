@@ -548,6 +548,8 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
       on(SPACE),
       on("====", resolve("word_function")),
       on(DEFINE, enter(`${name}_definition_probe`)),
+      // `::=` is one operator token, as SANY reads the longest
+      on("::=", resolve("word_function")),
       on(["::", "∷"], resolve("word_label")),
       fallback(resolve("word_function")),
     ]),
