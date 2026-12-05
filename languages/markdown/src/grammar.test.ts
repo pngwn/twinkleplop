@@ -540,6 +540,8 @@ describe("link titles end where the paragraph ends", () => {
   it.each([
     ['[a](<u "x" *e*', "*e*"],
     ["[a](<u) *e*", "*e*"],
+    ["[a](<b)c> *e*", "*e*"],
+    ["[a](<b)c>\n*e*", "*e*"],
     ['[a](<u <v> "t") *e*', "*e*"],
   ])("an angle bracket that does not close on its line reads as before (%j)", (input, rest) => {
     expect(from(input, input.length - rest.length)).toEqual(from(rest, 0));

@@ -737,6 +737,8 @@ describe("quotes end where they should", () => {
   it.each([
     ['[a](<u "x" _e_', "_e_"],
     ["[a](<u) _e_", "_e_"],
+    ["[a](<b)c> _e_", "_e_"],
+    ["[a](<b)c>\n_e_", "_e_"],
   ])("an angle bracket that does not close on its line reads as before (%j)", (input, rest) => {
     expect(from(input, input.length - rest.length)).toEqual(pairs(rest));
   });
