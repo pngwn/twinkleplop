@@ -130,44 +130,35 @@ function ends_between(input: string, from: number, to: number): boolean {
   return lo < at.length && at[lo] < to;
 }
 
-// the `]` that closes each `[` of the last input read, or -1, and where the
-// line of each char starts
-let closes_of: string | undefined;
-let closes = new Int32Array(0);
-let line_starts = new Int32Array(0);
-function read_brackets(input: string): void {
-  if (input === closes_of) return;
-  closes_of = input;
-  closes = new Int32Array(input.length).fill(-1);
-  line_starts = new Int32Array(input.length + 1);
-  const open: number[] = [];
-  let line = 0;
-  let escaped = false;
-  for (let q = 0; q < input.length; q++) {
-    const char = input.charCodeAt(q);
-    line_starts[q] = line;
-    if (char === 10 || (char === 13 && input.charCodeAt(q + 1) !== 10)) line = q + 1;
-    if (escaped) escaped = false;
-    else if (char === BACKSLASH) escaped = true;
-    else if (char === 91) open.push(q);
-    else if (char === 93 && open.length > 0) closes[open.pop()!] = q;
-  }
-  line_starts[input.length] = line;
+// where the line of the char at p starts
+function line_start(input: string, p: number): number {
+  while (p > 0 && input.charCodeAt(p - 1) !== 10 && input.charCodeAt(p - 1) !== 13) p--;
+  return p;
 }
 
-// the end of the inline link whose text opens at the `[` at p, after its
+// whether the line that starts at at is an atx heading
+function heading_at(input: string, at: number): boolean {
+  for (let indent = 0; indent < 3 && input.charCodeAt(at) === 32; indent++) at++;
+  let marks = 0;
+  while (input.charCodeAt(at + marks) === 35) marks++;
+  const after = input.charCodeAt(at + marks);
+  return (
+    marks >= 1 &&
+    marks <= 6 &&
+    (after !== after || after === 32 || after === 9 || after === 10 || after === 13)
+  );
+}
+
+// the end of the inline link whose text ends at the `]` at q, after its
 // `)`, when it surely is one before to: a destination without spaces,
 // quotes, parens, braces, `<` or escapes, and after a destination maybe a
-// quoted title that holds no brace, escape, blank line or lone cr, and no
-// line break when it sits in a heading, which is one line. else -1,
+// quoted title that holds no brace, escape, blank line or lone cr. else -1,
 // as a grammar may read brackets as a link where micromark reads none, and
 // mdsvex reads braces as an expression
 const DESTINATION = /[^\s()<>"'\\{}]*/y;
 const SPACE = /[ \t]*(?:\r?\n[ \t]*)?/y;
-function link_end(input: string, p: number, to: number): number {
-  read_brackets(input);
-  const q = closes[p];
-  if (q === -1 || q >= to || input.charCodeAt(q + 1) !== 40) return -1;
+function link_end(input: string, q: number, to: number): number {
+  if (input.charCodeAt(q + 1) !== 40) return -1;
   DESTINATION.lastIndex = q + 2;
   const destination = DESTINATION.exec(input)![0];
   SPACE.lastIndex = DESTINATION.lastIndex;
@@ -176,25 +167,14 @@ function link_end(input: string, p: number, to: number): number {
   const quote = input.charCodeAt(end);
   if (destination !== "" && end > DESTINATION.lastIndex && (quote === 34 || quote === 39)) {
     const close = input.indexOf(String.fromCharCode(quote), end + 1);
-    if (close === -1) return -1;
+    if (close === -1 || close >= to) return -1;
     const title = input.slice(end + 1, close);
     if (/[\\{}]/.test(title) || /\r(?!\n)|\n[ \t]*\r?\n/.test(title)) return -1;
     SPACE.lastIndex = close + 1;
     SPACE.exec(input);
     end = SPACE.lastIndex;
   }
-  if (input.charCodeAt(end) !== 41 || end >= to) return -1;
-  if (line_starts[end] === line_starts[p]) return end + 1;
-  let at = line_starts[p];
-  for (let indent = 0; indent < 3 && input.charCodeAt(at) === 32; indent++) at++;
-  let marks = 0;
-  while (input.charCodeAt(at + marks) === 35) marks++;
-  const after = input.charCodeAt(at + marks);
-  const heading =
-    marks >= 1 &&
-    marks <= 6 &&
-    (after !== after || after === 32 || after === 9 || after === 10 || after === 13);
-  return heading ? -1 : end + 1;
+  return input.charCodeAt(end) === 41 && end < to ? end + 1 : -1;
 }
 
 // whether the marker runs between an open marker of char c and its close
@@ -203,28 +183,52 @@ function link_end(input: string, p: number, to: number): number {
 // of char c all close, and the taken chars of the close marker close open
 // runs as long. a close run without its open could pair with an open before
 // the pair and drop it. an escaped char is text. every bracket between them
-// is a link that surely is one, and its destination and title hold no runs
+// is a link that surely is one, and its destination and title hold no runs.
+// a link over a line break in a heading is none, as a heading is one line
 const OPEN_RUNS: number[][] = [[], [], []];
-const LINK_ENDS: number[] = [];
+const LINK_OPENS: number[] = [];
+const LINK_LINES: number[] = [];
 function runs_of(char: number): number[] | undefined {
   return OPEN_RUNS[char === STAR ? 0 : char === UNDERSCORE ? 1 : char === TILDE ? 2 : 3];
 }
 function runs_pair(input: string, c: number, from: number, to: number, taken: number): boolean {
   for (const runs of OPEN_RUNS) runs.length = 0;
-  LINK_ENDS.length = 0;
+  LINK_OPENS.length = 0;
+  LINK_LINES.length = 0;
+  let line = -1;
+  let first_line = -1;
+  let last_break = -1;
   let escaped = false;
   for (let p = from - 1; p >= 0 && input.charCodeAt(p) === BACKSLASH; p--) escaped = !escaped;
   for (let p = from; p < to; p++) {
     const char = input.charCodeAt(p);
+    if (char === 10 || char === 13) {
+      last_break = p;
+      line = p + 1;
+    }
     if (escaped) escaped = false;
     else if (char === BACKSLASH) escaped = true;
     else if (char === 91) {
-      const end = link_end(input, p, to);
-      if (end === -1) return false;
-      LINK_ENDS.push(end);
+      LINK_OPENS.push(p);
+      LINK_LINES.push(line);
     } else if (char === 93) {
-      const end = LINK_ENDS.pop();
-      if (end === undefined) return false;
+      const open = LINK_OPENS.pop();
+      let at = LINK_LINES.pop()!;
+      const end = open === undefined ? -1 : link_end(input, p, to);
+      if (end === -1) return false;
+      let breaks = last_break > open!;
+      for (let k = p; k < end; k++) {
+        const skipped = input.charCodeAt(k);
+        if (skipped === 10 || skipped === 13) {
+          breaks = true;
+          last_break = k;
+          line = k + 1;
+        }
+      }
+      if (breaks) {
+        if (at === -1) at = first_line = first_line === -1 ? line_start(input, from) : first_line;
+        if (heading_at(input, at)) return false;
+      }
       p = end - 1;
     } else {
       const runs = runs_of(char);
@@ -250,7 +254,7 @@ function runs_pair(input: string, c: number, from: number, to: number, taken: nu
     }
     p = end;
   }
-  return runs_of(c)!.length === 0;
+  return LINK_OPENS.length === 0 && runs_of(c)!.length === 0;
 }
 
 // how much of a close marker [close_start, close_end) an open marker surely
