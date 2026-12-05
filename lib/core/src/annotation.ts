@@ -1624,10 +1624,15 @@ function removed_around(input: string, skips: SkipRange[], verbatim: number[]): 
       break;
     }
     if (b === input.length || input.charCodeAt(b) === 10) continue;
-    // the gap is source whitespace, hidden whitespace belongs to the markers
+    // inside a line the gap is source whitespace, hidden whitespace belongs to
+    // the markers. at a line start all of the indentation stays
     let cut_start: number;
     let cut_end: number;
-    if (a === 0 || input.charCodeAt(a - 1) === 10 || first > a) {
+    if (a === 0 || input.charCodeAt(a - 1) === 10) {
+      cut_start = a;
+      while (cut_start < b && is_run_space(input, cut_start)) cut_start++;
+      cut_end = b;
+    } else if (first > a) {
       cut_start = first;
       cut_end = b;
     } else if (last < b) {
