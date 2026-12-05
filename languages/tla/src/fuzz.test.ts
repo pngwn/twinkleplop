@@ -779,6 +779,10 @@ describe("linear time", () => {
     plus_cal_runs: "(* --algorithm a { _x 1x \\* *)\n",
     plus_cal_p_line_comments: "(* --algorithm a\nbegin x \\* *)\n(* c *)\n",
     plus_cal_comment_in_line_comment: "(* --algorithm a { x \\* (* c *) *)\n",
+    paren_namespaces: "I(x)!Op F(x)!1 G(x)!__ H(x) (* c *) !_a ",
+    footer_parens: "f(x\n====\n",
+    footer_brackets: "f[x ==== ",
+    nested_gap_comments: "f (* (* c *) *) a == (* (* d *) *) ",
   };
   // runs that need text around them, [before, unit, after]
   const framed: Record<string, [string, string, string]> = {
