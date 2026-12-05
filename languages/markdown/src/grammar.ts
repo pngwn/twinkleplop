@@ -53,7 +53,9 @@
 //     marker. in any other paragraph they are read as lazy text, so a setext
 //     underline inside the container, a `>` that opens a nested quote, and a
 //     `>` line after a list item do not end it, though they end the paragraph
-//     in commonmark. an html block start does not end it either. a lone cr is
+//     in commonmark. after a destination that holds a quote, such a
+//     paragraph reads them, an empty list item and a list item from any
+//     number as its end. an html block start does not end it either. a lone cr is
 //     not a line break in a title, as in the other inline states. on a
 //     title's next line a `>` after a tab is title text, though after a
 //     marker and a tab commonmark may read it as a nested marker.
@@ -172,14 +174,15 @@ const LINE_BREAKS = ["\r\n", "\n"];
 const SPACE = [" ", "\t"];
 const DESTINATION_SPACE = [...SPACE, "\r"];
 
-// `next` reads the line after a line break, a title without one ends there.
-// a lone cr is title text, as it is no line break for the inline states here
+// `next` reads the line after a line break, a title without one ends at a
+// line break or a lone cr. with `next` a lone cr is title text, as it is no
+// line break for the inline states here
 function title_body(close: string, next?: string): GrammarState {
   return {
     rules: [
       match(close, TOKENS.url_title, leave()),
       match("\\", TOKENS.url_title, enter("title_escape")),
-      next === undefined ? on(LINE_BREAKS, leave()) : on(LINE_BREAKS, enter(next)),
+      next === undefined ? on(EOL, leave()) : on(LINE_BREAKS, enter(next)),
       fallback({ token: TOKENS.url_title }),
     ],
   };
@@ -223,21 +226,33 @@ function break_states(name: string, char: string, ends_at_one: boolean) {
 // `>` markers. a one-char move to another probe state is an enter, which
 // takes the char, a tokenless goto would read it again. a line that starts
 // a block which can interrupt a paragraph ends the title: a fence, an atx
-// heading, a thematic break, a list item that is not empty (an ordered one
-// only from 1), and a lone `-`, a setext underline or an empty list item.
-// a setext underline of `=` or `--` ends it only in a paragraph outside any
-// block quote or list item (`top`): inside one, a line without the markers
-// is lazy, and a setext underline cannot be lazy
-const line_interrupts = (top: boolean) => [
+// heading (`#` alone at the end of input too), a thematic break, a list item
+// that is not empty (an ordered one only from 1), and a lone `-`, a setext
+// underline or an empty list item.
+//
+// in a paragraph outside any block quote or list item ("top") a setext
+// underline of `=` or `--` ends it. in one that may be inside ("lazy"), a line
+// without the markers may be lazy, and then a setext underline or an empty
+// list item is title text, so the title goes on, as it did before titles
+// ended. after a destination that holds a quote ("strict") the title is one
+// that did not run there before, so it ends at every line that ends the
+// paragraph in either reading: a setext underline, a `>` line and any list
+// item, empty or ordered from any number
+type LineKind = "top" | "lazy" | "strict";
+const line_interrupts = (kind: LineKind) => [
   on("```", goto("title_next_fence")),
   on("~~~", goto("title_end")),
   on(HEADING_STARTS, goto("title_end")),
+  on(["######", "#####", "####", "###", "##", "#"], enter("title_next_hash")),
   on(["- ", "-\t", "-\n", "-\r"], goto("title_end")),
-  on("-", enter(top ? "title_next_dash_1" : "title_next_lazy_dash_1")),
-  on(["* ", "*\t", "+ ", "+\t", "1. ", "1.\t", "1) ", "1)\t"], goto("title_next_item")),
+  on("-", enter(kind === "lazy" ? "title_next_lazy_dash_1" : "title_next_dash_1")),
+  kind === "strict"
+    ? on(["* ", "*\t", "*\n", "*\r", "+ ", "+\t", "+\n", "+\r"], goto("title_end"))
+    : on(["* ", "*\t", "+ ", "+\t", "1. ", "1.\t", "1) ", "1)\t"], goto("title_next_item")),
+  ...(kind === "strict" ? [on(DIGIT, enter("title_next_ordered"))] : []),
   on("*", enter("title_next_star_1")),
   on("_", enter("title_next_under_1")),
-  ...(top ? [on("=", enter("title_next_equals"))] : []),
+  ...(kind === "lazy" ? [] : [on("=", enter("title_next_equals"))]),
 ];
 
 // a `(` title stays on its line: it is one only when its `)` comes before
@@ -247,7 +262,7 @@ const line_interrupts = (top: boolean) => [
 function paren_title_probe(open: Partial<GrammarRule>, url: string): GrammarState {
   return {
     mode: "probe",
-    rules: [on(["\\(", "\\)", "\\\\"]), on(")", open), on(["(", "\n"], goto(url))],
+    rules: [on(["\\(", "\\)", "\\\\"]), on(")", open), on(["(", "\n", "\r"], goto(url))],
   };
 }
 
@@ -272,6 +287,8 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
   title_single: title_body("'", "title_next_line"),
   title_double_c: title_body('"', "title_next_line_c"),
   title_single_c: title_body("'", "title_next_line_c"),
+  title_double_x: title_body('"', "title_next_line_x"),
+  title_single_x: title_body("'", "title_next_line_x"),
   title_double_line: title_body('"'),
   title_single_line: title_body("'"),
   title_paren_line: title_body(")"),
@@ -295,7 +312,7 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
       on(["    ", "\t"], goto("title_next_text")),
       on(" "),
       on(">", goto("title_end")),
-      ...line_interrupts(true),
+      ...line_interrupts("top"),
       fallback(enter("title_line_start")),
     ],
   },
@@ -307,7 +324,19 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
       on(["    ", "\t"], goto("title_next_text")),
       on(" "),
       on(">", enter("title_next_quoted_line")),
-      ...line_interrupts(false),
+      ...line_interrupts("lazy"),
+      fallback(enter("title_line_start")),
+    ],
+  },
+  title_next_line_x: {
+    mode: "probe",
+    fallback: "title_eof_end",
+    rules: [
+      on(EOL, goto("title_end")),
+      on(["    ", "\t"], goto("title_next_text")),
+      on(" "),
+      on(">", goto("title_end")),
+      ...line_interrupts("strict"),
       fallback(enter("title_line_start")),
     ],
   },
@@ -318,7 +347,7 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
       on(EOL, goto("title_end")),
       on(["     ", "\t"], goto("title_next_quoted_text")),
       on([" ", ">"]),
-      ...line_interrupts(false),
+      ...line_interrupts("lazy"),
       fallback(enter("title_line_start_q")),
     ],
   },
@@ -344,6 +373,22 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
     mode: "probe",
     fallback: "title_eof_end",
     rules: [on("`", enter("title_line_start_q")), on(EOL, goto("title_end"))],
+  },
+  // `#` to `######` and then the end of input is an empty heading
+  title_next_hash: {
+    mode: "probe",
+    fallback: "title_eof_end",
+    rules: [fallback(enter("title_line_start_q"))],
+  },
+  // the digits of an ordered list marker
+  title_next_ordered: {
+    mode: "probe",
+    fallback: "title_eof_end",
+    rules: [
+      on(DIGIT),
+      on([". ", ".\t", ".\n", ".\r", ") ", ")\t", ")\n", ")\r"], goto("title_end")),
+      fallback(enter("title_line_start_q")),
+    ],
   },
   // an empty list item does not interrupt a paragraph
   title_next_item: {
@@ -471,46 +516,56 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
   // (`("t")`, the destination is `"t"`), is url text. a lone cr is url text
   // that may come before a title, as a space
   const close_rules = [match(")", TOKENS.url_link, leave()), on("\n", leave())];
+  // in a paragraph that may be in a block quote or list item, a quote in the
+  // destination moves to the _x states. the title after them ends at every
+  // line that may end the paragraph (see line_interrupts)
+  const quoted = prefix === "c_" ? `${prefix}link_destination_body_x` : undefined;
+  const quote_rules = quoted === undefined ? [] : [match(['"', "'"], TOKENS.url, goto(quoted))];
   states[`${prefix}link_destination`] = {
     rules: [
       ...close_rules,
       match(DESTINATION_SPACE, TOKENS.url),
+      ...quote_rules,
       fallback(goto(`${prefix}link_destination_body`)),
     ],
   };
-  states[`${prefix}link_destination_body`] = {
-    rules: [
-      ...close_rules,
-      match(DESTINATION_SPACE, TOKENS.url, goto(`${prefix}link_destination_space`)),
-      fallback({ token: TOKENS.url }),
-    ],
-  };
-  const title = TITLE_SUFFIX[prefix];
-  states[`${prefix}link_destination_space`] = {
-    rules: [
-      ...close_rules,
-      match(DESTINATION_SPACE, TOKENS.url),
-      on(['"', "'"], goto(`${prefix}link_title`)),
-      on("(", enter(`${prefix}paren_title_probe`)),
-      fallback(goto(`${prefix}link_destination_body`)),
-    ],
-  };
-  states[`${prefix}paren_title_probe`] = paren_title_probe(
-    goto(`${prefix}link_title`),
-    `${prefix}link_destination_body`,
-  );
-  // opens the title and reads what follows it: spaces and the `)`. any other
-  // text after a title makes the link no link, so the link ends there
-  states[`${prefix}link_title`] = {
-    rules: [
-      ...close_rules,
-      match(DESTINATION_SPACE, TOKENS.url),
-      match('"', TOKENS.url_title, enter(`title_double${title}`)),
-      match("'", TOKENS.url_title, enter(`title_single${title}`)),
-      match("(", TOKENS.url_title, enter("title_paren_line")),
-      fallback(leave()),
-    ],
-  };
+  for (const x of quoted === undefined ? [""] : ["", "_x"]) {
+    const name = (state: string) => `${prefix}${state}${x}`;
+    const title = x === "_x" ? "_x" : TITLE_SUFFIX[prefix];
+    states[name("link_destination_body")] = {
+      rules: [
+        ...close_rules,
+        match(DESTINATION_SPACE, TOKENS.url, goto(name("link_destination_space"))),
+        ...(x === "" ? quote_rules : []),
+        fallback({ token: TOKENS.url }),
+      ],
+    };
+    states[name("link_destination_space")] = {
+      rules: [
+        ...close_rules,
+        match(DESTINATION_SPACE, TOKENS.url),
+        on(['"', "'"], goto(name("link_title"))),
+        on("(", enter(name("paren_title_probe"))),
+        fallback(goto(name("link_destination_body"))),
+      ],
+    };
+    states[name("paren_title_probe")] = paren_title_probe(
+      goto(name("link_title")),
+      name("link_destination_body"),
+    );
+    // opens the title and reads what follows it: spaces and the `)`. any other
+    // text after a title makes the link no link, so the link ends there
+    states[name("link_title")] = {
+      rules: [
+        ...close_rules,
+        match(DESTINATION_SPACE, TOKENS.url),
+        match('"', TOKENS.url_title, enter(`title_double${title}`)),
+        match("'", TOKENS.url_title, enter(`title_single${title}`)),
+        match("(", TOKENS.url_title, enter("title_paren_line")),
+        fallback(leave()),
+      ],
+    };
+  }
   return states;
 }
 

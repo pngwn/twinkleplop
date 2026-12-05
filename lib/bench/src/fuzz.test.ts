@@ -524,9 +524,17 @@ describe("an unclosed quote ends at its line break", () => {
                 token.end > line.length,
             );
             expect(read(taking)).toEqual([]);
-            // and from the break on, the input reads as if the quote were closed
-            const quote = open.endsWith("(") ? ")" : open.at(-1)!;
-            const closed = open + text + quote + end + after + tail;
+            // and from the break on, the input reads as if the quote were
+            // closed. a `(` that does not close on its line is url text, so
+            // it reads as a url char there
+            if (open.endsWith("(")) {
+              const plain = open.slice(0, -1) + "x" + text + slash + end + after + tail;
+              expect(read(tokens(run, input, line.length))).toEqual(
+                read(tokens(run, plain, line.length)),
+              );
+              return;
+            }
+            const closed = open + text + open.at(-1)! + end + after + tail;
             expect(read(tokens(run, input, line.length))).toEqual(
               read(tokens(run, closed, open.length + text.length + 1)),
             );

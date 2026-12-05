@@ -10,7 +10,9 @@
 //   a link title ends before a blank line or a line that starts a block, as in markdown, but not at
 //   the end of a table row, since a `|` line may be a paragraph
 //   a link title reads its paragraph as maybe in a block quote or list item, so a setext underline
-//   of `=` or `--` and a `>` line go on in it, though they end a paragraph outside one
+//   of `=` or `--`, a `>` line and an empty list item go on in it, though they may end the
+//   paragraph. after a destination that holds a quote they end it, and a list item from any
+//   number does too
 //   a link inside emphasis in a heading has a title that may run onto the next line
 //   emphasis over a line end stops at a block quote marker and at an indented block start
 //   a delimiter opens after anything that is not an ascii letter or digit
@@ -93,18 +95,25 @@ const svelte_states = borrow(svelte, "@twinkleplop/svelte", SVELTE_STATES);
 const MARKDOWN_STATES = [
   "title_double_c",
   "title_single_c",
+  "title_double_x",
+  "title_single_x",
   "title_double_line",
   "title_single_line",
   "title_paren_line",
   "title_escape",
   "title_next_line_c",
+  "title_next_line_x",
   "title_next_quoted_line",
   "title_next_text",
   "title_next_quoted_text",
   "title_next_fence",
   "title_next_fence_info",
   "title_next_item",
-  ...["lazy_dash", "star", "under"].flatMap((name) =>
+  "title_next_hash",
+  "title_next_ordered",
+  "title_next_equals",
+  "title_next_equals_tail",
+  ...["dash", "lazy_dash", "star", "under"].flatMap((name) =>
     [1, 2, 3].map((n) => `title_next_${name}_${n}`),
   ),
   "title_end",
@@ -174,8 +183,9 @@ const EOL = ["\n", "\r"];
 // its next lines, until a blank line or a line that starts a block ("_c"),
 // one in a heading ends at the line break ("_line"). the title states come
 // from markdown. a paragraph here may always be in a block quote or list
-// item, so a setext underline and a `>` line are lazy text in its title
-const titles = (suffix: "_c" | "_line") => [
+// item, so a setext underline and a `>` line are lazy text in its title,
+// unless the destination holds a quote ("_x", see destination_states)
+const titles = (suffix: "_c" | "_x" | "_line") => [
   match('"', TOKENS.url_title, enter(`title_double${suffix}`)),
   match("'", TOKENS.url_title, enter(`title_single${suffix}`)),
 ];
@@ -186,7 +196,7 @@ const titles = (suffix: "_c" | "_line") => [
 function paren_title_probe(open: Partial<GrammarRule>, url: string): GrammarState {
   return {
     mode: "probe",
-    rules: [on(["\\(", "\\)", "\\\\"]), on(")", open), on(["(", "\n"], goto(url))],
+    rules: [on(["\\(", "\\)", "\\\\"]), on(")", open), on(["(", "\n", "\r"], goto(url))],
   };
 }
 
@@ -194,7 +204,10 @@ function paren_title_probe(open: Partial<GrammarRule>, url: string): GrammarStat
 // is url text, `body` in the url, and `space` after a space or tab, the only
 // place a title may start. `end` closes the link, `inner` is the rest. a
 // link has `title`, which opens the title and then takes only spaces and the
-// end, any other text after a title makes the link no link
+// end, any other text after a title makes the link no link. in a paragraph
+// ("_c") a quote in the destination moves to a copy of the states named with
+// `_x`, whose title ends at every line that may end the paragraph, as in
+// markdown
 function destination_states(
   names: { start: string; body: string; space: string; paren: string; title?: string },
   end: GrammarRule[],
@@ -209,42 +222,58 @@ function destination_states(
       ? [on(WS, move), match("\r", TOKENS.url, move)]
       : [match([...WS, "\r"], space, move)];
   };
-  return {
+  const quoted = suffix === "_c" ? `${names.body}_x` : undefined;
+  const quote_rules = quoted === undefined ? [] : [match(['"', "'"], TOKENS.url, goto(quoted))];
+  const states: Record<string, GrammarState> = {
     [names.start]: {
-      rules: [...end, ...spaces(), fallback(goto(names.body))],
+      rules: [...end, ...spaces(), ...quote_rules, fallback(goto(names.body))],
     },
-    [names.body]: {
-      rules: [...end, ...spaces(names.space), ...inner, fallback({ token: TOKENS.url })],
-    },
-    [names.space]: {
-      rules: [
-        ...end,
-        ...spaces(),
-        ...(names.title === undefined ? titles(suffix) : [on(['"', "'"], goto(names.title))]),
-        on("(", enter(names.paren)),
-        fallback(goto(names.body)),
-      ],
-    },
-    // a link's title state opens the title, a definition's title goes back
-    // to the space state
-    [names.paren]: paren_title_probe(
-      names.title === undefined ? enter("title_paren_line") : goto(names.title),
-      names.body,
-    ),
-    ...(names.title === undefined
-      ? {}
-      : {
-          [names.title]: {
-            rules: [
-              ...end,
-              ...spaces(),
-              ...titles(suffix),
-              match("(", TOKENS.url_title, enter("title_paren_line")),
-              fallback(leave()),
-            ],
-          },
-        }),
   };
+  for (const x of quoted === undefined ? [""] : ["", "_x"]) {
+    const name = (state: string) => `${state}${x}`;
+    const kind = x === "_x" ? "_x" : suffix;
+    const title = names.title === undefined ? undefined : name(names.title);
+    Object.assign(states, {
+      [name(names.body)]: {
+        rules: [
+          ...end,
+          ...spaces(name(names.space)),
+          ...inner,
+          ...(x === "" ? quote_rules : []),
+          fallback({ token: TOKENS.url }),
+        ],
+      },
+      [name(names.space)]: {
+        rules: [
+          ...end,
+          ...spaces(),
+          ...(title === undefined ? titles(kind) : [on(['"', "'"], goto(title))]),
+          on("(", enter(name(names.paren))),
+          fallback(goto(name(names.body))),
+        ],
+      },
+      // a link's title state opens the title, a definition's title goes back
+      // to the space state
+      [name(names.paren)]: paren_title_probe(
+        title === undefined ? enter("title_paren_line") : goto(title),
+        name(names.body),
+      ),
+      ...(title === undefined
+        ? {}
+        : {
+            [title]: {
+              rules: [
+                ...end,
+                ...spaces(),
+                ...titles(kind),
+                match("(", TOKENS.url_title, enter("title_paren_line")),
+                fallback(leave()),
+              ],
+            },
+          }),
+    });
+  }
+  return states;
 }
 
 // the states of an inline link, named with `prefix`: "" in a paragraph or
