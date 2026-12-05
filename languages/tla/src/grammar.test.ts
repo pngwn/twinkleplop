@@ -106,6 +106,30 @@ describe("modules", () => {
     expect(of_type(input, "identifier")).toEqual([]);
   });
 
+  it("ends the header at its dashes, so an operator after them is code", () => {
+    expect(pairs("---- MODULE A ---- -> x")).toEqual([
+      ["comment", "----"],
+      ["keyword", "MODULE"],
+      ["namespace", "A"],
+      ["comment", "----"],
+      ["operator", "->"],
+      ["identifier", "x"],
+    ]);
+    expect(of_type("lead\n---- MODULE B ------ - y", "operator")).toEqual(["-"]);
+  });
+
+  it("reads the module name on a line after MODULE, as SANY skips line ends", () => {
+    expect(of_type("---- MODULE\nFoo ----\nx == 1\n====", "namespace")).toEqual(["Foo"]);
+    expect(of_type("lead\n---- MODULE\r\n\n  Bar ----\n====", "namespace")).toEqual(["Bar"]);
+    expect(of_type("---- MODULE\nFoo ----\nx == 1\n====", "function")).toEqual(["x"]);
+  });
+
+  it("finds a header only where four dashes, spaces and MODULE follow each other", () => {
+    expect(of_type("---- ---- MODULE A ----\nx == 1\n====", "namespace")).toEqual(["A"]);
+    expect(of_type("lead ---- --- MODULE A ----\nx == 1\n====", "namespace")).toEqual([]);
+    expect(of_type("lead ---- --- MODULE A ----\nx == 1\n====", "function")).toEqual(["x"]);
+  });
+
   it("allows only spaces between the dashes and MODULE", () => {
     expect(of_type("----\tMODULE A ----\nx == 1", "namespace")).toEqual([]);
     const input = "----\tMODULE A ----\n---- MODULE B ----\nx == 1\n====";
@@ -131,27 +155,40 @@ describe("names", () => {
 
   it("styles instances and module references as namespace", () => {
     const input = "I == INSTANCE M WITH x <- y\nv == I!Op(1) /\\ I !Other /\\ I ! No";
-    expect(of_type(input, "namespace")).toEqual(["I", "I!", "I", "!"]);
+    expect(of_type(input, "namespace")).toEqual(["I", "M", "I!", "I", "!"]);
     expect(of_type(input, "function")).toEqual(["v", "Op"]);
   });
 
+  it("styles the module names after EXTENDS and INSTANCE as namespace", () => {
+    const extend = "EXTENDS Naturals, TLC,\n  Sequences (* c *) , Bags \\* d\nVARIABLES x";
+    expect(of_type(extend, "namespace")).toEqual(["Naturals", "TLC", "Sequences", "Bags"]);
+    expect(of_type(extend, "identifier")).toEqual(["x"]);
+    expect(of_type("LOCAL INSTANCE Naturals\nINSTANCE M WITH a <- b", "namespace")).toEqual([
+      "Naturals",
+      "M",
+    ]);
+    const parameterized = "I(x) == INSTANCE M WITH a <- x\nJ ≜ INSTANCE N";
+    expect(of_type(parameterized, "namespace")).toEqual(["M", "J", "N"]);
+    expect(of_type(parameterized, "function")).toEqual(["I"]);
+  });
+
   it("styles the name before ≜ INSTANCE as namespace, as before == INSTANCE", () => {
-    expect(of_type("M ≜ INSTANCE N", "namespace")).toEqual(["M"]);
-    expect(of_type("M == INSTANCE N", "namespace")).toEqual(["M"]);
+    expect(of_type("M ≜ INSTANCE N", "namespace")).toEqual(["M", "N"]);
+    expect(of_type("M == INSTANCE N", "namespace")).toEqual(["M", "N"]);
     expect(of_type("M ≜ N", "function")).toEqual(["M"]);
   });
 
   it("finds INSTANCE after line ends and comments", () => {
     const input =
       "Mapping ==\n  INSTANCE M\nA == (* c *) \\* d\n INSTANCE M\nB ≜\r\n(* (* e *) *)\rINSTANCE M\nC ==\n  x";
-    expect(of_type(input, "namespace")).toEqual(["Mapping", "A", "B"]);
+    expect(of_type(input, "namespace")).toEqual(["Mapping", "M", "A", "M", "B", "M"]);
     expect(of_type(input, "function")).toEqual(["C"]);
   });
 
   it("looks for INSTANCE past comments nested four deep, and no deeper", () => {
     const nest = (n: number) => `${"(* ".repeat(n)}x${" *)".repeat(n)}`;
-    expect(of_type(`A == ${nest(4)} INSTANCE M`, "namespace")).toEqual(["A"]);
-    expect(of_type(`A == ${nest(5)} INSTANCE M`, "namespace")).toEqual([]);
+    expect(of_type(`A == ${nest(4)} INSTANCE M`, "namespace")).toEqual(["A", "M"]);
+    expect(of_type(`A == ${nest(5)} INSTANCE M`, "namespace")).toEqual(["M"]);
     expect(of_type(`A == ${nest(300)} INSTANCE M\nB == 1`, "function")).toEqual(["A", "B"]);
   });
 
@@ -475,6 +512,28 @@ describe("literals", () => {
     ]);
   });
 
+  it("reads a name only where a letter is, as SANY's identifiers need one", () => {
+    expect(pairs("1_2")).toEqual([
+      ["number", "1"],
+      ["punctuation", "_"],
+      ["number", "2"],
+    ]);
+    expect(pairs("x == _2")).toEqual([
+      ["function", "x"],
+      ["operator", "=="],
+      ["punctuation", "_"],
+      ["number", "2"],
+    ]);
+    expect(of_type("1_a 12_3b _a __b a_", "identifier")).toEqual([
+      "1_a",
+      "12_3b",
+      "_a",
+      "__b",
+      "a_",
+    ]);
+    expect(of_type("1_2 _3 __", "identifier")).toEqual([]);
+  });
+
   it("reads a word that starts with digits as a name", () => {
     expect(pairs("1st == 2nd")).toEqual([
       ["function", "1st"],
@@ -727,6 +786,12 @@ describe("plus cal", () => {
   it("finds a label after a closing brace on the same line", () => {
     const input = "(* --algorithm A { { while (x) { a: skip } b: skip } } *)";
     expect(of_type(input, "label")).toEqual(["a:", "b:"]);
+  });
+
+  it("keeps self a plain name, as PlusCal does not reserve it", () => {
+    const input = "(* --algorithm A { { l: x[self] := self; } } *)";
+    expect(of_type(input, "keyword")).toEqual(["--algorithm"]);
+    expect(of_type(input, "identifier")).toEqual(["A", "x", "self", "self"]);
   });
 
   it("does not take an assignment for a label", () => {

@@ -554,6 +554,79 @@ describe("spec tokens", () => {
     }
   });
 
+  // an identifier is a run of letters, digits and `_` that holds a letter
+  // (CASE0, CASE1, CASEN in tla+.jj), any other run is numbers and `_` tokens
+  it("reads a name only where a letter is, as SANY does", () => {
+    const CHARS = ["1", "2", "_", "_", "a", "B"];
+    for (let seed = 1; seed <= 400; seed++) {
+      const rand = random(seed);
+      const runs: string[] = [];
+      for (let i = 1 + (seed % 4); i > 0; i--) {
+        let run = "";
+        for (let j = 1 + Math.floor(rand() * 5); j > 0; j--) {
+          run += CHARS[Math.floor(rand() * CHARS.length)];
+        }
+        runs.push(run);
+      }
+      const input = seed % 2 ? `x == ${runs.join(" + ")}` : `<<${runs.join(", ")}>>`;
+      const want: string[] = [];
+      const got: string[] = [];
+      const kinds = new Array<string>(input.length).fill("none");
+      const result = core_tokenize(input, grammar);
+      for (let t = 0; t < result.tokens.length; t += 3) {
+        for (let k = result.tokens[t + 1]; k < result.tokens[t + 2]; k++) {
+          kinds[k] = result.token_types[result.tokens[t]];
+        }
+      }
+      let from = seed % 2 ? 5 : 2;
+      for (const run of runs) {
+        const name = /[a-zA-Z]/.test(run);
+        for (const c of run) want.push(name ? "identifier" : c === "_" ? "punctuation" : "number");
+        got.push(...kinds.slice(from, from + run.length));
+        from += run.length + (seed % 2 ? 3 : 2);
+      }
+      expect([seed, input, got]).toEqual([seed, input, want]);
+    }
+  });
+
+  // SANY skips text until BEGIN_MODULE, "----" ("-")* (" ")* "MODULE", then
+  // reads the module name past spaces and line ends
+  it("finds the first header and its name where SANY does", () => {
+    const PARTS = [
+      "-",
+      "--",
+      "----",
+      "------",
+      " ",
+      "  ",
+      "\t",
+      "\n",
+      "x",
+      "MODULE ",
+      "MODULE\n",
+      "= ",
+    ];
+    let checked = 0;
+    for (let seed = 1; seed <= 400; seed++) {
+      const rand = random(seed);
+      let noise = "";
+      for (let i = 1 + (seed % 16); i > 0; i--) noise += PARTS[Math.floor(rand() * PARTS.length)];
+      const input = `${noise}Name ----\nx == 1\n====\n---- MODULE Last ----\n====`;
+      const header = /-{4,} *MODULE/.exec(input)!;
+      const at = header.index + header[0].length;
+      const gap = /^[ \t\n\r]*/.exec(input.slice(at))![0].length;
+      if (!/[A-Za-z]/.test(input[at + gap])) continue;
+      checked++;
+      const result = core_tokenize(input, grammar);
+      let first = -1;
+      for (let t = 0; t < result.tokens.length && first < 0; t += 3) {
+        if (result.token_types[result.tokens[t]] === "namespace") first = result.tokens[t + 1];
+      }
+      expect([seed, input, first]).toEqual([seed, input, at + gap]);
+    }
+    expect(checked).toBeGreaterThan(200);
+  });
+
   // TLC reads every module of a monolith file (MonolithSpecExtractor), SANY
   // ignores the text between them
   it("leaves the text between modules plain and reads the next module", () => {
