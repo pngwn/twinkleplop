@@ -205,7 +205,7 @@ describe("names", () => {
 
   it("styles instances and module references as namespace", () => {
     const input = "I == INSTANCE M WITH x <- y\nv == I!Op(1) /\\ I !Other /\\ I ! No";
-    expect(of_type(input, "namespace")).toEqual(["I", "M", "I!", "I", "!"]);
+    expect(of_type(input, "namespace")).toEqual(["I", "M", "I!", "I", "!", "I", "!"]);
     expect(of_type(input, "function")).toEqual(["v", "Op"]);
   });
 
@@ -226,8 +226,67 @@ describe("names", () => {
   // names an instance with arguments, and `F(x)!1` selects a subexpression
   it("styles a name with arguments before ! and a name as namespace", () => {
     const input = "v == I(x)!Op /\\ J(a, (b)) (* c *) !Op /\\ F(x)!1 /\\ G(x)!_1 /\\ f(x) !! y";
-    expect(of_type(input, "namespace")).toEqual(["I", "J"]);
+    expect(of_type(input, "namespace")).toEqual(["I", "!", "J", "!"]);
     expect(of_type(input, "function")).toEqual(["v", "F", "G", "f"]);
+  });
+
+  // SANY's NoOpExtension reads a name, its arguments, `!` and the next name as
+  // tokens, so line ends and comments may come between any two of them
+  it("styles the name before ! and a name, and the !, as namespace in every shape", () => {
+    const shapes = [
+      "M!Op",
+      "M !Op",
+      "M\n!Op",
+      "M (* c *) !Op",
+      "M \\* c\n!Op",
+      "M ! Op",
+      "M! Op",
+      "M!\nOp",
+      "M! (* c *) Op",
+      "M!\n1st",
+      "I(x)!Op",
+      "I(x) ! Op",
+      "I(x)\n!Op",
+      "I(x)! (* c *) Op",
+    ];
+    for (const input of shapes) {
+      const bang = input.indexOf("!");
+      expect([input, get_tokens(input).find((t) => t.start === 0)?.type]).toEqual([
+        input,
+        "namespace",
+      ]);
+      expect([input, get_tokens(input).find((t) => t.start <= bang && bang < t.end)?.type]).toEqual(
+        [input, "namespace"],
+      );
+    }
+    for (const input of ["WF_N ! x(A)", "WF_N\n!x(A)", "WF_N! (* c *) x(A)"]) {
+      expect([input, of_type(input, "namespace").join("")]).toEqual([input, "N!"]);
+    }
+    for (const input of [
+      "(* --algorithm a {\nx := M ! Op;\n} *)",
+      "(* --algorithm a {\nx := I(y)\n!Op;\n} *)",
+    ]) {
+      expect([input, of_type(input, "namespace").join("")]).toEqual([
+        input,
+        input.includes("I(") ? "I!" : "M!",
+      ]);
+    }
+  });
+
+  // a selector or an EXCEPT path is no name, so the ! before it stays punctuation
+  it("keeps ! punctuation where no name follows it, past spaces and comments", () => {
+    for (const input of [
+      "Op ! 1",
+      "Op! (* c *) 1",
+      "M!\n_1",
+      "F(x) ! 2",
+      "[f EXCEPT ! [1] = 2]",
+      "x ! (* c *) .a",
+      "a!!b",
+    ]) {
+      expect([input, of_type(input, "namespace")]).toEqual([input, []]);
+    }
+    expect(of_type("Op ! 1 ! 2", "punctuation")).toEqual(["!", "!"]);
   });
 
   it("styles the module names after EXTENDS and INSTANCE as namespace", () => {
@@ -321,6 +380,7 @@ describe("names", () => {
       ["namespace", "I"],
       ["namespace", "M"],
       ["namespace", "N"],
+      ["namespace", "!"],
     ]);
     expect(parts("f (* c *) + g /\\ h \\* d\n x /\\ a \\oplus (* e *) b")).toEqual([]);
   });
