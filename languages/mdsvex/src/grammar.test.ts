@@ -869,22 +869,11 @@ describe("emphasis of the same kind nests in emphasis (#220)", () => {
     ['*a [b](/u "t\nz") [*c*](/v) d*', "eeeeeeeeeeeeeeeeeeeeeeeeeeeee"],
     ['**see [d](/u "t\nz") and *it***', "eeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],
     ['*[](u "\n")*q**', "eeeeeeeeeeeeee"],
-    ["*[](u '\n')[*]()*", "eeeeeeeeeeeeeeee"],
     ['*a [d](/u "t\nz") x *c* y* end', "eeeeeeeeeeeeeeeeeeeeeeeee...."],
     ['*a [d](/u "t\nz") _c_*', "eeeeeeeeeeeeeeeeeeeee"],
   ])("emphasis after a title over two lines keeps its style (%j)", (input, marks) => {
     expect(emphasis(input)).toBe(marks);
   });
-
-  it.each([
-    ["___*[](u '\n')~~a_*~~___", "eeeeeeeeeeeeeeeeeeeeee."],
-    ["___*[](u '')~~a_*~~___", "eeeeeeeeeeeeeeeeeeeee."],
-  ])(
-    "a run that holds its own close keeps its style while it closes outer emphasis (%j)",
-    (input, marks) => {
-      expect(emphasis(input)).toBe(marks);
-    },
-  );
 
   it.each([
     ["**_本_z**__", "eeeeeeee.."],
@@ -943,5 +932,26 @@ describe("emphasis of the same kind nests in emphasis (#220)", () => {
     ["_[~<b>]()_~", ["italic", "italic link_text", "italic link_text", "italic", ""]],
   ])("html in link text inside emphasis reads as before (%j)", (input, expected) => {
     expect(types(input)).toEqual(expected);
+  });
+
+  it.each([
+    ["*[](u '\n')[*]()*", "eeeeeeeeeeeeeee."],
+    ["___*[](u '\n')~~a_*~~___", "eeeeeeeeeeeeeeeeeeeee.."],
+    ["___*[](u '')~~a_*~~___", "eeeeeeeeeeeeeeeeeeee.."],
+    ["*~~_*\r\n&amp;,&amp;本_*b _***", "e..e.eeeeeeeeeeeeeeeeee...."],
+    ["<x-y>~~**__\n_**!b c._b c___", ".......eeee.e..eeeeeeeee..."],
+    [
+      "_*[x1www.a.b<b>]()\t*_b*~~')*____\r\n***__~~~,",
+      "eeeeeeeeeeeeeeeeeeeeeee..ee.......ee.......",
+    ],
+  ])("runs that do not surely pair close down the open style as before (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+
+  it.each([
+    ["*a 「*b*」 c*", "eeeeeeeeeee"],
+    ["*a\u00a0*b* c*", "eeeeeeeee"],
+  ])("a run reads unicode punctuation and whitespace around it (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
   });
 });

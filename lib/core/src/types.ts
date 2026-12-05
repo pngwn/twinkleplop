@@ -419,12 +419,21 @@ export interface CompoundComposeConfig {
     open_type: string;
     close_type: string;
     style_name: string;
-    // the markers are delimiter runs, as commonmark emphasis, that may close
-    // as well as open (see compound_compose)
-    run?: boolean;
-    // a run opened inside this style never closes down past it, as emphasis
-    // in link text stays in the link
-    bounds?: boolean;
+    // how much of a close marker an open marker surely pairs with, after the
+    // part taken, or 0 when they do not surely pair: the grammar closed the
+    // open with that close, on its line. a grammar merges adjacent tokens of
+    // one type, so a close may hold the closes of frames below too, each
+    // asked with taken set to the part the frames inside it took. an open of
+    // a style already open is read as a leaked close down to that frame,
+    // unless both that frame and the new one surely pair: then it nests
+    pairs?: (
+      input: string,
+      open_start: number,
+      open_end: number,
+      close_start: number,
+      close_end: number,
+      taken: number,
+    ) => number;
   }[];
   // when true, finding a `\n` in the source gap between two tokens flushes
   // the entire style stack -- handles grammars that drop back to a block

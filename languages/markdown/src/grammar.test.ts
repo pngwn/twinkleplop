@@ -721,7 +721,6 @@ describe("emphasis of the same kind nests in emphasis (#220)", () => {
     ["_[*b*](/u) c_", "eeeeeeeeeeeee"],
     ["*[_b_](/u) c*", "eeeeeeeeeeeee"],
     ["**[__b__](/u) c**", "eeeeeeeeeeeeeeeee"],
-    ["*[](u '\n')[*]()*", "eeeeeeeeeeeeeeee"],
   ])("emphasis in or around a link keeps its style (%j)", (input, marks) => {
     expect(emphasis(input)).toBe(marks);
   });
@@ -739,12 +738,12 @@ describe("emphasis of the same kind nests in emphasis (#220)", () => {
     expect(emphasis(input)).toBe(marks);
   });
 
-  it.each([
-    ["__[](> '\n')****__", "eeeeeeeeeeeeeeeee"],
-    ["_a **** b_", "eeeeeeeeee"],
-  ])("a run that holds its own close keeps the style around it (%j)", (input, marks) => {
-    expect(emphasis(input)).toBe(marks);
-  });
+  it.each([["_a **** b_", "eeeeeeeeee"]])(
+    "a run that holds its own close keeps the style around it (%j)",
+    (input, marks) => {
+      expect(emphasis(input)).toBe(marks);
+    },
+  );
 
   it.each([
     ['**see [d](/u "t\nz") and *it***', "eeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],
@@ -760,6 +759,13 @@ describe("emphasis of the same kind nests in emphasis (#220)", () => {
     ["__**a__a__**", "eeeeeeeeee.."],
     ["**a\n__****", "eee.eeee.."],
   ])("runs the grammar pairs where commonmark does not read as before (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+
+  it.each([
+    ["*[](u '\n')[*]()*", "eeeeeeeeeeeeeee."],
+    ["__[](> '\n')****__", "eeeeeeeeeeeee...."],
+  ])("runs that do not surely pair close down the open style as before (%j)", (input, marks) => {
     expect(emphasis(input)).toBe(marks);
   });
 });

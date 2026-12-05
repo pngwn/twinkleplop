@@ -148,3 +148,163 @@ describe("compound_compose — dedup_against_base", () => {
     expect(types.find((x) => x.v === "a")?.t).toBe("bold text");
   });
 });
+
+describe("compound_compose — an open of a style already open", () => {
+  const paren: Grammar = {
+    name: "paren",
+    states: {
+      root: {
+        rules: [
+          { match: "(", token: "group_open", state: "group" },
+          { range: [["a", "z"]], token: "text" },
+        ],
+      },
+      group: {
+        rules: [
+          { match: "(", token: "group_open", state: "group" },
+          { match: ")", token: "group_close", exit: true },
+          { range: [["a", "z"]], token: "text" },
+        ],
+      },
+    },
+  };
+  const pc = compile(paren);
+  type Pairs = (input: string, a: number, b: number, c: number, d: number, taken: number) => number;
+  const types = (input: string, pairs?: Pairs) => {
+    const composer = compound_compose({
+      auto_pop_on_newline: true,
+      join_separator: " ",
+      dedup_against_base: true,
+      styles: [{ open_type: "group_open", close_type: "group_close", style_name: "group", pairs }],
+    });
+    const out = reclassify([composer])(input, tokenize(input, pc));
+    const list: string[] = [];
+    for (let i = 0; i < out.tokens.length; i += 3) list.push(out.token_types[out.tokens[i]]);
+    return list;
+  };
+  const NESTED = ["group", "group text", "group", "group text", "group", "group text", "group"];
+  const CLOSED_DOWN = ["group", "group text", "group", "text", "", "text", ""];
+
+  test("without a pairs check it closes down to the open frame", () => {
+    expect(types("(a(b)c)")).toEqual(CLOSED_DOWN);
+  });
+
+  test("it nests when both frames surely pair, and names the style once", () => {
+    expect(types("(a(b)c)", () => 1)).toEqual(NESTED);
+  });
+
+  test("it closes down when either frame does not surely pair", () => {
+    expect(types("(a(b)c)", () => 0)).toEqual(CLOSED_DOWN);
+    expect(types("(a(b)c)", (_, open) => (open === 0 ? 1 : 0))).toEqual(CLOSED_DOWN);
+    expect(types("(a(b)c)", (_, open) => (open === 2 ? 1 : 0))).toEqual(CLOSED_DOWN);
+  });
+
+  test("the check gets the open and close markers of the open frame and the new one", () => {
+    const calls: number[][] = [];
+    types("(a(b)c)", (input, ...spans) => {
+      expect(input).toBe("(a(b)c)");
+      calls.push(spans);
+      return 1;
+    });
+    expect(calls).toEqual([
+      [2, 3, 4, 5, 0],
+      [0, 1, 6, 7, 0],
+    ]);
+  });
+
+  test("the check is asked once for each frame its line closes", () => {
+    const calls: number[][] = [];
+    const nested = types("(a(b)(c)d)", (_, ...spans) => (calls.push(spans), 1));
+    expect(nested.filter((type) => type !== "group" && type !== "group text")).toEqual([]);
+    expect(calls).toEqual([
+      [2, 3, 4, 5, 0],
+      [5, 6, 7, 8, 0],
+      [0, 1, 9, 10, 0],
+    ]);
+  });
+
+  test("a frame its line does not close never surely pairs, and the check is not asked", () => {
+    const calls: number[][] = [];
+    const check: Pairs = (_, ...spans) => (calls.push(spans), 1);
+    expect(types("(a(b)c\n)", check).slice(0, 6)).toEqual(CLOSED_DOWN.slice(0, 6));
+    expect(types("(a(b\n)c)", check).slice(0, 4)).toEqual(CLOSED_DOWN.slice(0, 4));
+    expect(calls).toEqual([[2, 3, 4, 5, 0]]);
+  });
+
+  test("a close the grammar merged closes each frame that takes a part of it", () => {
+    const calls: number[][] = [];
+    const one: Pairs = (input, ...spans) => (
+      calls.push(spans), input[spans[2] + spans[4]] === ")" ? 1 : 0
+    );
+    expect(types("(a(b))", one)).toEqual(["group", "group text", "group", "group text", "group"]);
+    expect(calls).toEqual([
+      [2, 3, 4, 6, 0],
+      [0, 1, 4, 6, 1],
+    ]);
+    expect(types("(a(b))", (_, open) => (open === 2 ? 2 : 0))).toEqual([
+      "group",
+      "group text",
+      "group",
+      "text",
+      "",
+    ]);
+  });
+
+  const boxed: Grammar = {
+    name: "boxed",
+    states: {
+      root: { rules: [{ match: "(", token: "group_open", state: "group" }] },
+      group: {
+        rules: [
+          { match: "(", token: "group_open", state: "group" },
+          { match: "[", token: "box_open", state: "box" },
+          { match: ")", token: "group_close", exit: true },
+          { match: "]", token: "box_close", exit: true },
+          { range: [["a", "z"]], token: "text" },
+        ],
+      },
+      box: {
+        rules: [
+          { match: "(", token: "group_open", state: "group" },
+          { match: "]", token: "box_close", exit: true },
+          { match: ")", token: "group_close", exit: true },
+          { range: [["a", "z"]], token: "text" },
+        ],
+      },
+    },
+  };
+  const bc = compile(boxed);
+  const boxed_types = (input: string) => {
+    const composer = compound_compose({
+      auto_pop_on_newline: true,
+      join_separator: " ",
+      dedup_against_base: true,
+      styles: [
+        {
+          open_type: "group_open",
+          close_type: "group_close",
+          style_name: "group",
+          pairs: () => 1,
+        },
+        { open_type: "box_open", close_type: "box_close", style_name: "box" },
+      ],
+    });
+    const out = reclassify([composer])(input, tokenize(input, bc));
+    const list: string[] = [];
+    for (let i = 0; i < out.tokens.length; i += 3) list.push(out.token_types[out.tokens[i]]);
+    return list;
+  };
+
+  test("it nests in a frame of another style inside the open one", () => {
+    expect(boxed_types("([(a)b])")).toEqual([
+      "group",
+      "group box",
+      "group box",
+      "group box text",
+      "group box",
+      "group box text",
+      "group box",
+      "group",
+    ]);
+  });
+});
