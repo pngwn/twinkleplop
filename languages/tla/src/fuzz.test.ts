@@ -396,6 +396,178 @@ describe("plus cal", () => {
   });
 });
 
+describe("comment ends in plus cal", () => {
+  // the translator ends the comment that holds an algorithm by counting `(*`
+  // and `*)` alone, quotes and `\*` have no effect (trans.java)
+  const BODY = [
+    "x",
+    " ",
+    "\n",
+    "\r\n",
+    ":=",
+    ";",
+    "l:",
+    "{",
+    "}",
+    "(",
+    ")",
+    "*",
+    '"',
+    '\\"',
+    "\\\\",
+    "\\",
+    "\\*",
+    "(*",
+    "*)",
+    "end algorithm",
+    "print",
+  ];
+  it("closes the comment where the translator does, whatever strings and \\* hold", () => {
+    for (let seed = 1; seed <= 400; seed++) {
+      const rand = random(seed);
+      let body = "";
+      let depth = 1;
+      for (let i = 0; i < 1 + (seed % 40) && depth > 0; i++) {
+        body += BODY[Math.floor(rand() * BODY.length)];
+      }
+      const head = seed % 2 ? "(* --algorithm A {\n" : "(* --algorithm A\nbegin ";
+      const text = head + body;
+      let cut = text.length;
+      for (let k = 2; k < text.length - 1; ) {
+        if (text.startsWith("(*", k)) {
+          depth++;
+          k += 2;
+        } else if (text.startsWith("*)", k)) {
+          k += 2;
+          if (--depth === 0) {
+            cut = k;
+            break;
+          }
+        } else k++;
+      }
+      // `self` is a keyword in an algorithm and a plain name after it
+      const input = `${text.slice(0, cut)}${" *)".repeat(depth)}\nInit == self`;
+      const result = core_tokenize(input, grammar);
+      const n = result.tokens.length;
+      const last = [n - 9, n - 6, n - 3].map((t) => result.token_types[result.tokens[t]]);
+      expect([seed, input, last]).toEqual([seed, input, ["function", "operator", "identifier"]]);
+    }
+  });
+
+  it("finds a label after every closing brace", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const rand = random(seed);
+      const labels: string[] = [];
+      const block = (depth: number): string => {
+        let out = "{";
+        for (let i = 1 + Math.floor(rand() * 3); i > 0; i--) {
+          const label = `l${labels.length}:`;
+          labels.push(label);
+          out += [" ", "\n", "\r\n"][Math.floor(rand() * 3)] + label + " skip";
+          if (depth < 3 && rand() < 0.5) out += ` ${block(depth + 1)}`;
+          else out += rand() < 0.5 ? ";" : "";
+        }
+        return `${out} }`;
+      };
+      const input = `(* --algorithm A { ${block(0)} } *)`;
+      const found = [];
+      const result = core_tokenize(input, grammar);
+      for (let t = 0; t < result.tokens.length; t += 3) {
+        if (result.token_types[result.tokens[t]] === "label") {
+          found.push(input.slice(result.tokens[t + 1], result.tokens[t + 2]));
+        }
+      }
+      expect([seed, input, found]).toEqual([seed, input, labels]);
+    }
+  });
+});
+
+describe("spec tokens", () => {
+  it("styles a definition as namespace when INSTANCE follows, past line ends and comments", () => {
+    const GAP = [" ", "\t", "\n", "\r\n", "\r", "(* c *)", "(* (* d *) *)", "\\* e\n"];
+    for (let seed = 1; seed <= 200; seed++) {
+      const rand = random(seed);
+      let gap = "";
+      for (let i = Math.floor(rand() * 6); i > 0; i--) gap += GAP[Math.floor(rand() * GAP.length)];
+      const define = seed % 2 ? "==" : "≜";
+      const input = `Inst ${define}${gap || " "}INSTANCE M`;
+      const result = core_tokenize(input, grammar);
+      expect([seed, input, result.token_types[result.tokens[0]]]).toEqual([
+        seed,
+        input,
+        "namespace",
+      ]);
+    }
+  });
+
+  // SANY's step tokens, longest match first (tla+.jj, ProofStepLexeme and the rest)
+  const STEP = [
+    /^<[0-9]+>[A-Za-z0-9_]+\.+/,
+    /^<(?:[0-9]+|\+|\*)>[A-Za-z0-9_]+\.+/,
+    /^<[0-9]+>[A-Za-z0-9_]+/,
+    /^<[+*]>[A-Za-z0-9]+/,
+    /^<(?:[0-9]+|\+|\*)>(?:\*\.*|-\.*|\.+)/,
+    /^<(?:[0-9]+|\+|\*)>/,
+  ];
+  it("reads proof step names, dots and all, as SANY does", () => {
+    const LEVEL = ["1", "23", "+", "*"];
+    const NAME = ["", "", "a", "1", "_", "b2", "*", "-"];
+    for (let seed = 1; seed <= 400; seed++) {
+      const rand = random(seed);
+      const pick = (list: string[]) => list[Math.floor(rand() * list.length)];
+      const step = `<${pick(LEVEL)}>${pick(NAME)}${pick(NAME)}${".".repeat(Math.floor(rand() * 3))}`;
+      const want = STEP.map((re) => re.exec(step)?.[0] ?? "").reduce((a, b) =>
+        b.length > a.length ? b : a,
+      );
+      const result = core_tokenize(`${step} x`, grammar);
+      expect([seed, step, result.token_types[result.tokens[0]], result.tokens[2]]).toEqual([
+        seed,
+        step,
+        "label",
+        want.length,
+      ]);
+    }
+  });
+
+  it("styles only SANY's six escapes in a string", () => {
+    const PARTS = ["a", " ", "\\n", "\\t", "\\r", "\\f", "\\\\", '\\"', "\\q", "\\0", "\\b", "\\'"];
+    for (let seed = 1; seed <= 200; seed++) {
+      const rand = random(seed);
+      let body = "";
+      for (let i = 1 + (seed % 12); i > 0; i--) body += PARTS[Math.floor(rand() * PARTS.length)];
+      const input = `"${body}"`;
+      const want = new Array<string>(input.length).fill("string");
+      for (let k = 1; k < input.length - 1; k++) {
+        if (input[k] !== "\\") continue;
+        if ('ntrf\\"'.includes(input[k + 1])) want[k] = want[k + 1] = "string_escape";
+        k++;
+      }
+      const got = new Array<string>(input.length).fill("none");
+      const result = core_tokenize(input, grammar);
+      for (let t = 0; t < result.tokens.length; t += 3) {
+        for (let k = result.tokens[t + 1]; k < result.tokens[t + 2]; k++) {
+          got[k] = result.token_types[result.tokens[t]];
+        }
+      }
+      expect([seed, input, got]).toEqual([seed, input, want]);
+    }
+  });
+
+  it("leaves everything after the first module plain", () => {
+    const PARTS = ["x", " ", "\n", "==", "1", "---- MODULE B ----", "====", "--------", "IF"];
+    for (let seed = 1; seed <= 200; seed++) {
+      const rand = random(seed);
+      let after = "";
+      for (let i = 1 + (seed % 20); i > 0; i--) after += PARTS[Math.floor(rand() * PARTS.length)];
+      const module = "---- MODULE A ----\n---- MODULE N ----\ny == 2\n====\nx == 1\n====";
+      const input = `${module}\n${after}`;
+      const result = core_tokenize(input, grammar);
+      const last = result.tokens[result.tokens.length - 1];
+      expect([seed, input, last]).toEqual([seed, input, module.length]);
+    }
+  });
+});
+
 describe("linear time", () => {
   const units = {
     module: '---- MODULE M ----\nInit == x = <<1, "a">> /\\ y\' = [f EXCEPT ![1] = @]\n====\n',
@@ -418,6 +590,11 @@ describe("linear time", () => {
     record_sets: "[a : [b : [c : S, d : T], e :",
     infix_definitions: "a \\oplus b == 1\na ⊕ b ≜ c + d ^+ -. ",
     actions_open: "[][[[A]_<<<<B>>_",
+    instance_gaps: "M ==\n (* c *) \\* d\n N ≜\r\n",
+    multi_line_definitions: "a \\oplus\n b ^+\n -.\n ",
+    step_dots: "<1>1.. <*>a_b <+>. <2>-.",
+    plus_cal_strings: '(* --algorithm A { l: print "(* \\* *)" \\* (* "\n *) } } *)\n',
+    escapes: '"\\n\\q\\\\\\" ',
   };
   for (const [name, unit] of Object.entries(units)) {
     it(`grows linearly on ${name}`, () => {

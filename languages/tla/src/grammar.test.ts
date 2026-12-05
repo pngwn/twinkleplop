@@ -96,6 +96,24 @@ describe("modules", () => {
   it("finds a header that has no space around MODULE", () => {
     expect(of_type("lead\n----MODULE Tight----\nx == 1", "namespace")).toEqual(["Tight"]);
   });
+
+  it("reads only the first module, as SANY does", () => {
+    const input = "---- MODULE A ----\nx == 1\n====\n---- MODULE B ----\ny == 2\n====";
+    expect(of_type(input, "namespace")).toEqual(["A"]);
+    expect(of_type(input, "keyword")).toEqual(["MODULE"]);
+    expect(of_type(input, "function")).toEqual(["x"]);
+    const nested = "---- MODULE A ----\n---- MODULE B ----\n====\nx == 1\n====\n---- MODULE C ----";
+    expect(of_type(nested, "namespace")).toEqual(["A", "B"]);
+    expect(of_type(nested, "function")).toEqual(["x"]);
+  });
+
+  it("allows only spaces between the dashes and MODULE", () => {
+    expect(of_type("----\tMODULE A ----\nx == 1", "namespace")).toEqual([]);
+    const input = "----\tMODULE A ----\n---- MODULE B ----\nx == 1\n====";
+    expect(of_type(input, "namespace")).toEqual(["B"]);
+    expect(of_type(input, "keyword")).toEqual(["MODULE"]);
+    expect(of_type("---- MODULE A ----\n----\tMODULE B ----\n====", "namespace")).toEqual(["A"]);
+  });
 });
 
 describe("names", () => {
@@ -116,6 +134,45 @@ describe("names", () => {
     const input = "I == INSTANCE M WITH x <- y\nv == I!Op(1) /\\ I !Other /\\ I ! No";
     expect(of_type(input, "namespace")).toEqual(["I", "I!", "I", "!"]);
     expect(of_type(input, "function")).toEqual(["v", "Op"]);
+  });
+
+  it("styles the name before ≜ INSTANCE as namespace, as before == INSTANCE", () => {
+    expect(of_type("M ≜ INSTANCE N", "namespace")).toEqual(["M"]);
+    expect(of_type("M == INSTANCE N", "namespace")).toEqual(["M"]);
+    expect(of_type("M ≜ N", "function")).toEqual(["M"]);
+  });
+
+  it("finds INSTANCE after line ends and comments", () => {
+    const input =
+      "Mapping ==\n  INSTANCE M\nA == (* c *) \\* d\n INSTANCE M\nB ≜\r\n(* (* e *) *)\rINSTANCE M\nC ==\n  x";
+    expect(of_type(input, "namespace")).toEqual(["Mapping", "A", "B"]);
+    expect(of_type(input, "function")).toEqual(["C"]);
+  });
+
+  it("reads an operator definition across line ends", () => {
+    const parts = (input: string) =>
+      get_tokens(input)
+        .filter((t) => ["parameter", "function"].includes(t.type))
+        .map((t) => [t.type, t.match]);
+    const infix = [
+      ["parameter", "a"],
+      ["function", "\\oplus"],
+      ["parameter", "b"],
+    ];
+    expect(parts("a \\oplus\n b == 1")).toEqual(infix);
+    expect(parts("a\r\n\\oplus b\r== 1")).toEqual(infix);
+    expect(parts("-.\n a == 1")).toEqual([
+      ["function", "-."],
+      ["parameter", "a"],
+    ]);
+    expect(parts("a ^+\n == 1")).toEqual([
+      ["parameter", "a"],
+      ["function", "^+"],
+    ]);
+    expect(parts("x == a\n+ b\nNext == 1")).toEqual([
+      ["function", "x"],
+      ["function", "Next"],
+    ]);
   });
 
   it("styles primed names and @ as variable, and the ! of an EXCEPT path as punctuation", () => {
@@ -370,6 +427,22 @@ describe("names", () => {
     expect(of_type(input, "label")).toEqual(["<1>1", "<1>1", "<2>a", "<*>", "<+>"]);
     expect(of_type(input, "operator")).toEqual(["<", "/\\", ">"]);
   });
+
+  it("keeps the dots after a proof step in its name, as SANY does", () => {
+    const input = "<1>1. QED <1>. QED <2>3.. x <*>. x <+>a. x <1>*. x <1>-. x <3>a_b. x";
+    expect(of_type(input, "label")).toEqual([
+      "<1>1.",
+      "<1>.",
+      "<2>3..",
+      "<*>.",
+      "<+>a.",
+      "<1>*.",
+      "<1>-.",
+      "<3>a_b.",
+    ]);
+    expect(of_type("<*>a_b. x <+>c_d x", "label")).toEqual(["<*>a_b.", "<+>c"]);
+    expect(of_type("<*>a_b. x <+>c_d x", "identifier")).toEqual(["x", "_d", "x"]);
+  });
 });
 
 describe("literals", () => {
@@ -414,6 +487,12 @@ describe("literals", () => {
       ["string_escape", "\\n"],
       ["string", '"'],
     ]);
+  });
+
+  it("styles only the escapes SANY reads", () => {
+    const input = '"\\nA\\tB\\rC\\fD\\\\E\\"F \\q\\a\\b\\0\\\'"';
+    expect(of_type(input, "string_escape")).toEqual(["\\n", "\\t", "\\r", "\\f", "\\\\", '\\"']);
+    expect(of_type('"\\q" x', "string")).toEqual(['"\\q"']);
   });
 
   it("ends an unclosed string at the line end", () => {
@@ -621,6 +700,29 @@ describe("plus cal", () => {
     ]);
   });
 
+  it("closes the comment at *) inside a string or a line comment", () => {
+    const p = '(* --algorithm A begin l: print "*)"; end algorithm *)\nx == 1';
+    expect(of_type(p, "function")).toEqual(["x"]);
+    expect(of_type(p, "keyword")).toEqual(["--algorithm", "begin", "print"]);
+    const c = "(* --algorithm A {\n { l: skip; \\* note *)\nInit == 1";
+    expect(of_type(c, "function")).toEqual(["Init"]);
+    expect(of_type(c, "comment")).toEqual(["(* ", "\\* note ", "*)"]);
+  });
+
+  it("nests a comment opened inside a string or a line comment", () => {
+    const s = '(* --algorithm A {\n { l: print "(* "; skip; *) more\n} } *)\nInit == 1';
+    expect(of_type(s, "function")).toEqual(["Init"]);
+    expect(of_type(s, "identifier")).toEqual(["A"]);
+    const c = "(* --algorithm A {\n { l: skip; \\* (* note\n x := 1 *)\n} } *)\nInit == 1";
+    expect(of_type(c, "function")).toEqual(["Init"]);
+    expect(of_type(c, "operator")).toEqual(["=="]);
+  });
+
+  it("finds a label after a closing brace on the same line", () => {
+    const input = "(* --algorithm A { { while (x) { a: skip } b: skip } } *)";
+    expect(of_type(input, "label")).toEqual(["a:", "b:"]);
+  });
+
   it("does not take an assignment for a label", () => {
     expect(of_type("(* --algorithm A\n  x := 1;\n  y:= 2;\n*)", "label")).toEqual([]);
   });
@@ -674,6 +776,11 @@ describe("stack balance", () => {
     "[a : S, b : T] ",
     "\\A x, y : x ",
     "<><<A>>_v ",
+    "M ≜ INSTANCE N\n",
+    "<1>1.. <*>a_b. ",
+    '(* --algorithm A { l: print "*)"\n',
+    "(* --algorithm A { { a: skip } b: skip } *)\n",
+    '"\\q\\n" ',
   ];
   for (const unit of units) {
     it(`tokenizes the tail after 300 of ${JSON.stringify(unit)}`, () => {
