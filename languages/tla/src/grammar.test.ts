@@ -97,14 +97,13 @@ describe("modules", () => {
     expect(of_type("lead\n----MODULE Tight----\nx == 1", "namespace")).toEqual(["Tight"]);
   });
 
-  it("reads only the first module, as SANY does", () => {
-    const input = "---- MODULE A ----\nx == 1\n====\n---- MODULE B ----\ny == 2\n====";
-    expect(of_type(input, "namespace")).toEqual(["A"]);
-    expect(of_type(input, "keyword")).toEqual(["MODULE"]);
-    expect(of_type(input, "function")).toEqual(["x"]);
-    const nested = "---- MODULE A ----\n---- MODULE B ----\n====\nx == 1\n====\n---- MODULE C ----";
-    expect(of_type(nested, "namespace")).toEqual(["A", "B"]);
-    expect(of_type(nested, "function")).toEqual(["x"]);
+  it("reads each module of a monolith file, and the text between them stays plain", () => {
+    const input =
+      "---- MODULE A ----\nx == 1\n====\nIF a\n---- CONFIG A ----\nINIT Init\n====\n---- MODULE B ----\ny == 2\n====";
+    expect(of_type(input, "namespace")).toEqual(["A", "B"]);
+    expect(of_type(input, "keyword")).toEqual(["MODULE", "MODULE"]);
+    expect(of_type(input, "function")).toEqual(["x", "y"]);
+    expect(of_type(input, "identifier")).toEqual([]);
   });
 
   it("allows only spaces between the dashes and MODULE", () => {
@@ -424,7 +423,7 @@ describe("names", () => {
 
   it("styles proof step names as label", () => {
     const input = "<1>1. x < 2 /\\ y > 1\n  BY <1>1, <2>a\n<*> QED\n<+> x";
-    expect(of_type(input, "label")).toEqual(["<1>1", "<1>1", "<2>a", "<*>", "<+>"]);
+    expect(of_type(input, "label")).toEqual(["<1>1.", "<1>1", "<2>a", "<*>", "<+>"]);
     expect(of_type(input, "operator")).toEqual(["<", "/\\", ">"]);
   });
 

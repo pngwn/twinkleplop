@@ -465,7 +465,8 @@ describe("comment ends in plus cal", () => {
           labels.push(label);
           out += [" ", "\n", "\r\n"][Math.floor(rand() * 3)] + label + " skip";
           if (depth < 3 && rand() < 0.5) out += ` ${block(depth + 1)}`;
-          else out += rand() < 0.5 ? ";" : "";
+          // a statement other than a block ends at `;`, the last may leave it out
+          else out += i > 1 || rand() < 0.5 ? ";" : "";
         }
         return `${out} }`;
       };
@@ -553,17 +554,37 @@ describe("spec tokens", () => {
     }
   });
 
-  it("leaves everything after the first module plain", () => {
-    const PARTS = ["x", " ", "\n", "==", "1", "---- MODULE B ----", "====", "--------", "IF"];
+  // TLC reads every module of a monolith file (MonolithSpecExtractor), SANY
+  // ignores the text between them
+  it("leaves the text between modules plain and reads the next module", () => {
+    const PARTS = ["x", " ", "\n", "==", "1", "----", "====", "--------", "IF", "----\tMODULE C"];
     for (let seed = 1; seed <= 200; seed++) {
       const rand = random(seed);
-      let after = "";
-      for (let i = 1 + (seed % 20); i > 0; i--) after += PARTS[Math.floor(rand() * PARTS.length)];
-      const module = "---- MODULE A ----\n---- MODULE N ----\ny == 2\n====\nx == 1\n====";
-      const input = `${module}\n${after}`;
+      let between = "";
+      for (let i = 1 + (seed % 20); i > 0; i--) between += PARTS[Math.floor(rand() * PARTS.length)];
+      const first = "---- MODULE A ----\n---- MODULE N ----\ny == 2\n====\nx == 1\n====";
+      const input = `${first}\n${between}\n---- MODULE B ----\nz == 1\n====`;
       const result = core_tokenize(input, grammar);
-      const last = result.tokens[result.tokens.length - 1];
-      expect([seed, input, last]).toEqual([seed, input, module.length]);
+      const tokens = [];
+      for (let t = 0; t < result.tokens.length; t += 3) {
+        if (result.tokens[t + 1] < first.length) continue;
+        const text = input.slice(result.tokens[t + 1], result.tokens[t + 2]);
+        tokens.push([result.token_types[result.tokens[t]], text]);
+      }
+      expect([seed, input, tokens]).toEqual([
+        seed,
+        input,
+        [
+          ["comment", "----"],
+          ["keyword", "MODULE"],
+          ["namespace", "B"],
+          ["comment", "----"],
+          ["function", "z"],
+          ["operator", "=="],
+          ["number", "1"],
+          ["comment", "===="],
+        ],
+      ]);
     }
   });
 });

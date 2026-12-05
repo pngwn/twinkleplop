@@ -302,14 +302,8 @@ export const test = [
 	{
 		"type": "label",
 		"start": 228,
-		"end": 232,
-		"match": "<1>1"
-	},
-	{
-		"type": "punctuation",
-		"start": 232,
 		"end": 233,
-		"match": "."
+		"match": "<1>1."
 	},
 	{
 		"type": "function",
@@ -380,14 +374,8 @@ export const test = [
 	{
 		"type": "label",
 		"start": 268,
-		"end": 272,
-		"match": "<1>2"
-	},
-	{
-		"type": "punctuation",
-		"start": 272,
 		"end": 273,
-		"match": "."
+		"match": "<1>2."
 	},
 	{
 		"type": "punctuation",
@@ -452,14 +440,8 @@ export const test = [
 	{
 		"type": "label",
 		"start": 300,
-		"end": 304,
-		"match": "<1>a"
-	},
-	{
-		"type": "punctuation",
-		"start": 304,
 		"end": 305,
-		"match": "."
+		"match": "<1>a."
 	},
 	{
 		"type": "keyword",
@@ -644,14 +626,8 @@ export const test = [
 	{
 		"type": "label",
 		"start": 419,
-		"end": 423,
-		"match": "<*>1"
-	},
-	{
-		"type": "punctuation",
-		"start": 423,
 		"end": 424,
-		"match": "."
+		"match": "<*>1."
 	},
 	{
 		"type": "keyword",
