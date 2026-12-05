@@ -155,6 +155,7 @@ export function render_range(
     if (
       ranged.ranges.length === 0 &&
       ranged.skip_ranges.length === 0 &&
+      (ranged.removed_ranges === undefined || ranged.removed_ranges.length === 0) &&
       !ranged.elided_lines.includes(1)
     ) {
       ranged = undefined;
