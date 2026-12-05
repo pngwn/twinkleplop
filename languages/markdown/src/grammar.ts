@@ -168,6 +168,7 @@ const emph_openers = (prefix: string, own?: string) =>
 const EOL = ["\n", "\r"];
 const LINE_BREAKS = ["\r\n", "\n"];
 const SPACE = [" ", "\t"];
+const DESTINATION_SPACE = [...SPACE, "\r"];
 
 // `next` reads the line after a line break, a title without one ends there.
 // a lone cr is title text, as it is no line break for the inline states here
@@ -426,19 +427,20 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
   //
   // a title only follows the destination after a space or tab, so a quote or
   // paren in the destination (`(http://x/it's)`), or first after the `(`
-  // (`("t")`, the destination is `"t"`), is url text
-  const close_rules = [match(")", TOKENS.url_link, leave()), on(EOL, leave())];
+  // (`("t")`, the destination is `"t"`), is url text. a lone cr is url text
+  // that may come before a title, as a space
+  const close_rules = [match(")", TOKENS.url_link, leave()), on("\n", leave())];
   states[`${prefix}link_destination`] = {
     rules: [
       ...close_rules,
-      match(SPACE, TOKENS.url),
+      match(DESTINATION_SPACE, TOKENS.url),
       fallback(goto(`${prefix}link_destination_body`)),
     ],
   };
   states[`${prefix}link_destination_body`] = {
     rules: [
       ...close_rules,
-      match(SPACE, TOKENS.url, goto(`${prefix}link_destination_space`)),
+      match(DESTINATION_SPACE, TOKENS.url, goto(`${prefix}link_destination_space`)),
       fallback({ token: TOKENS.url }),
     ],
   };
@@ -446,7 +448,7 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
   states[`${prefix}link_destination_space`] = {
     rules: [
       ...close_rules,
-      match(SPACE, TOKENS.url),
+      match(DESTINATION_SPACE, TOKENS.url),
       match('"', TOKENS.url_title, enter(`title_double${title}`)),
       match("'", TOKENS.url_title, enter(`title_single${title}`)),
       match("(", TOKENS.url_title, enter(`title_paren${title}`)),

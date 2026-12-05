@@ -189,19 +189,22 @@ function destination_states(
   suffix: "" | "_line",
   space: string | null = TOKENS.url,
 ): Record<string, GrammarState> {
-  const spaces = (next?: string) =>
-    space === null
-      ? on(WS, next === undefined ? undefined : goto(next))
-      : match(WS, space, next === undefined ? undefined : goto(next));
+  // a lone cr is url text that may come before a title, as a space
+  const spaces = (next?: string) => {
+    const move = next === undefined ? undefined : goto(next);
+    return space === null
+      ? [on(WS, move), match("\r", TOKENS.url, move)]
+      : [match([...WS, "\r"], space, move)];
+  };
   return {
     [names.start]: {
-      rules: [...end, spaces(), fallback(goto(names.body))],
+      rules: [...end, ...spaces(), fallback(goto(names.body))],
     },
     [names.body]: {
-      rules: [...end, spaces(names.space), ...inner, fallback({ token: TOKENS.url })],
+      rules: [...end, ...spaces(names.space), ...inner, fallback({ token: TOKENS.url })],
     },
     [names.space]: {
-      rules: [...end, spaces(), ...titles(suffix), fallback(goto(names.body))],
+      rules: [...end, ...spaces(), ...titles(suffix), fallback(goto(names.body))],
     },
   };
 }
@@ -238,7 +241,7 @@ function link_states(prefix: "" | "h_"): Record<string, GrammarState> {
         body: name("link_destination_body"),
         space: name("link_destination_space"),
       },
-      [match(")", TOKENS.url_link, leave()), on(EOL, leave())],
+      [match(")", TOKENS.url_link, leave()), on("\n", leave())],
       [ESCAPE_RULE, EXPRESSION],
       prefix === "h_" ? "_line" : "",
     ),
