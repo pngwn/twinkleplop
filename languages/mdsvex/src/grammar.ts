@@ -792,10 +792,16 @@ export default define_grammar({
     // titles go on over the line break, as they did before titles ended
     heading_start: {
       rules: [
-        on(LINE_BREAKS, goto("heading_body")),
-        on("\r", goto("heading_body_cr")),
+        on("\n", goto("block_start")),
+        on("\r", enter("heading_cr_probe")),
         fallback(enter("heading_line_probe")),
       ],
+    },
+    // a cr right after the marker, the probes take it
+    heading_cr_probe: {
+      mode: "probe",
+      fallback: "heading_body_cr",
+      rules: [on("\n", goto("heading_body")), fallback(goto("heading_body_cr"))],
     },
     heading_line_probe: {
       mode: "probe",
