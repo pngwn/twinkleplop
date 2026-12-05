@@ -79,7 +79,7 @@ const grammar = compile<Grammar>({
   states: {
     root: {
       rules: [
-        { match: "#", token: "comment", state: "line_comment" },
+        { match: "#", token: "comment", state: "hash_comment" },
         { match: "--", token: "comment", state: "line_comment" },
         { match: "<!--", token: "comment", state: "markup_comment" },
         { match: " ", token: "punctuation" },
@@ -98,6 +98,13 @@ const grammar = compile<Grammar>({
     line_comment: {
       rules: [
         { match: "\n", token: "comment", exit: true },
+        { any: true, token: "comment" },
+      ],
+    },
+    // like some real grammars, a # comment also ends before a carriage return
+    hash_comment: {
+      rules: [
+        { match: ["\r", "\n"], token: null, exit: true },
         { any: true, token: "comment" },
       ],
     },
@@ -120,6 +127,10 @@ describe("other comment kinds", () => {
     ["<p>a</p> <!-- keep [!add] this -->", "<p>a</p> <!-- keep this -->"],
     ["<p>a</p> <!-- [!add] --> <b>", "<p>a</p> <b>"],
     ["<!-- [!add] --> <b>", "<b>"],
+    // the comment is hidden whole with the spaces it ends in, a lone carriage return follows it
+    ["x\r# [!add]  \t\ry", "x\r \ry"],
+    ["x = 1 # [!add]  \t\ry", "x = 1 \ry"],
+    ["x\r# [!add]  \t\r y", "x\r \r y"],
   ])("%j shows %j", (input, expected) => {
     const result = toy(input);
     expect(text_of(to_html(input, result))).toBe(expected);
