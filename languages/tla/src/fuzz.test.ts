@@ -783,6 +783,12 @@ describe("linear time", () => {
     footer_parens: "f(x\n====\n",
     footer_brackets: "f[x ==== ",
     nested_gap_comments: "f (* (* c *) *) a == (* (* d *) *) ",
+    bang_gaps: "M ! Op M\n!Op M (* c *) ! (* d *) Op Op ! 1 I(x) ! \\* c\n Op ! ! ",
+    bang_open_comments: "M ! (* (* c ",
+    fairness_bangs: "WF_N ! x(A) SF_v (* c *) ! 1 WF_M\n! ",
+    plus_cal_bangs: "(* --algorithm a { M ! \\* *)\n",
+    plus_cal_paren_bangs: "(* --algorithm a { I(x) ! (* c *) *)\n",
+    plus_cal_fairness_bangs: "(* --algorithm a { WF_N ! \\* *)\n",
   };
   // runs that need text around them, [before, unit, after]
   const framed: Record<string, [string, string, string]> = {
@@ -842,6 +848,9 @@ describe("past the state stack", () => {
       "f == (* c *) g",
       "I(x) (* c *) == INSTANCE M",
       "-. (* c *) a (* c *) b",
+      "M (* c *) ! (* c *) Op",
+      "I(x) (* c *) ! (* c *) Op",
+      "WF_N (* c *) ! (* c *) x(A)",
       "",
     ]
       .join("\n")

@@ -1081,6 +1081,7 @@ describe("stack balance", () => {
     "[][A]_v ",
     "x' ",
     "M!Op ",
+    "M ! (* c *) Op I(x)\n!Op ",
     "<1>2. ",
     "WF_v(A) ",
     "\\h1F ",
