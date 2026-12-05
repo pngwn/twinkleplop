@@ -164,7 +164,6 @@ function read_brackets(input: string): void {
 // mdsvex reads braces as an expression
 const DESTINATION = /[^\s()<>"'\\{}]*/y;
 const SPACE = /[ \t]*(?:\r?\n[ \t]*)?/y;
-const HEADING = / {0,3}#{1,6}(?:[ \t\r\n]|$)/y;
 function link_end(input: string, p: number, to: number): number {
   read_brackets(input);
   const q = closes[p];
@@ -186,8 +185,16 @@ function link_end(input: string, p: number, to: number): number {
   }
   if (input.charCodeAt(end) !== 41 || end >= to) return -1;
   if (line_starts[end] === line_starts[p]) return end + 1;
-  HEADING.lastIndex = line_starts[p];
-  return HEADING.test(input) ? -1 : end + 1;
+  let at = line_starts[p];
+  for (let indent = 0; indent < 3 && input.charCodeAt(at) === 32; indent++) at++;
+  let marks = 0;
+  while (input.charCodeAt(at + marks) === 35) marks++;
+  const after = input.charCodeAt(at + marks);
+  const heading =
+    marks >= 1 &&
+    marks <= 6 &&
+    (after !== after || after === 32 || after === 9 || after === 10 || after === 13);
+  return heading ? -1 : end + 1;
 }
 
 // whether the marker runs between an open marker of char c and its close
