@@ -138,6 +138,9 @@ describe("linear time", () => {
     names: "a b c d ",
     digits: "1 2 3x ",
     open_strings: '"a\n',
+    paths: "a!",
+    open_args: "F(a, ",
+    nested_args: "F(",
   };
   for (const [name, unit] of Object.entries(units)) {
     it(`grows linearly on ${name}`, () => {

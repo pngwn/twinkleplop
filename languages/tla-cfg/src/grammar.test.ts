@@ -48,6 +48,20 @@ describe("TLC config grammar", () => {
     expect(of_type(input, "identifier")).toEqual(["M", "Impl", "a1", "a2"]);
   });
 
+  it("styles a left side joined by ! as one constant, as ModelConfig reads it", () => {
+    const input = "CONSTANTS a!b = 1  x ! y ! z <- Impl  c!d!e(1) = 2";
+    expect(of_type(input, "constant").join("")).toBe("a!bx!y!zc!d!e");
+    expect(of_type(input, "identifier")).toEqual(["Impl"]);
+    expect(of_type("CONSTANTS a!b c", "constant")).toEqual([]);
+  });
+
+  it("styles the name of an operator given values by argument as constant", () => {
+    const input = 'CONSTANTS F(1, "x") = 2  G ({1, 2}) = {3}  H(a, b) = c';
+    expect(of_type(input, "constant")).toEqual(["F", "G", "H"]);
+    expect(of_type(input, "identifier")).toEqual(["a", "b", "c"]);
+    expect(of_type("CONSTANTS F(1) G(2) <- H", "constant")).toEqual([]);
+  });
+
   it("styles keywords only as whole words", () => {
     expect(of_type("INIT Init INITx NEXT_ CHECK_DEADLOCK TRUE", "keyword")).toEqual([
       "INIT",
