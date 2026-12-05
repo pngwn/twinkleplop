@@ -1,6 +1,6 @@
 import type { RenderOptions, TokenizeResult, VisibleText } from "./types";
 import { build_line_starts } from "./annotation";
-import { indent_guide_size, whitespace_mode } from "./generator";
+import { hidden_width, indent_guide_size, whitespace_mode } from "./generator";
 import { hold_tail } from "./held_tail";
 import { resolve_overlays } from "./overlays";
 
@@ -23,6 +23,7 @@ export function visible_text_map(
 }
 
 const NO_SEGMENTS = new Uint32Array(0);
+const NO_REMOVED = new Uint32Array(0);
 
 function walk(
   input: string,
@@ -49,6 +50,7 @@ function walk(
 
   // mirrors last_emit_byte_in_line and push_substituted in to_html_overlay
   const { skip_ranges, elided_lines } = overlays;
+  const removed = overlays.removed_ranges ?? NO_REMOVED;
   const line_starts = build_line_starts(input);
   const line_count = line_starts.length;
   const skip_count = skip_ranges.length / 2;
@@ -90,7 +92,7 @@ function walk(
       const hidden_end = e < emit_end ? e : emit_end;
       const from = s > pos ? s : pos;
       if (hidden_end > from) {
-        text += " ".repeat(hidden_end - from);
+        text += " ".repeat(hidden_width(removed, from, hidden_end));
         pos = hidden_end;
       }
       k++;

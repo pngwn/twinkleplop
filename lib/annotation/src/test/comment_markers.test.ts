@@ -4,7 +4,7 @@
 import { describe, expect, test } from "vitest";
 import { compile, create_language, to_html, visible_text } from "@twinkleplop/core";
 import type { Grammar } from "@twinkleplop/core";
-import { language as javascript } from "@twinkleplop/javascript";
+import { language as javascript, tokenize as js_tokenize } from "@twinkleplop/javascript";
 import { add } from "../diff";
 import { hl } from "../hl";
 import { shiki_notation } from "../shiki";
@@ -138,5 +138,27 @@ describe("hidden ranges from the overlays option", () => {
     const input = "a(); // keep [!add] this";
     const html = js(input, { overlays: [{ start: 8, end: 20, hide: true }] });
     expect(text_of(html)).toBe("a(); // " + " ".repeat(12) + "this");
+  });
+});
+
+describe("other render paths", () => {
+  const input = "a();\nb(); // keep [!add] this\nc();\n";
+
+  test("a class from the overlays option keeps the collapse", () => {
+    const html = js(input, { overlays: [{ line: 1, class: "mark" }] });
+    expect(text_of(html)).toBe("a();\nb(); // keep this\nc();\n");
+  });
+
+  test("a range of lines keeps the collapse", () => {
+    const html = js(input, { range: { from: 5, to: 30 } });
+    expect(text_of(html)).toBe("b(); // keep this");
+  });
+
+  test("visible text matches the render", () => {
+    const result = js_tokenize({ annotation: { plugins: [add] } })(input);
+    expect(visible_text(input, result)).toBe("a();\nb(); // keep this\nc();\n");
+    expect(visible_text(input, result, { whitespace: "all" })).toBe(
+      "a();\nb(); // keep this\nc();\n",
+    );
   });
 });

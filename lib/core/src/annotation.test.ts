@@ -225,13 +225,22 @@ describe("annotation extractor", () => {
     expect(overlays!.ranges[1]).toBe(3 + "[!em]\n".length);
   });
 
-  test("skip ranges captured for the marker bytes", () => {
+  test("skip ranges captured for the marker bytes and the space after them", () => {
     const input = `a // [!em] more\nb\n`;
     const overlays = extract(input, [em_plugin()]);
     expect(overlays).toBeDefined();
     const skip_start = input.indexOf("[!em]");
-    expect(overlays!.skip_ranges[0]).toBe(skip_start);
-    expect(overlays!.skip_ranges[1]).toBe(skip_start + "[!em]".length);
+    const hidden = [skip_start, skip_start + "[!em] ".length];
+    expect(Array.from(overlays!.skip_ranges)).toEqual(hidden);
+    expect(Array.from(overlays!.removed_ranges!)).toEqual(hidden);
+  });
+
+  test("a marker at a line end is hidden but not removed", () => {
+    const input = `a // more [!em]\nb\n`;
+    const overlays = extract(input, [em_plugin()]);
+    const skip_start = input.indexOf("[!em]");
+    expect(Array.from(overlays!.skip_ranges)).toEqual([skip_start, skip_start + 5]);
+    expect(overlays!.removed_ranges).toBeUndefined();
   });
 
   test("elided line: marker-only comment line is elided", () => {
@@ -255,7 +264,7 @@ describe("annotation extractor", () => {
     expect(overlays!.elided_lines[0]).toBe(0);
     const marker_start = input.indexOf("[!em]");
     expect(overlays!.skip_ranges[0]).toBe(marker_start);
-    expect(overlays!.skip_ranges[1]).toBe(marker_start + "[!em]".length);
+    expect(overlays!.skip_ranges[1]).toBe(marker_start + "[!em] ".length);
   });
 
   test("marker-only block comment hides its closing delimiter too", () => {
@@ -271,6 +280,7 @@ describe("annotation extractor", () => {
       input.indexOf("/*"),
       input.indexOf("*/") + 2,
     ]);
+    expect(Array.from(overlays!.removed_ranges!)).toEqual(Array.from(overlays!.skip_ranges));
     expect(overlays!.elided_lines[0]).toBe(0);
   });
 
@@ -284,7 +294,7 @@ describe("annotation extractor", () => {
     const input = `f(a /* [!em] note */, 2)\n`;
     const overlays = extract(input, [em_plugin()]);
     const marker_start = input.indexOf("[!em]");
-    expect(Array.from(overlays!.skip_ranges)).toEqual([marker_start, marker_start + 5]);
+    expect(Array.from(overlays!.skip_ranges)).toEqual([marker_start, marker_start + 6]);
   });
 
   test("consecutive line comments stay separate comments", () => {

@@ -389,9 +389,10 @@ const copy = visible_text(code, result, options);`;
 
 		<SubSection id="visible_text" title="visible_text()">
 			<p>
-				Returns the text a render shows, without line numbers. Marker bytes are removed with the
-				whitespace before them, lines left empty by markers or <code>hide</code> ranges are dropped,
-				and hidden ranges inside a line become spaces. Pass the same render options you pass to
+				Returns the text a render shows, without line numbers. A marker is removed with the
+				whitespace around it, leaving one gap inside a line, lines left empty by markers or
+				<code>hide</code> ranges are dropped, and <code>hide</code> ranges inside a line become
+				spaces. Pass the same render options you pass to
 				<code>to_html</code>, because option overlays and the whitespace options change the result.
 			</p>
 			<Signature html={visible_text_sig} />

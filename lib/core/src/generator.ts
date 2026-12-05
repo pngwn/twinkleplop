@@ -838,6 +838,7 @@ function to_html_overlay(
   const indent_size = indent_guide_size(options.indent_guides);
   const ws_active = ws_mode !== 0 || indent_size !== 0;
   const { ranges, classifications, skip_ranges, elided_lines } = overlays;
+  const removed = overlays.removed_ranges ?? NO_REMOVED;
 
   // built on first use, a render with no ranges and no skip ranges never needs it
   let line_starts: Int32Array | null = null;
@@ -1117,11 +1118,11 @@ function to_html_overlay(
     }
     if (chunk_renders_whitespace(seg_start, seg_end)) {
       close_span();
-      push_substituted(out, input, seg_start, seg_end, skip_ranges, skip_idx_after, esc);
+      push_substituted(out, input, seg_start, seg_end, skip_ranges, removed, skip_idx_after, esc);
       return;
     }
     ensure_span(base_cls);
-    push_substituted(out, input, seg_start, seg_end, skip_ranges, skip_idx_after, esc);
+    push_substituted(out, input, seg_start, seg_end, skip_ranges, removed, skip_idx_after, esc);
   }
 
   // walk a per-token chunk through the line's wrapper events. opens a
@@ -1192,7 +1193,11 @@ function to_html_overlay(
       if (sstart >= end) break;
       if (sstart > chunk_start) emit_gap_text(chunk_start, sstart);
       const sub_end = send < end ? send : end;
-      const space_count = sub_end - (chunk_start > sstart ? chunk_start : sstart);
+      const space_count = hidden_width(
+        removed,
+        chunk_start > sstart ? chunk_start : sstart,
+        sub_end,
+      );
       if (space_count > 0) out.push(SPACE_RUN(space_count));
       chunk_start = sub_end;
       if (send > end) break;
@@ -1505,15 +1510,16 @@ function renders_blank(input: string, pos: number, skip_ranges: Uint32Array): bo
 }
 
 // emit input[start..end), substituting any byte covered by a skip range
-// with a single space (preserving column alignment). skip ranges are sorted
-// and the cursor (skip_lookup) advances monotonically, so cost is amortised
-// O(chunk + new_skip_ranges).
+// with a single space (preserving column alignment) unless it is removed.
+// skip ranges are sorted and the cursor (skip_lookup) advances
+// monotonically, so cost is amortised O(chunk + new_skip_ranges).
 function push_substituted(
   out: string[],
   input: string,
   start: number,
   end: number,
   skip_ranges: Uint32Array,
+  removed: Uint32Array,
   skip_lookup: (chunk_start: number, chunk_end: number) => number,
   esc: EscapeTables,
 ): void {
@@ -1533,8 +1539,8 @@ function push_substituted(
       out.push(escape_range(input, chunk_start, sstart, esc));
     }
     const sub_end = Math.min(send, end);
-    // emit a run of single spaces of equal byte length.
-    const space_count = sub_end - Math.max(chunk_start, sstart);
+    // emit a run of single spaces of equal byte length, less removed bytes.
+    const space_count = hidden_width(removed, Math.max(chunk_start, sstart), sub_end);
     if (space_count > 0) out.push(SPACE_RUN(space_count));
     chunk_start = sub_end;
     if (send > end) break;
@@ -1543,6 +1549,27 @@ function push_substituted(
   if (chunk_start < end) {
     out.push(escape_range(input, chunk_start, end, esc));
   }
+}
+
+const NO_REMOVED = new Uint32Array(0);
+
+// a hidden stretch renders one space per byte, less the bytes removed from it
+export function hidden_width(removed: Uint32Array, from: number, to: number): number {
+  let width = to - from;
+  if (removed.length === 0 || width <= 0) return width;
+  let lo = 0;
+  let hi = removed.length / 2;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (removed[mid * 2 + 1] <= from) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let k = lo * 2; k < removed.length && removed[k] < to; k += 2) {
+    const s = removed[k] > from ? removed[k] : from;
+    const e = removed[k + 1] < to ? removed[k + 1] : to;
+    if (e > s) width -= e - s;
+  }
+  return width;
 }
 
 const SPACES_CACHE: string[] = [];
