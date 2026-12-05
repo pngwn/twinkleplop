@@ -467,7 +467,7 @@ type Resolve = (state: string) => Partial<GrammarRule>;
 const word_probes = (name: string, resolve: Resolve): Record<string, GrammarState> => {
   const followers = [
     on("(*", resolve("word_plain")),
-    on("(", resolve("word_function")),
+    on("(", enter(`${name}_paren_probe`)),
     on("====", resolve("word_plain")),
     // enter, as a sideways move on one character (`≜`) does not consume it
     on(DEFINE, enter(`${name}_definition_probe`)),
@@ -522,6 +522,23 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
         ]),
       ]),
     ),
+    // `I(x) == INSTANCE M` defines an instance as `M == INSTANCE N` does
+    // (ModuleDefinition), the parameters nest one level for `F(_, _)`, and
+    // the scan stops at a deeper `(` so it stays linear
+    [`${name}_paren_probe`]: probe("word_function", [
+      on(")", enter(`${name}_paren_close`)),
+      on("(", enter(`${name}_paren_inner`)),
+    ]),
+    [`${name}_paren_inner`]: probe("word_function", [
+      on(")", enter(`${name}_paren_probe`)),
+      on("(", resolve("word_function")),
+    ]),
+    [`${name}_paren_close`]: probe("word_function", [
+      on(SPACE),
+      on("====", resolve("word_function")),
+      on(DEFINE, enter(`${name}_definition_probe`)),
+      fallback(resolve("word_function")),
+    ]),
     // `f[x \in S] ==` defines f, the scan stops at any other bracket so it stays
     // linear, `[]` is the box operator and no bracket
     [`${name}_bracket_probe`]: probe("word_plain", [
