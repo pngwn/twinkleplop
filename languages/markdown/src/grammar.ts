@@ -254,15 +254,25 @@ const line_interrupts = (kind: LineKind) => [
 const ANGLE_ESCAPES = ["\\<", "\\>", "\\\\"];
 
 // reads a `<` destination up to its `>` and what follows it: spaces and
-// then the `)` or a title. the probes take nothing
-function angle_probes(name: string, angle: string, url: string): Record<string, GrammarState> {
+// then the `)` or a title. the probes take nothing. `gate` holds the `<`,
+// at the end of input the probes enter angle_eof over it, which takes the
+// `<` as url and leaves, and the gate goes on in the url, as at a line break
+function angle_probes(
+  gate: string,
+  name: string,
+  angle: string,
+  url: string,
+): Record<string, GrammarState> {
   return {
+    [gate]: { rules: [on("<", enter(name)), fallback(goto(url))] },
     [name]: {
       mode: "probe",
+      fallback: "angle_eof",
       rules: [on(ANGLE_ESCAPES), on(">", enter(`${name}_end`)), on(["<", "\n", "\r"], goto(url))],
     },
     [`${name}_end`]: {
       mode: "probe",
+      fallback: "angle_eof",
       rules: [on(DESTINATION_SPACE), on([")", '"', "'", "("], goto(angle)), fallback(goto(url))],
     },
   };
@@ -271,10 +281,12 @@ function angle_probes(name: string, angle: string, url: string): Record<string, 
 // a `(` title stays on its line: it is one only when its `)` comes before
 // the line break and before another `(`, and otherwise the `(` is url text,
 // so a `(` title never runs over the lines after it. `open` opens the title
-// at the `(`, the probe takes nothing
-function paren_title_probe(open: Partial<GrammarRule>, url: string): GrammarState {
+// at the `(`, the probe takes nothing. at the end of input it enters `eof`,
+// which goes on in the url, as at a line break
+function paren_title_probe(open: Partial<GrammarRule>, url: string, eof: string): GrammarState {
   return {
     mode: "probe",
+    fallback: eof,
     rules: [on(["\\(", "\\)", "\\\\"]), on(")", open), on(["(", "\n", "\r"], goto(url))],
   };
 }
@@ -424,6 +436,8 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
   title_end: { rules: [fallback(leave())] },
   // the input ends in a blank line, it is read from block_start
   title_eof_end: { rules: [fallback(goto("block_start"))] },
+  // a `<` destination at the end of input, see angle_probes
+  angle_eof: { rules: [match("<", TOKENS.url, leave())] },
 
   // a line with no marker: the line break and the spaces before the text
   // are the title's, one char at a time so they join its token. the probe
@@ -522,7 +536,7 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
     rules: [
       ...close_rules,
       match(DESTINATION_SPACE, TOKENS.url),
-      on("<", enter(`${prefix}angle_probe`)),
+      on("<", goto(`${prefix}angle_gate`)),
       ...quote_rules,
       fallback(goto(`${prefix}link_destination_body`)),
     ],
@@ -533,6 +547,7 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
   Object.assign(
     states,
     angle_probes(
+      `${prefix}angle_gate`,
       `${prefix}angle_probe`,
       `${prefix}link_destination_angle`,
       `${prefix}link_destination_body`,
@@ -568,7 +583,9 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
     states[name("paren_title_probe")] = paren_title_probe(
       goto(name("link_title")),
       name("link_destination_body"),
+      name("paren_title_eof"),
     );
+    states[name("paren_title_eof")] = { rules: [fallback(goto(name("link_destination_body")))] };
     // opens the title and reads what follows it: spaces and the `)`. any other
     // text after a title makes the link no link, so the link ends there
     states[name("link_title")] = {

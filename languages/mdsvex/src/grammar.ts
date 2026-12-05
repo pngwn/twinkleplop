@@ -119,6 +119,7 @@ const MARKDOWN_STATES = [
   ),
   "title_end",
   "title_eof_end",
+  "angle_eof",
   "title_line_start",
   "title_line_start_q",
 ];
@@ -195,10 +196,12 @@ const ANGLE_ESCAPES = ["\\<", "\\>", "\\\\"];
 
 // a `(` title stays on its line, as in markdown: it is one only when its `)`
 // comes before the line break and before another `(`, and otherwise the `(`
-// is url text. `open` opens the title at the `(`, the probe takes nothing
-function paren_title_probe(open: Partial<GrammarRule>, url: string): GrammarState {
+// is url text. `open` opens the title at the `(`, the probe takes nothing.
+// at the end of input it enters `eof`, which goes on in the url
+function paren_title_probe(open: Partial<GrammarRule>, url: string, eof: string): GrammarState {
   return {
     mode: "probe",
+    fallback: eof,
     rules: [on(["\\(", "\\)", "\\\\"]), on(")", open), on(["(", "\n", "\r"], goto(url))],
   };
 }
@@ -228,20 +231,24 @@ function destination_states(
   const quote_rules = quoted === undefined ? [] : [match(['"', "'"], TOKENS.url, goto(quoted))];
   // a destination in `<…>` may hold spaces, quotes and parens. it is one when
   // its `>` comes on its line before another `<`, and then spaces and the
-  // end or a title. otherwise the `<` is url text as before
+  // end or a title. otherwise the `<` is url text as before. the gate holds
+  // the `<`, at the end of input the probes enter angle_eof over it, which
+  // takes the `<` as url and leaves, and the gate goes on in the url
   const angle = `${names.start}_angle`;
   const states: Record<string, GrammarState> = {
     [names.start]: {
       rules: [
         ...end,
         ...spaces(),
-        on("<", enter(`${angle}_probe`)),
+        on("<", goto(`${angle}_gate`)),
         ...quote_rules,
         fallback(goto(names.body)),
       ],
     },
+    [`${angle}_gate`]: { rules: [on("<", enter(`${angle}_probe`)), fallback(goto(names.body))] },
     [`${angle}_probe`]: {
       mode: "probe",
+      fallback: "angle_eof",
       rules: [
         on(ANGLE_ESCAPES),
         on(">", enter(`${angle}_end`)),
@@ -250,6 +257,7 @@ function destination_states(
     },
     [`${angle}_end`]: {
       mode: "probe",
+      fallback: "angle_eof",
       rules: [
         on([...WS, "\r"]),
         ...(names.title === undefined ? [] : [on(")", goto(angle))]),
@@ -295,7 +303,9 @@ function destination_states(
       [name(names.paren)]: paren_title_probe(
         title === undefined ? enter("title_paren_line") : goto(title),
         name(names.body),
+        name(`${names.paren}_eof`),
       ),
+      [name(`${names.paren}_eof`)]: { rules: [fallback(goto(name(names.body)))] },
       ...(title === undefined
         ? {}
         : {
