@@ -391,7 +391,9 @@ const TEMPLATE = fc.oneof(
   opens(["<button onclick={() => f(", "<a href={x + "], QUOTES, ")}>x</a>\n"),
 );
 // what ends a markdown link title in a paragraph: a blank line, or a line
-// that starts a block
+// that starts a block. a paragraph may be in a block quote or list item,
+// where a line without the markers may be lazy, so a setext underline and a
+// `>` line do not end it
 const TITLE_ENDS = [
   "\n\n",
   "\r\n\r\n",
@@ -409,10 +411,6 @@ const TITLE_ENDS = [
   "\n* * *\n",
   "\n> # ",
 ];
-// outside a block quote or list item, a setext underline and a block quote
-// end the paragraph too. inside one, a line without the markers is lazy, and
-// a setext underline cannot be lazy
-const TOP_TITLE_ENDS = [...TITLE_ENDS, "\n===\n", "\n--\n", "\n> x", "\n  > x"];
 const code_line = (run: LanguageFn, opens: LineCase["opens"]): LineCase => ({
   run,
   opens,
@@ -449,14 +447,10 @@ const LINE_CASES: Readonly<Record<string, LineCase>> = {
   },
   markdown: {
     run: markdown.tokenize(),
-    opens: opens(["[a](http://x ", "![a](b.png "], [...QUOTES, "("]),
-    types: ["url_title"],
-    ends: TOP_TITLE_ENDS,
-    continues: false,
-  },
-  "markdown in a block quote or list item": {
-    run: markdown.tokenize(),
-    opens: opens(["> [a](/u ", "- [a](/u ", "1. [a](/u "], [...QUOTES, "("]),
+    opens: opens(
+      ["[a](http://x ", "![a](b.png ", "> [a](/u ", "- [a](/u ", "1. [a](/u "],
+      [...QUOTES, "("],
+    ),
     types: ["url_title"],
     ends: TITLE_ENDS,
     continues: false,
@@ -920,26 +914,30 @@ describe("markdown link titles", () => {
     },
   );
 
-  test("markdown: outside a block quote or list item, a `>` line ends a title", () => {
-    const language = run.get("markdown")!;
-    fc.assert(
-      fc.property(
-        fc.constantFrom("", "x ", "a\n", "# h\n", "> a\n\n", "- a\n\n"),
-        body,
-        body,
-        fc.constantFrom("\n", "\r\n"),
-        fc.constantFrom("> ", ">", " > ", "   >"),
-        (head, first, second, eol, marker) => {
-          const input = `${head}[a](/u "${first}${eol}${marker}u${second}") after`;
-          const at = input.indexOf(">", head.length);
-          const list = tokens(language, input);
-          expect(list.find((token) => token.start === at)?.type).toBe("blockquote_marker");
-          expect(list.filter((token) => token.type === "url_title" && token.end > at)).toEqual([]);
-        },
-      ),
-      params,
-    );
-  });
+  test.each(TITLE_LANGUAGES)(
+    "%s: outside a block quote too, a title goes on past the next line's `>`",
+    (name) => {
+      const language = run.get(name)!;
+      fc.assert(
+        fc.property(
+          fc.constantFrom("", "x ", "a\n", "# h\n", "> a\n\n", "- a\n\n"),
+          body,
+          body,
+          fc.constantFrom("\n", "\r\n"),
+          fc.constantFrom("> ", ">", " > ", "   >"),
+          (head, first, second, eol, marker) => {
+            const input = `${head}[a](/u "${first}${eol}${marker}u${second}") after`;
+            const at = input.indexOf(">", head.length);
+            const close = input.lastIndexOf(")");
+            const list = tokens(language, input);
+            expect(list.find((token) => token.start === at)?.type).toBe("blockquote_marker");
+            expect(list.find((token) => token.start === close)?.type).toBe("url_link");
+          },
+        ),
+        params,
+      );
+    },
+  );
 
   test.each(TITLE_LANGUAGES)(
     "%s: on a title's next line a `>` after 4 or more columns of indent is title text",

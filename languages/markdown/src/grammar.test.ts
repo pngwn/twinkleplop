@@ -235,10 +235,13 @@ describe("link titles end where the paragraph ends", () => {
     ['[a](/u "t\r\n> u") after'],
     ['[a](/u "t\n>u") after'],
     ['x [a](/u "t\n   > u") after'],
-  ])("outside a block quote, a `>` line starts one and ends the title (%j)", (input) => {
-    expect(titles(input)).toEqual(['"t']);
+  ])("outside a block quote too, a title goes on past the next line's `>` (%j)", (input) => {
+    const eol = input.includes("\r\n") ? "\r\n" : "\n";
+    expect(titles(input).join("")).toBe(`"t${eol}u"`);
     const at = input.lastIndexOf(">");
     expect(get_tokens(input).find((t) => t.start === at)?.type).toBe("blockquote_marker");
+    const close = input.lastIndexOf(")");
+    expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
   });
 
   it.each([
@@ -385,14 +388,12 @@ describe("link titles end where the paragraph ends", () => {
     ["***"],
     ["* * *"],
     ["___"],
-    ["==="],
     ["-"],
     ["  # h"],
     ["> # h"],
     ["> - item"],
     ["** *"],
     ["-- -"],
-    ["--"],
     ["_ _ _"],
   ])("a title ends before a line that starts a block (%j)", (line) => {
     for (const eol of ["\n", "\r\n"]) {
@@ -421,6 +422,8 @@ describe("link titles end where the paragraph ends", () => {
     ["**"],
     ["-- x"],
     ["* "],
+    ["==="],
+    ["--"],
   ])("a title goes on over a line that does not start a block (%j)", (line) => {
     for (const eol of ["\n", "\r\n"]) {
       const input = `[a](/u "t${eol}${line}${eol}u") after`;
@@ -500,21 +503,47 @@ describe("link titles end where the paragraph ends", () => {
   );
 
   it.each([
-    ['> [a](/u "t\n*\nx") after', '"t'],
-    ['> [a](/u "t\nu\n+\nx") after', '"t\nu'],
-    ['- [a](/u "t\n1.\nx") after', '"t'],
-    ['- [a](/u "t\n1)\nx") after', '"t'],
-    ['1. [a](/u "t\n *\nx") after', '"t'],
-    ['> a\nb [a](/u "t\n2.\nx") after', '"t'],
-    ['> [a](/u "t\n> u\n+\nx") after', '"t\nu'],
-    ['- [a](/u "t\r\n*\r\nx") after', '"t'],
-    ['> [a](/u "t\n* \nx") after', '"t'],
-    ['> [a](/u "t\n10.\nx") after', '"t'],
-    ['-\tx [a](/u "t\n*\nx") after', '"t'],
+    ['> [a](/u "t\n*\nx") after'],
+    ['> [a](/u "t\nu\n+\nx") after'],
+    ['- [a](/u "t\n1.\nx") after'],
+    ['- [a](/u "t\n1)\nx") after'],
+    ['1. [a](/u "t\n *\nx") after'],
+    ['> a\nb [a](/u "t\n2.\nx") after'],
+    ['> [a](/u "t\n> u\n+\nx") after'],
+    ['- [a](/u "t\r\n*\r\nx") after'],
+    ['> [a](/u "t\n* \nx") after'],
+    ['> [a](/u "t\n10.\nx") after'],
+    ['-\tx [a](/u "t\n*\nx") after'],
   ])(
-    "in a paragraph that starts in a block quote or list item, a lone `*`, `+` or ordered marker line ends the title (%j)",
-    (input, title) => {
-      expect(titles(input).join("")).toBe(title);
+    "in a block quote or list item, a lone `*`, `+` or ordered marker line does not end a title, as before (%j)",
+    (input) => {
+      const close = input.lastIndexOf(")");
+      const list = get_tokens(input);
+      expect(list.filter((t) => t.type === "url_title").at(-1)?.end).toBe(close);
+      expect(list.find((t) => t.start === close)?.type).toBe("url_link");
+    },
+  );
+
+  it.each([
+    ['> [a](/u "t\n1234567890. x\nz") *b*'],
+    ['- [a](/u "t\n1234567890) x\nz") *b*'],
+    ['1234567890. [a](/u "t\n*\nz") *b*'],
+    ['12345678901. [a](/u "t\n+\nz") *b*'],
+    ['x\n2. [a](/u "t\n*\nz") *b*'],
+    ['x\n2) [a](/u "t\n+\nz") *b*'],
+    ['x\n7. [a](/u "t\n1.\nz") *b*'],
+    ['x\n10. y\n[a](/u "t\n*\nz") *b*'],
+    ['[^1]: see [a](/u "t\n===\nz") *b*'],
+    ['[^1]: see [a](/u "t\n--\nz") *b*'],
+    ['[^note]: [a](/u "t\n> q\nz") *b*'],
+  ])(
+    "a title goes on over a line after a ten digit marker, an ordered item from 2 after text, or a footnote definition (%j)",
+    (input) => {
+      const close = input.lastIndexOf(")");
+      const list = get_tokens(input);
+      expect(list.filter((t) => t.type === "url_title").at(-1)?.end).toBe(close);
+      expect(list.find((t) => t.start === close)?.type).toBe("url_link");
+      expect(from(input, close + 2)).toEqual(from("*b*", 0));
     },
   );
 

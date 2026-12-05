@@ -527,6 +527,26 @@ describe("quotes end where they should", () => {
   );
 
   it.each([
+    ['> [a](/u "t\n1234567890. x\nz") *b*'],
+    ['- [a](/u "t\n1234567890) x\nz") *b*'],
+    ['1234567890. [a](/u "t\n*\nz") *b*'],
+    ['x\n2. [a](/u "t\n*\nz") *b*'],
+    ['x\n2) [a](/u "t\n+\nz") *b*'],
+    ['x\n10. y\n[a](/u "t\n*\nz") *b*'],
+    ['[^1]: see [a](/u "t\n===\nz") *b*'],
+    ['[^1]: see [a](/u "t\n--\nz") *b*'],
+  ])(
+    "a title goes on over a line after a ten digit marker, an ordered item from 2 after text, or a footnote definition (%j)",
+    (input) => {
+      const close = input.lastIndexOf(")");
+      const list = get_tokens(input);
+      expect(list.filter((token) => token.type === "url_title").at(-1)?.end).toBe(close);
+      expect(list.find((token) => token.start === close)?.type).toBe("url_link");
+      expect(from(input, close + 2)).toEqual(from("*b*", 0));
+    },
+  );
+
+  it.each([
     ['[a](/u\r"t") after', '"t"'],
     ['[a](/u \r"t") after', '"t"'],
     ["[a](\r/u) after", ""],
