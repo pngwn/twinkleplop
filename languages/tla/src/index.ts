@@ -39,7 +39,20 @@ function module_start(input: string): number {
 // hands the grammar the input with the text before it blanked. the line ends
 // stay, as annotations count lines in that input, and the start reads them as
 // space
-const blank = (text: string) => text.replace(/[^\r\n]/g, " ");
+function blank(text: string): string {
+  let out = "";
+  let from = 0;
+  let lf = text.indexOf("\n");
+  let cr = text.indexOf("\r");
+  while (lf >= 0 || cr >= 0) {
+    const at = cr < 0 || (lf >= 0 && lf < cr) ? lf : cr;
+    out += " ".repeat(at - from) + text[at];
+    from = at + 1;
+    if (at === lf) lf = text.indexOf("\n", from);
+    else cr = text.indexOf("\r", from);
+  }
+  return out + " ".repeat(text.length - from);
+}
 
 export const tokenize: LanguageFactory = (options) => {
   const run = base(options);
