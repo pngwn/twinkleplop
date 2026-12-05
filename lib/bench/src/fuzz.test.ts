@@ -407,9 +407,12 @@ const TITLE_ENDS = [
   "\n1. a",
   "\n---\n",
   "\n* * *\n",
-  "\n===\n",
   "\n> # ",
 ];
+// outside a block quote or list item, a setext underline and a block quote
+// end the paragraph too. inside one, a line without the markers is lazy, and
+// a setext underline cannot be lazy
+const TOP_TITLE_ENDS = [...TITLE_ENDS, "\n===\n", "\n--\n", "\n> x", "\n  > x"];
 const code_line = (run: LanguageFn, opens: LineCase["opens"]): LineCase => ({
   run,
   opens,
@@ -446,7 +449,14 @@ const LINE_CASES: Readonly<Record<string, LineCase>> = {
   },
   markdown: {
     run: markdown.tokenize(),
-    opens: opens(["[a](http://x ", "![a](b.png ", "> [a](/u ", "- [a](/u "], [...QUOTES, "("]),
+    opens: opens(["[a](http://x ", "![a](b.png "], [...QUOTES, "("]),
+    types: ["url_title"],
+    ends: TOP_TITLE_ENDS,
+    continues: false,
+  },
+  "markdown in a block quote or list item": {
+    run: markdown.tokenize(),
+    opens: opens(["> [a](/u ", "- [a](/u ", "1. [a](/u "], [...QUOTES, "("]),
     types: ["url_title"],
     ends: TITLE_ENDS,
     continues: false,
@@ -840,6 +850,13 @@ describe("a member named like a keyword does not hold a template expression open
 
 const TITLE_LANGUAGES = ["markdown", "mdsvex"];
 
+// a line that may interrupt a paragraph: a list item, a block quote, a heading,
+// a fence, a thematic break or a setext underline
+const starts_block = (line: string) =>
+  /^ {0,3}(?:[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|>|#{1,6}(?:[ \t]|$)|```|~~~|(?:[-*_][ \t]*){3,}$|=+[ \t]*$|-+[ \t]*$)/.test(
+    line,
+  );
+
 // a destination without spaces, quotes and parens in it
 const destination = fc
   .array(fc.constantFrom("a", "/", ".", ":", "'", '"', "é", ASTRAL, "-", "#", "?", "="), {
@@ -864,17 +881,12 @@ describe("markdown link titles", () => {
   });
 
   test.each(TITLE_LANGUAGES)(
-    "%s: a title goes on past the next line's `>`, in or out of a block quote",
+    "%s: a title in a block quote goes on past the next line's `>`",
     (name) => {
       const language = run.get(name)!;
       fc.assert(
         fc.property(
           fc.constantFrom(
-            "",
-            "x ",
-            "- ",
-            "- > ",
-            "1. > x ",
             "> ",
             "> x ",
             "> - ",
@@ -882,11 +894,13 @@ describe("markdown link titles", () => {
             "> a\n",
             "> a\r\nb ",
             "> - a\n",
+            "> a\n    lazy\n",
           ),
           body,
           body,
           fc.constantFrom("\n", "\r\n"),
-          fc.constantFrom("> ", ">", ">   ", " > ", "    > ", "\t> ", "> > "),
+          // one marker, as deep as the quote; a second one would open a quote
+          fc.constantFrom("> ", ">", ">   ", " > ", "   >", "    > ", "\t> "),
           (head, first, second, eol, marker) => {
             // a line that is blank or starts a block ends the title, so the text starts with a letter
             const input = `${head}[a](/u "${first}${eol}${marker}u${second}") after`;
@@ -899,6 +913,27 @@ describe("markdown link titles", () => {
       );
     },
   );
+
+  test("markdown: outside a block quote or list item, a `>` line ends a title", () => {
+    const language = run.get("markdown")!;
+    fc.assert(
+      fc.property(
+        fc.constantFrom("", "x ", "a\n", "# h\n", "> a\n\n", "- a\n\n"),
+        body,
+        body,
+        fc.constantFrom("\n", "\r\n"),
+        fc.constantFrom("> ", ">", " > ", "   >"),
+        (head, first, second, eol, marker) => {
+          const input = `${head}[a](/u "${first}${eol}${marker}u${second}") after`;
+          const at = input.indexOf(">", head.length);
+          const list = tokens(language, input);
+          expect(list.find((token) => token.start === at)?.type).toBe("blockquote_marker");
+          expect(list.filter((token) => token.type === "url_title" && token.end > at)).toEqual([]);
+        },
+      ),
+      params,
+    );
+  });
 
   test.each(TITLE_LANGUAGES)(
     "%s: on a title's next line a `>` after 4 or more columns of indent is title text",
@@ -954,7 +989,8 @@ describe("markdown link titles", () => {
           fc.stringMatching(/^[ \t]{0,3}$/),
           word,
           (head, [open, close], first, eol, indent, second) => {
-            fc.pre(/^[A-Za-z0-9]/.test(second));
+            // the second line must not start a block, such as the list item `1) after`
+            fc.pre(/^[A-Za-z0-9]/.test(second) && !starts_block(`${second}${close} after`));
             const title = `${open}${first}${eol}${indent}${second}${close}`;
             const list = tokens(language, `${head}${title} after`);
             expect(read(list.filter((token) => token.type === "url_title"))).toEqual([

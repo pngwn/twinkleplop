@@ -235,24 +235,18 @@ describe("link titles end where the paragraph ends", () => {
     ['[a](/u "t\r\n> u") after'],
     ['[a](/u "t\n>u") after'],
     ['x [a](/u "t\n   > u") after'],
-    ['- > [a](/u "t\n  > u") after'],
-    ['1. > see [a](/u "t\n   > u") end'],
-    ['> para\n    lazy\n[a](/u "t\n> u") after'],
-  ])("outside a block quote too, a title goes on past the next line's `>` (%j)", (input) => {
-    const eol = input.includes("\r\n") ? "\r\n" : "\n";
-    expect(titles(input).join("")).toBe(`"t${eol}u"`);
-    const close = input.lastIndexOf(")");
-    expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
-    expect(
-      get_tokens(input).filter(
-        (t) => t.start > input.indexOf('"') && t.type === "blockquote_marker",
-      ),
-    ).toHaveLength(1);
+  ])("outside a block quote, a `>` line starts one and ends the title (%j)", (input) => {
+    expect(titles(input)).toEqual(['"t']);
+    const at = input.lastIndexOf(">");
+    expect(get_tokens(input).find((t) => t.start === at)?.type).toBe("blockquote_marker");
   });
 
   it.each([
     ['> - [a](/u "t\n>   u") after'],
     ['> - [a](/u "t\n> u") after'],
+    ['- > [a](/u "t\n  > u") after'],
+    ['1. > see [a](/u "t\n   > u") end'],
+    ['> para\n    lazy\n[a](/u "t\n> u") after'],
     ['> - [ ] [a](/u "t\n>   u") after'],
     ['> a\n[a](/u "t\n> u") after'],
     ['> a\r\nb [a](/u "t\r\n> u") after'],
@@ -407,7 +401,6 @@ describe("link titles end where the paragraph ends", () => {
     ["=x"],
     ["    # code"],
     ["\t- code"],
-    ["> text"],
     ["__"],
     ["**"],
     ["-- x"],
@@ -419,5 +412,38 @@ describe("link titles end where the paragraph ends", () => {
       expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
       expect(titles(input).join("").endsWith('u"')).toBe(true);
     }
+  });
+
+  it.each([
+    ['> [a](/u "t\n===\nx") after'],
+    ["> [a](/u 't\n==\nx') after"],
+    ['> [a](/u "t\n=  \nx") after'],
+    ['> [a](/u "t\n--\nx") after'],
+    ['> [a](/u "t\n  ===\n  x") after'],
+    ['- [a](/u "t\n--\nx") after'],
+    ['- [a](/u "t\n===\nx") after'],
+    ["1. [a](/u 't\n=\nx') after"],
+    ['> > [a](/u "t\n  ==\nx") after'],
+    ['> a\n[b](/u "t\n==\nx") after'],
+    ['- a\n[b](/u "t\n-- \nx") after'],
+    ['> - a\n[b](/u "t\n===\nx") after'],
+  ])(
+    "in a block quote or list item, a lazy line that would be a setext underline does not end a title (%j)",
+    (input) => {
+      const start = input.lastIndexOf("](") + 5;
+      const close = input.lastIndexOf(")");
+      expect(titles(input).join("")).toBe(input.slice(start, close));
+      expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+    },
+  );
+
+  it.each([
+    ['[a](/u\r"t") after', '"t"'],
+    ['[a](/u \r"t") after', '"t"'],
+    ["[a](\r/u) after", ""],
+  ])("a lone cr in a link destination does not end the link (%j)", (input, title) => {
+    expect(titles(input).join("")).toBe(title);
+    const close = input.lastIndexOf(")");
+    expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
   });
 });

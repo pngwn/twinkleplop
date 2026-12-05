@@ -526,6 +526,39 @@ describe("quotes end where they should", () => {
     },
   );
 
+  it.each([
+    ['> [a](/u "t\n===\nx") after'],
+    ["> [a](/u 't\n==\nx') after"],
+    ['> [a](/u "t\n--\nx") after'],
+    ['- [a](/u "t\n--\nx") after'],
+    ["1. [a](/u 't\n=\nx') after"],
+    ['> > [a](/u "t\n  ==\nx") after'],
+    ['> a\n[b](/u "t\n==\nx") after'],
+    ['> [d]: /u "t\n===\nx"'],
+  ])(
+    "in a block quote or list item, a lazy line that would be a setext underline does not end a title (%j)",
+    (input) => {
+      const quote = input.includes("'") ? "'" : '"';
+      const start = input.indexOf(quote);
+      const end = input.lastIndexOf(quote) + 1;
+      expect(titles(input).join("")).toBe(input.slice(start, end));
+    },
+  );
+
+  it.each([
+    ['[a](/u\r"t") after', '"t"'],
+    ['[a](/u \r"t") after', '"t"'],
+    ["[a](\r/u) after", ""],
+  ])("a lone cr in a link destination does not end the link (%j)", (input, title) => {
+    expect(titles(input).join("")).toBe(title);
+    const close = input.lastIndexOf(")");
+    expect(get_tokens(input).find((token) => token.start === close)?.type).toBe("url_link");
+  });
+
+  it("a lone cr in a link definition's destination may come before its title", () => {
+    expect(titles('[d]: /u\r"t"').join("")).toBe('"t"');
+  });
+
   it("a link definition's title in a block quote goes on past the next line's `>`", () => {
     expect(titles('> [a]: /u "t\n> u"').join("")).toBe('"t\nu"');
   });
