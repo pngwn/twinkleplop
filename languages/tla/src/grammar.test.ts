@@ -172,6 +172,19 @@ describe("names", () => {
     expect(of_type(input, "function")).toEqual(["v", "Op"]);
   });
 
+  // `!` and a number select a subexpression (StructOp in SANY's BangExt), so
+  // the name before them names an operator, not a module
+  it("keeps the name before ! and a number plain", () => {
+    expect(pairs("Op!1")).toEqual([
+      ["identifier", "Op"],
+      ["punctuation", "!"],
+      ["number", "1"],
+    ]);
+    const input = "Op!2!1 /\\ Op !1 /\\ M!1st /\\ WF_v!1(A) /\\ WF_N!x(A)";
+    expect(of_type(input, "namespace")).toEqual(["M!", "N!"]);
+    expect(of_type(input, "identifier")).toEqual(["Op", "Op", "1st", "v", "A", "A"]);
+  });
+
   it("styles the module names after EXTENDS and INSTANCE as namespace", () => {
     const extend = "EXTENDS Naturals, TLC,\n  Sequences (* c *) , Bags \\* d\nVARIABLES x";
     expect(of_type(extend, "namespace")).toEqual(["Naturals", "TLC", "Sequences", "Bags"]);
