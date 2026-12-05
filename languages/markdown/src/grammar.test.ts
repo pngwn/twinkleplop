@@ -499,6 +499,44 @@ describe("link titles end where the paragraph ends", () => {
     },
   );
 
+  it.each([
+    ['> [a](/u "t\n*\nx") after', '"t'],
+    ['> [a](/u "t\nu\n+\nx") after', '"t\nu'],
+    ['- [a](/u "t\n1.\nx") after', '"t'],
+    ['- [a](/u "t\n1)\nx") after', '"t'],
+    ['1. [a](/u "t\n *\nx") after', '"t'],
+    ['> a\nb [a](/u "t\n2.\nx") after', '"t'],
+    ['> [a](/u "t\n> u\n+\nx") after', '"t\nu'],
+    ['- [a](/u "t\r\n*\r\nx") after', '"t'],
+    ['> [a](/u "t\n* \nx") after', '"t'],
+    ['> [a](/u "t\n10.\nx") after', '"t'],
+    ['-\tx [a](/u "t\n*\nx") after', '"t'],
+  ])(
+    "in a paragraph that starts in a block quote or list item, a lone `*`, `+` or ordered marker line ends the title (%j)",
+    (input, title) => {
+      expect(titles(input).join("")).toBe(title);
+    },
+  );
+
+  it.each([
+    ['- \n[a](/u "t\n*\nx")'],
+    ['>\n[a](/u "t\n*\nx")'],
+    ['> \n[a](/u "t\n+\nx")'],
+    ['- a\n   \n[a](/u "t\n*\nx")'],
+    ['> a\\\n\n[a](/u "t\n*\nx")'],
+    ['- [a](/u "t\n  *\nx")'],
+    ['> [a](/u "t\n> *\nx")'],
+    ['1.\n[a](/u "t\n*\nx")'],
+    ['1. \n[a](/u "t\n*\nx")'],
+    ['-  \n[a](/u "t\n1.\nx")'],
+  ])(
+    "a lone `*`, `+` or ordered marker line does not end a title in a paragraph that may be at the top level or holds the line (%j)",
+    (input) => {
+      const close = input.lastIndexOf(")");
+      expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+    },
+  );
+
   it.each([["#"], ["###"], ["#\n"]])(
     "a title ends before a `#` line at the end of input (%j)",
     (line) => {
