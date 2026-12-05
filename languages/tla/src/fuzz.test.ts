@@ -172,39 +172,44 @@ function extents(input: string) {
 
 // the tokenizer's reads of the input, a count of its work at any stack depth.
 // core's introspection build counts characters too, but stops at a stack
-// depth of 100, so a deep nest would cut the count short
-class CountedInput {
-  reads = 0;
-  readonly length: number;
-  constructor(private readonly text: string) {
-    this.length = text.length;
-  }
-  charCodeAt(index: number) {
-    this.reads++;
-    return this.text.charCodeAt(index);
-  }
-  startsWith(search: string, from?: number) {
-    this.reads += search.length;
-    return this.text.startsWith(search, from);
-  }
-  substring(start: number, end?: number) {
-    return this.text.substring(start, end);
-  }
-  slice(start?: number, end?: number) {
-    return this.text.slice(start, end);
-  }
-  indexOf(search: string, from?: number) {
-    return this.text.indexOf(search, from);
-  }
-  lastIndexOf(search: string, from?: number) {
-    return this.text.lastIndexOf(search, from);
-  }
-}
-
+// depth of 100, so a deep nest would cut the count short. core gets a stand-in
+// for the string that counts each character a member reads, and any member it
+// does not know throws, so a change in how core reads cannot make the count
+// miss reads
 const counted_read = (input: string) => {
-  const counted = new CountedInput(input);
+  let reads = 0;
+  const members: Record<string, unknown> = {
+    length: input.length,
+    charCodeAt: (index: number) => {
+      reads++;
+      return input.charCodeAt(index);
+    },
+    startsWith: (search: string, from?: number) => {
+      reads += search.length;
+      return input.startsWith(search, from);
+    },
+    indexOf: (search: string, from = 0) => {
+      const at = input.indexOf(search, from);
+      reads += (at < 0 ? input.length : at + search.length) - from;
+      return at;
+    },
+    lastIndexOf: (search: string, from = input.length) => {
+      const at = input.lastIndexOf(search, from);
+      reads += from - (at < 0 ? 0 : at) + 1;
+      return at;
+    },
+    // copies of text the tokenizer has read already
+    substring: (start: number, end?: number) => input.substring(start, end),
+    slice: (start?: number, end?: number) => input.slice(start, end),
+  };
+  const counted = new Proxy(members, {
+    get(target, key) {
+      if (typeof key === "string" && Object.hasOwn(target, key)) return target[key];
+      throw new Error(`core read the input through ${String(key)}, which steps does not count`);
+    },
+  });
   const result = core_tokenize(counted as unknown as string, grammar);
-  return { reads: counted.reads, result };
+  return { reads, result };
 };
 const steps = (input: string) => counted_read(input).reads;
 
