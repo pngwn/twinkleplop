@@ -885,4 +885,63 @@ describe("emphasis of the same kind nests in emphasis (#220)", () => {
       expect(emphasis(input)).toBe(marks);
     },
   );
+
+  it.each([
+    ["**_本_z**__", "eeeeeeee.."],
+    ["_*~a_~*", "eeeee.."],
+    ["**_~~_a**_~~", "eeeeeeeee..."],
+    ["**x***~~***~~", "eeeeeeeee...."],
+    ["**_*) _**_*", "eeeeeeeee.."],
+    ["***`c`****_****_", "eeeeeeeeeeee...."],
+    ["_\\*~本_~", "eeeeee."],
+    ["**_a__a**__", "eeeeeeeee.."],
+    ["__*_*a__*", "eeeeeeee."],
+    ["*_*本_**_*", "eeeeeeee."],
+    ["*_a\r*_**_*", "eeeeeeeee."],
+  ])("runs the grammar pairs where commonmark does not read as before (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+
+  const types = (input: string) => {
+    const result = language(input);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      out.push(result.token_types[result.tokens[i]]);
+    }
+    return out;
+  };
+
+  it.each([
+    [
+      "[![<b>](]()",
+      [
+        "link_text",
+        "link_text",
+        "punctuation",
+        "tag_name",
+        "punctuation",
+        "",
+        "url_link",
+        "url",
+        "url_link",
+      ],
+    ],
+    [
+      "_*[*<v>]()*_",
+      [
+        "italic",
+        "italic bold",
+        "italic bold link_text",
+        "italic bold link_text",
+        "italic punctuation",
+        "italic tag_name",
+        "italic punctuation",
+        "italic bold",
+        "italic",
+      ],
+    ],
+    ["_[~<b>]()_~", ["italic", "italic link_text", "italic link_text", "italic", ""]],
+  ])("html in link text inside emphasis reads as before (%j)", (input, expected) => {
+    expect(types(input)).toEqual(expected);
+  });
 });

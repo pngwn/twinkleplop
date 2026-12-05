@@ -755,4 +755,11 @@ describe("emphasis of the same kind nests in emphasis (#220)", () => {
   ])("other runs read as before (%j)", (input, marks) => {
     expect(emphasis(input)).toBe(marks);
   });
+
+  it.each([
+    ["__**a__a__**", "eeeeeeeeee.."],
+    ["**a\n__****", "eee.eeee.."],
+  ])("runs the grammar pairs where commonmark does not read as before (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
 });
