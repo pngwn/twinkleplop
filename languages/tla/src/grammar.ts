@@ -619,9 +619,16 @@ export default define_grammar({
 
     // text outside any module. SANY reads one module per parse, and TLC reads
     // each module after the first in a monolith file as its own parse
+    // a probe reads one group of dashes and the spaces after it, which
+    // outside_dashes and outside then consume, so no other probe reads them
     outside: { rules: [on("----", enter("outside_probe"))] },
     outside_probe: probe("outside_dashes", [
       on("-"),
+      on(" ", goto("outside_gap_probe")),
+      word_on(["MODULE"], enter("header")),
+      fallback(enter("outside_dashes")),
+    ]),
+    outside_gap_probe: probe("outside_dashes", [
       on(" "),
       word_on(["MODULE"], enter("header")),
       fallback(enter("outside_dashes")),
