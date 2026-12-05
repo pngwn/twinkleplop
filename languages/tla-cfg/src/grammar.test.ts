@@ -55,6 +55,39 @@ describe("TLC config grammar", () => {
     ]);
   });
 
+  it("styles every keyword TLC reads", () => {
+    const words = [
+      "CONSTANT",
+      "CONSTANTS",
+      "CONSTRAINT",
+      "CONSTRAINTS",
+      "ACTION_CONSTRAINT",
+      "ACTION_CONSTRAINTS",
+      "INVARIANT",
+      "INVARIANTS",
+      "INIT",
+      "NEXT",
+      "VIEW",
+      "SYMMETRY",
+      "SPECIFICATION",
+      "PROPERTY",
+      "PROPERTIES",
+      "ALIAS",
+      "POSTCONDITION",
+      "POSTCONDITIONS",
+      "_PERIODIC",
+      "_RL_REWARD",
+      "_POSSIBLE",
+      "CHECK_DEADLOCK",
+    ];
+    expect(of_type(words.join("\n"), "keyword")).toEqual(words);
+  });
+
+  it("styles no escapes in strings, as TLC takes none", () => {
+    expect(of_type('X = {"b\\"c", "d\\q"} Y = 1', "string_escape")).toEqual([]);
+    expect(of_type('X = {"b\\"c", "d\\q"} Y = 1', "string")).toEqual(['"b\\"c"', '"d\\q"']);
+  });
+
   it("nests block comments and ends line comments at every line end", () => {
     expect(of_type("(* a (* b *) c *) INIT", "keyword")).toEqual(["INIT"]);
     for (const eol of ["\n", "\r\n", "\r"]) {
