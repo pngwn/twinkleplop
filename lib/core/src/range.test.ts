@@ -159,3 +159,23 @@ describe("range", () => {
     expect(settled.join("\n")).toBe(to_lines(source, closed));
   });
 });
+
+describe("range with only removed bytes", () => {
+  test("a range render removes bytes a result lists only in removed_ranges", () => {
+    const input = "abc def\nxyz q\n";
+    const result = language(input);
+    result.overlays = {
+      ranges: new Uint32Array(0),
+      classifications: [],
+      skip_ranges: new Uint32Array(0),
+      elided_lines: new Uint8Array(3),
+      removed_ranges: new Uint32Array([3, 4]),
+    };
+    const text = (html: string) => html.replace(/<[^>]*>/g, "");
+    const whole = to_lines(input, result);
+    expect(text(whole).split("\n")[0]).toBe("abcdef");
+    const first = to_lines(input, result, { range: { from: 0, to: 8 } });
+    expect(text(first)).toBe("abcdef");
+    expect(first).toBe(whole.split("\n")[0]);
+  });
+});
