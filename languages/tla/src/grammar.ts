@@ -15,7 +15,10 @@
  *   - `Name == INSTANCE` and `Name!` style as namespace, `x'` as variable,
  *     `field |->` as property, `@` and the `!` of `EXCEPT ![i]` as variable
  *   - `WF_` and `SF_` are keywords and the subscript after them a plain name
+ *   - infix and postfix operator definitions like `a \oplus b ==` style the
+ *     operator as function and its operands as parameter
  *   - `[A]_v` styles as one operator, as the VS Code grammar shows it
+ *   - proof step names like `<1>2` and `<*>` style as label
  *
  * literals
  *   - strings end at their quote or at the line end
@@ -29,10 +32,10 @@
  *     as label
  *
  * limitations
- *   - names are not resolved, `Name` after `==` on the next line, a
- *     definition whose `[` holds another bracket, or an infix operator
- *     definition like `a \oplus b ==` styles its names as plain identifiers
- *   - proof step labels like `<1>2.` are not styled as labels
+ *   - names are not resolved, so `f` in a definition `f[x] ==` whose
+ *     brackets hold another bracket styles as a plain identifier
+ *   - an `[A]_v` whose `A` holds a bracket, a string or a comment, or spans
+ *     lines, styles its inside as code
  *   - comments nested more than 250 deep lose their nesting depth
  */
 import {

@@ -309,6 +309,14 @@ describe("operators", () => {
     ]);
     expect(of_type("[a \\* c ]_v", "comment")).toEqual(["\\* c ]_v"]);
     expect(of_type("[f[x]]_v", "operator")).toEqual([]);
+    expect(pairs('[x\' = "a"]_v')).toEqual([
+      ["punctuation", "["],
+      ["variable", "x'"],
+      ["operator", "="],
+      ["string", '"a"'],
+      ["punctuation", "]"],
+      ["identifier", "_v"],
+    ]);
   });
 });
 
