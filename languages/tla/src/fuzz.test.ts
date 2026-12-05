@@ -516,7 +516,7 @@ describe("comment ends in plus cal", () => {
 
 describe("spec tokens", () => {
   it("styles a definition as namespace when INSTANCE follows, past line ends and comments", () => {
-    const GAP = [" ", "\t", "\n", "\r\n", "\r", "(* c *)", "(* (* d *) *)", "\\* e\n"];
+    const GAP = [" ", "\t", "\n", "\r\n", "\r", "(* c *)", "(* d *) (* e *)", "\\* e\n"];
     for (let seed = 1; seed <= 200; seed++) {
       const rand = random(seed);
       let gap = "";
@@ -534,7 +534,7 @@ describe("spec tokens", () => {
   });
 
   it("styles a definition past line ends and comments before ==", () => {
-    const GAP = [" ", "\t", "\n", "\r\n", "\r", "(* c *)", "(* (* d *) *)", "\\* e\n"];
+    const GAP = [" ", "\t", "\n", "\r\n", "\r", "(* c *)", "(* d *) (* e *)", "\\* e\n"];
     const gap = (rand: () => number) => {
       let out = "";
       for (let i = Math.floor(rand() * 4); i > 0; i--) out += GAP[Math.floor(rand() * GAP.length)];

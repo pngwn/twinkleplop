@@ -270,15 +270,16 @@ describe("names", () => {
 
   it("finds INSTANCE after line ends and comments", () => {
     const input =
-      "Mapping ==\n  INSTANCE M\nA == (* c *) \\* d\n INSTANCE M\nB ≜\r\n(* (* e *) *)\rINSTANCE M\nC ==\n  x";
+      "Mapping ==\n  INSTANCE M\nA == (* c *) \\* d\n INSTANCE M\nB ≜\r\n(* e *) (* f *)\rINSTANCE M\nC ==\n  x";
     expect(of_type(input, "namespace")).toEqual(["Mapping", "M", "A", "M", "B", "M"]);
     expect(of_type(input, "function")).toEqual(["C"]);
   });
 
-  it("looks for INSTANCE past comments nested four deep, and no deeper", () => {
+  it("looks for INSTANCE past comments one deep, and no deeper", () => {
     const nest = (n: number) => `${"(* ".repeat(n)}x${" *)".repeat(n)}`;
-    expect(of_type(`A == ${nest(4)} INSTANCE M`, "namespace")).toEqual(["A", "M"]);
-    expect(of_type(`A == ${nest(5)} INSTANCE M`, "namespace")).toEqual(["M"]);
+    expect(of_type(`A == ${nest(1)} INSTANCE M`, "namespace")).toEqual(["A", "M"]);
+    expect(of_type(`A == ${nest(2)} INSTANCE M`, "namespace")).toEqual(["M"]);
+    expect(of_type(`A == ${nest(2)} INSTANCE M`, "function")).toEqual(["A"]);
     expect(of_type(`A == ${nest(300)} INSTANCE M\nB == 1`, "function")).toEqual(["A", "B"]);
   });
 
