@@ -809,10 +809,10 @@ describe("linear time", () => {
 // in linear time
 describe("past the state stack", () => {
   // what tokenize hands the grammar for these shapes: the text before the
-  // header blanked
+  // header blanked, its line ends kept
   const blank = (input: string) => {
     const at = input.indexOf("---- MODULE");
-    return at > 0 ? " ".repeat(at) + input.slice(at) : input;
+    return at > 0 ? input.slice(0, at).replace(/[^\r\n]/g, " ") + input.slice(at) : input;
   };
   const tokens_of = ({ tokens, token_types }: ReturnType<typeof read>) =>
     Array.from({ length: tokens.length / 3 }, (_, i) => [
