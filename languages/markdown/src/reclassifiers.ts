@@ -126,19 +126,97 @@ function ends_between(input: string, from: number, to: number): boolean {
   return lo < at.length && at[lo] < to;
 }
 
+// the `]` that closes each `[` of the last input read, or -1, and where the
+// line of each char starts
+let closes_of: string | undefined;
+let closes = new Int32Array(0);
+let line_starts = new Int32Array(0);
+function read_brackets(input: string): void {
+  if (input === closes_of) return;
+  closes_of = input;
+  closes = new Int32Array(input.length).fill(-1);
+  line_starts = new Int32Array(input.length + 1);
+  const open: number[] = [];
+  let line = 0;
+  let escaped = false;
+  for (let q = 0; q < input.length; q++) {
+    const char = input.charCodeAt(q);
+    line_starts[q] = line;
+    if (char === 10 || (char === 13 && input.charCodeAt(q + 1) !== 10)) line = q + 1;
+    if (escaped) escaped = false;
+    else if (char === BACKSLASH) escaped = true;
+    else if (char === 91) open.push(q);
+    else if (char === 93 && open.length > 0) closes[open.pop()!] = q;
+  }
+  line_starts[input.length] = line;
+}
+
+// the end of the inline link whose text opens at the `[` at p, after its
+// `)`, when it surely is one before to: a destination without spaces,
+// quotes, parens, braces, `<` or escapes, and after a destination maybe a
+// quoted title that holds no brace, escape, blank line or lone cr, and no
+// line break when it sits in a heading, which is one line. else -1,
+// as a grammar may read brackets as a link where micromark reads none, and
+// mdsvex reads braces as an expression
+const DESTINATION = /[^\s()<>"'\\{}]*/y;
+const SPACE = /[ \t]*(?:\r?\n[ \t]*)?/y;
+const HEADING = / {0,3}#{1,6}(?:[ \t\r\n]|$)/y;
+function link_end(input: string, p: number, to: number): number {
+  read_brackets(input);
+  const q = closes[p];
+  if (q === -1 || q >= to || input.charCodeAt(q + 1) !== 40) return -1;
+  DESTINATION.lastIndex = q + 2;
+  const destination = DESTINATION.exec(input)![0];
+  SPACE.lastIndex = DESTINATION.lastIndex;
+  SPACE.exec(input);
+  let end = SPACE.lastIndex;
+  const quote = input.charCodeAt(end);
+  if (destination !== "" && end > DESTINATION.lastIndex && (quote === 34 || quote === 39)) {
+    const close = input.indexOf(String.fromCharCode(quote), end + 1);
+    if (close === -1) return -1;
+    const title = input.slice(end + 1, close);
+    if (/[\\{}]/.test(title) || /\r(?!\n)|\n[ \t]*\r?\n/.test(title)) return -1;
+    SPACE.lastIndex = close + 1;
+    SPACE.exec(input);
+    end = SPACE.lastIndex;
+  }
+  if (input.charCodeAt(end) !== 41 || end >= to) return -1;
+  if (line_starts[end] === line_starts[p]) return end + 1;
+  HEADING.lastIndex = line_starts[p];
+  return HEADING.test(input) ? -1 : end + 1;
+}
+
 // whether the marker runs between an open marker of char c and its close
 // leave the pair alone: each that may close pairs with the last open run of
 // its char as long, a run that may open and close is refused, the open runs
 // of char c all close, and the taken chars of the close marker close open
 // runs as long. a close run without its open could pair with an open before
-// the pair and drop it. an escaped char is text
-const MARKERS = /[*_~]/g;
+// the pair and drop it. an escaped char is text. every bracket between them
+// is a link that surely is one, and its destination and title hold no runs
+const MARKERS = /[*_~[\]]/g;
 function runs_pair(input: string, c: number, from: number, to: number, taken: number): boolean {
   const open: number[][] = [[], [], []];
+  const links: number[] = [];
   const slot = (char: number) => (char === STAR ? 0 : char === UNDERSCORE ? 1 : 2);
   MARKERS.lastIndex = from;
   for (let m = MARKERS.exec(input); m !== null && m.index < to; m = MARKERS.exec(input)) {
     const p = m.index;
+    const char = input.charCodeAt(p);
+    if (char === 91 || char === 93) {
+      let slashes = 0;
+      while (input.charCodeAt(p - slashes - 1) === BACKSLASH) slashes++;
+      if (slashes % 2 === 1) continue;
+      if (char === 91) {
+        const end = link_end(input, p, to);
+        if (end === -1) return false;
+        links.push(end);
+      } else {
+        const end = links.pop();
+        if (end === undefined) return false;
+        MARKERS.lastIndex = end;
+      }
+      continue;
+    }
     const run = marker_run(input, p, p + 1);
     if (run === undefined) continue;
     const sides = run_sides(input, run[0], run[1]);
