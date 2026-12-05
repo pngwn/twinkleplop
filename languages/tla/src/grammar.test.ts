@@ -202,6 +202,40 @@ describe("names", () => {
     expect(of_type(`A == ${nest(300)} INSTANCE M\nB == 1`, "function")).toEqual(["A", "B"]);
   });
 
+  // SANY skips comments between any two tokens, a definition's too
+  it("reads a definition past comments before ==", () => {
+    const parts = (input: string) =>
+      get_tokens(input)
+        .filter((t) => ["parameter", "function", "namespace"].includes(t.type))
+        .map((t) => [t.type, t.match]);
+    expect(parts("f (* c *) == 1\ng \\* d\n  ≜ 2\nh(* e *)(x) == x")).toEqual([
+      ["function", "f"],
+      ["function", "g"],
+      ["function", "h"],
+    ]);
+    expect(parts("a \\oplus (* c *) b == a\na (* d *) ⊕ b \\* e\n == a")).toEqual([
+      ["parameter", "a"],
+      ["function", "\\oplus"],
+      ["parameter", "b"],
+      ["parameter", "a"],
+      ["function", "⊕"],
+      ["parameter", "b"],
+    ]);
+    expect(parts("f[x \\in S] (* c *) == x\nx^+ (* d *) == x\n-. (* e *) a (* f *) == a")).toEqual([
+      ["function", "f"],
+      ["parameter", "x"],
+      ["function", "^+"],
+      ["function", "-."],
+      ["parameter", "a"],
+    ]);
+    expect(parts("I(x) (* c *) == INSTANCE M\nN (* d *) !Op")).toEqual([
+      ["namespace", "I"],
+      ["namespace", "M"],
+      ["namespace", "N"],
+    ]);
+    expect(parts("f (* c *) + g /\\ h \\* d\n x /\\ a \\oplus (* e *) b")).toEqual([]);
+  });
+
   it("reads an operator definition across line ends", () => {
     const parts = (input: string) =>
       get_tokens(input)

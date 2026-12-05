@@ -505,6 +505,31 @@ describe("spec tokens", () => {
     }
   });
 
+  it("styles a definition past line ends and comments before ==", () => {
+    const GAP = [" ", "\t", "\n", "\r\n", "\r", "(* c *)", "(* (* d *) *)", "\\* e\n"];
+    const gap = (rand: () => number) => {
+      let out = "";
+      for (let i = Math.floor(rand() * 4); i > 0; i--) out += GAP[Math.floor(rand() * GAP.length)];
+      return out || " ";
+    };
+    for (let seed = 1; seed <= 200; seed++) {
+      const rand = random(seed);
+      const define = seed % 2 ? "==" : "≜";
+      const input = [
+        `f${gap(rand)}${define} 1`,
+        `a${gap(rand)}\\oplus${gap(rand)}b${gap(rand)}${define} a`,
+        `x^+${gap(rand)}${define} x`,
+      ][seed % 3];
+      const result = read(input);
+      const functions = [];
+      for (let t = 0; t < result.tokens.length; t += 3) {
+        if (result.token_types[result.tokens[t]] !== "function") continue;
+        functions.push(input.slice(result.tokens[t + 1], result.tokens[t + 2]));
+      }
+      expect([seed, input, functions]).toEqual([seed, input, [["f", "\\oplus", "^+"][seed % 3]]]);
+    }
+  });
+
   // SANY's step tokens, longest match first (tla+.jj, ProofStepLexeme and the rest)
   const STEP = [
     /^<[0-9]+>[A-Za-z0-9_]+\.+/,
@@ -693,6 +718,7 @@ describe("linear time", () => {
     step_dots: "<1>1.. <*>a_b <+>. <2>-.",
     plus_cal_strings: '(* --algorithm A { l: print "(* \\* *)" \\* (* "\n *) } } *)\n',
     escapes: '"\\n\\q\\\\\\" ',
+    comments_before_define: "f (* c *) a \\oplus (* d *) b \\* e\n x^+ (* f ",
     parameterized_instances: "I(x, F(_, _)) == INSTANCE M\nf(a(b(c, ",
   };
   // runs that need text around them, [before, unit, after]
