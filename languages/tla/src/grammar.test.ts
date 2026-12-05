@@ -72,6 +72,25 @@ describe("modules", () => {
     expect(of_type(input, "identifier")).toEqual(["c", "d"]);
   });
 
+  // annotations count lines in the text tokenize hands on, so the text before the
+  // header keeps its line ends
+  it("keeps the line numbers of text before the header for annotations", () => {
+    const input = "p1\np2\np3\n---- MODULE M ----\na == 1\nb == 2\nc == 3 \\* [!mark :5]\n====\n";
+    const line_of = (text: string) => {
+      let line = 0;
+      const mark = {
+        verbs: ["mark"],
+        handle: ({ range }: { range: { start: number } }) => {
+          line = text.slice(0, range.start).split("\n").length;
+        },
+      };
+      tokenize({ annotation: { plugins: [mark] } })(text);
+      return line;
+    };
+    expect(line_of(input)).toBe(5);
+    expect(line_of(input.replaceAll("\n", "\r\n"))).toBe(5);
+  });
+
   it("closes the innermost module at each footer", () => {
     const input = "---- MODULE A ----\n---- MODULE B ----\nx == 1\n====\ny == 2\n====\nz == 3";
     expect(of_type(input, "namespace")).toEqual(["A", "B"]);
