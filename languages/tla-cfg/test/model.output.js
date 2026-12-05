@@ -192,16 +192,10 @@ export const test = [
 		"match": "MaxImpl"
 	},
 	{
-		"type": "keyword",
-		"start": 181,
-		"end": 189,
-		"match": "CONSTANT"
-	},
-	{
 		"type": "constant",
-		"start": 190,
+		"start": 185,
 		"end": 195,
-		"match": "Nodes"
+		"match": "Inst!Limit"
 	},
 	{
 		"type": "operator",
@@ -210,255 +204,327 @@ export const test = [
 		"match": "="
 	},
 	{
-		"type": "punctuation",
+		"type": "number",
 		"start": 198,
 		"end": 199,
-		"match": "{"
-	},
-	{
-		"type": "identifier",
-		"start": 199,
-		"end": 201,
-		"match": "n1"
-	},
-	{
-		"type": "punctuation",
-		"start": 201,
-		"end": 202,
-		"match": ","
-	},
-	{
-		"type": "identifier",
-		"start": 203,
-		"end": 205,
-		"match": "n2"
-	},
-	{
-		"type": "punctuation",
-		"start": 205,
-		"end": 206,
-		"match": "}"
+		"match": "5"
 	},
 	{
 		"type": "constant",
-		"start": 207,
-		"end": 214,
-		"match": "Quorums"
+		"start": 204,
+		"end": 210,
+		"match": "Weight"
 	},
 	{
-		"type": "operator",
-		"start": 215,
-		"end": 216,
-		"match": "="
+		"type": "punctuation",
+		"start": 210,
+		"end": 211,
+		"match": "("
+	},
+	{
+		"type": "number",
+		"start": 211,
+		"end": 212,
+		"match": "1"
+	},
+	{
+		"type": "punctuation",
+		"start": 212,
+		"end": 213,
+		"match": ","
+	},
+	{
+		"type": "string",
+		"start": 214,
+		"end": 217,
+		"match": "\"a\""
 	},
 	{
 		"type": "punctuation",
 		"start": 217,
-		"end": 219,
-		"match": "{{"
+		"end": 218,
+		"match": ")"
 	},
 	{
-		"type": "identifier",
+		"type": "operator",
 		"start": 219,
-		"end": 221,
-		"match": "n1"
+		"end": 220,
+		"match": "="
 	},
 	{
-		"type": "punctuation",
+		"type": "number",
 		"start": 221,
-		"end": 223,
-		"match": "},"
+		"end": 222,
+		"match": "2"
+	},
+	{
+		"type": "keyword",
+		"start": 223,
+		"end": 231,
+		"match": "CONSTANT"
+	},
+	{
+		"type": "constant",
+		"start": 232,
+		"end": 237,
+		"match": "Nodes"
+	},
+	{
+		"type": "operator",
+		"start": 238,
+		"end": 239,
+		"match": "="
 	},
 	{
 		"type": "punctuation",
-		"start": 224,
-		"end": 225,
+		"start": 240,
+		"end": 241,
 		"match": "{"
 	},
 	{
 		"type": "identifier",
-		"start": 225,
-		"end": 227,
+		"start": 241,
+		"end": 243,
 		"match": "n1"
 	},
 	{
 		"type": "punctuation",
-		"start": 227,
-		"end": 228,
+		"start": 243,
+		"end": 244,
 		"match": ","
 	},
 	{
 		"type": "identifier",
-		"start": 229,
-		"end": 231,
+		"start": 245,
+		"end": 247,
 		"match": "n2"
 	},
 	{
 		"type": "punctuation",
-		"start": 231,
-		"end": 233,
+		"start": 247,
+		"end": 248,
+		"match": "}"
+	},
+	{
+		"type": "constant",
+		"start": 249,
+		"end": 256,
+		"match": "Quorums"
+	},
+	{
+		"type": "operator",
+		"start": 257,
+		"end": 258,
+		"match": "="
+	},
+	{
+		"type": "punctuation",
+		"start": 259,
+		"end": 261,
+		"match": "{{"
+	},
+	{
+		"type": "identifier",
+		"start": 261,
+		"end": 263,
+		"match": "n1"
+	},
+	{
+		"type": "punctuation",
+		"start": 263,
+		"end": 265,
+		"match": "},"
+	},
+	{
+		"type": "punctuation",
+		"start": 266,
+		"end": 267,
+		"match": "{"
+	},
+	{
+		"type": "identifier",
+		"start": 267,
+		"end": 269,
+		"match": "n1"
+	},
+	{
+		"type": "punctuation",
+		"start": 269,
+		"end": 270,
+		"match": ","
+	},
+	{
+		"type": "identifier",
+		"start": 271,
+		"end": 273,
+		"match": "n2"
+	},
+	{
+		"type": "punctuation",
+		"start": 273,
+		"end": 275,
 		"match": "}}"
 	},
 	{
 		"type": "keyword",
-		"start": 234,
-		"end": 243,
+		"start": 276,
+		"end": 285,
 		"match": "INVARIANT"
 	},
 	{
 		"type": "identifier",
-		"start": 244,
-		"end": 250,
+		"start": 286,
+		"end": 292,
 		"match": "TypeOK"
 	},
 	{
 		"type": "keyword",
-		"start": 251,
-		"end": 261,
+		"start": 293,
+		"end": 303,
 		"match": "INVARIANTS"
 	},
 	{
 		"type": "identifier",
-		"start": 266,
-		"end": 270,
+		"start": 308,
+		"end": 312,
 		"match": "Safe"
 	},
 	{
 		"type": "identifier",
-		"start": 275,
-		"end": 285,
-		"match": "NoOverflow"
-	},
-	{
-		"type": "keyword",
-		"start": 286,
-		"end": 294,
-		"match": "PROPERTY"
-	},
-	{
-		"type": "identifier",
-		"start": 295,
-		"end": 299,
-		"match": "Live"
-	},
-	{
-		"type": "keyword",
-		"start": 300,
-		"end": 310,
-		"match": "PROPERTIES"
-	},
-	{
-		"type": "identifier",
-		"start": 311,
-		"end": 322,
-		"match": "Termination"
-	},
-	{
-		"type": "identifier",
-		"start": 323,
+		"start": 317,
 		"end": 327,
-		"match": "Fair"
+		"match": "NoOverflow"
 	},
 	{
 		"type": "keyword",
 		"start": 328,
 		"end": 336,
-		"match": "SYMMETRY"
+		"match": "PROPERTY"
 	},
 	{
 		"type": "identifier",
 		"start": 337,
-		"end": 342,
+		"end": 341,
+		"match": "Live"
+	},
+	{
+		"type": "keyword",
+		"start": 342,
+		"end": 352,
+		"match": "PROPERTIES"
+	},
+	{
+		"type": "identifier",
+		"start": 353,
+		"end": 364,
+		"match": "Termination"
+	},
+	{
+		"type": "identifier",
+		"start": 365,
+		"end": 369,
+		"match": "Fair"
+	},
+	{
+		"type": "keyword",
+		"start": 370,
+		"end": 378,
+		"match": "SYMMETRY"
+	},
+	{
+		"type": "identifier",
+		"start": 379,
+		"end": 384,
 		"match": "Perms"
 	},
 	{
 		"type": "keyword",
-		"start": 343,
-		"end": 353,
+		"start": 385,
+		"end": 395,
 		"match": "CONSTRAINT"
 	},
 	{
 		"type": "identifier",
-		"start": 354,
-		"end": 361,
+		"start": 396,
+		"end": 403,
 		"match": "Bounded"
 	},
 	{
 		"type": "keyword",
-		"start": 362,
-		"end": 379,
+		"start": 404,
+		"end": 421,
 		"match": "ACTION_CONSTRAINT"
 	},
 	{
 		"type": "identifier",
-		"start": 380,
-		"end": 389,
+		"start": 422,
+		"end": 431,
 		"match": "Monotonic"
 	},
 	{
 		"type": "keyword",
-		"start": 390,
-		"end": 394,
+		"start": 432,
+		"end": 436,
 		"match": "VIEW"
 	},
 	{
 		"type": "identifier",
-		"start": 395,
-		"end": 403,
+		"start": 437,
+		"end": 445,
 		"match": "Abstract"
 	},
 	{
 		"type": "keyword",
-		"start": 404,
-		"end": 409,
+		"start": 446,
+		"end": 451,
 		"match": "ALIAS"
 	},
 	{
 		"type": "identifier",
-		"start": 410,
-		"end": 415,
+		"start": 452,
+		"end": 457,
 		"match": "Debug"
 	},
 	{
 		"type": "keyword",
-		"start": 416,
-		"end": 429,
+		"start": 458,
+		"end": 471,
 		"match": "POSTCONDITION"
 	},
 	{
 		"type": "identifier",
-		"start": 430,
-		"end": 437,
+		"start": 472,
+		"end": 479,
 		"match": "Checked"
 	},
 	{
 		"type": "keyword",
-		"start": 438,
-		"end": 452,
+		"start": 480,
+		"end": 494,
 		"match": "POSTCONDITIONS"
 	},
 	{
 		"type": "identifier",
-		"start": 453,
-		"end": 457,
+		"start": 495,
+		"end": 499,
 		"match": "Done"
 	},
 	{
 		"type": "identifier",
-		"start": 458,
-		"end": 463,
+		"start": 500,
+		"end": 505,
 		"match": "Clean"
 	},
 	{
 		"type": "keyword",
-		"start": 464,
-		"end": 478,
+		"start": 506,
+		"end": 520,
 		"match": "CHECK_DEADLOCK"
 	},
 	{
 		"type": "boolean",
-		"start": 479,
-		"end": 484,
+		"start": 521,
+		"end": 526,
 		"match": "FALSE"
 	}
 ];

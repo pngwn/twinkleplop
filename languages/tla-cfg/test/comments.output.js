@@ -134,91 +134,31 @@ export const test = [
 	{
 		"type": "constant",
 		"start": 348,
-		"end": 349,
-		"match": "N"
-	},
-	{
-		"type": "operator",
-		"start": 349,
-		"end": 351,
-		"match": "=-"
-	},
-	{
-		"type": "number",
-		"start": 351,
-		"end": 352,
-		"match": "1"
-	},
-	{
-		"type": "constant",
-		"start": 354,
-		"end": 358,
-		"match": "Pair"
-	},
-	{
-		"type": "operator",
-		"start": 359,
-		"end": 360,
-		"match": "="
-	},
-	{
-		"type": "punctuation",
-		"start": 361,
-		"end": 363,
-		"match": "<<"
-	},
-	{
-		"type": "number",
-		"start": 363,
-		"end": 364,
-		"match": "1"
-	},
-	{
-		"type": "punctuation",
-		"start": 364,
-		"end": 365,
-		"match": ","
-	},
-	{
-		"type": "number",
-		"start": 366,
-		"end": 367,
-		"match": "2"
-	},
-	{
-		"type": "punctuation",
-		"start": 367,
-		"end": 369,
-		"match": ">>"
-	},
-	{
-		"type": "constant",
-		"start": 371,
-		"end": 379,
+		"end": 356,
 		"match": "Unclosed"
 	},
 	{
 		"type": "operator",
-		"start": 380,
-		"end": 381,
+		"start": 357,
+		"end": 358,
 		"match": "="
 	},
 	{
 		"type": "string",
-		"start": 382,
-		"end": 398,
+		"start": 359,
+		"end": 375,
 		"match": "\"to the line end"
 	},
 	{
 		"type": "keyword",
-		"start": 399,
-		"end": 413,
+		"start": 376,
+		"end": 390,
 		"match": "CHECK_DEADLOCK"
 	},
 	{
 		"type": "boolean",
-		"start": 414,
-		"end": 418,
+		"start": 391,
+		"end": 395,
 		"match": "TRUE"
 	}
 ];
