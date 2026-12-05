@@ -744,6 +744,27 @@ describe("quotes end where they should", () => {
   it("a title in a heading ends at a lone cr", () => {
     expect(titles("# [a](/u 't\r#")).toEqual(["'t"]);
   });
+
+  it.each(
+    ["#", "##", "###", "####", "#####", "######"].flatMap((hashes) =>
+      [
+        `${hashes} h\r[a](/u "t\rz") *b*`,
+        `${hashes} h\r[a](/u 't\rz') *b*`,
+        `${hashes} h\rx\r[a](/u "t\rz") *b*`,
+        `${hashes} h\r> [a](/u 't\rz') *b*`,
+        `${hashes} h\r- [a](/u "t\rz") *b*`,
+        `${hashes} h\r[a](<u v> "t\rz") *b*`,
+      ].map((input) => [input]),
+    ),
+  )(
+    "a title after a heading in a file with lone cr line ends goes on over a cr, as before (%j)",
+    (input) => {
+      const close = input.lastIndexOf(")");
+      expect(titles(input).join("")).toBe(/["']t\rz["']/.exec(input)?.[0]);
+      expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+      expect(get_tokens(input).find((t) => t.start === input.lastIndexOf("b"))?.type).toBe("bold");
+    },
+  );
   it.each([
     ['[a](<u "x"> "t") after', '"t"'],
     ['[a](<u)> "t") after', '"t"'],
