@@ -390,6 +390,26 @@ const TEMPLATE = fc.oneof(
   opens(["<p>{", "{#if a === ", "{@html "], QUOTES, "}</p>\n"),
   opens(["<button onclick={() => f(", "<a href={x + "], QUOTES, ")}>x</a>\n"),
 );
+// what ends a markdown link title in a paragraph: a blank line, or a line
+// that starts a block
+const TITLE_ENDS = [
+  "\n\n",
+  "\r\n\r\n",
+  "\n \n",
+  "\n\t\n",
+  "\n>\n",
+  "\n> \n",
+  "\r\n>\r\n",
+  "\n# ",
+  "\n```js\n",
+  "\n~~~",
+  "\n- ",
+  "\n1. a",
+  "\n---\n",
+  "\n* * *\n",
+  "\n===\n",
+  "\n> # ",
+];
 const code_line = (run: LanguageFn, opens: LineCase["opens"]): LineCase => ({
   run,
   opens,
@@ -422,6 +442,34 @@ const LINE_CASES: Readonly<Record<string, LineCase>> = {
   go: {
     ...code_line(go.tokenize(), opens(["a := ", "f("], QUOTES)),
     ends: ["\n"],
+    continues: false,
+  },
+  markdown: {
+    run: markdown.tokenize(),
+    opens: opens(["[a](http://x ", "![a](b.png ", "> [a](/u ", "- [a](/u "], [...QUOTES, "("]),
+    types: ["url_title"],
+    ends: TITLE_ENDS,
+    continues: false,
+  },
+  "markdown heading": {
+    run: markdown.tokenize(),
+    opens: opens(["# [a](http://x ", "## ![a](b.png ", "### *[a](/u "], [...QUOTES, "("]),
+    types: ["url_title", "italic url_title"],
+    ends: ["\n", "\r\n"],
+    continues: false,
+  },
+  mdsvex: {
+    run: mdsvex.tokenize(),
+    opens: opens(["[a](http://x ", "[a]: /u ", "> [a](/u ", "| [a](/u "], [...QUOTES, "("]),
+    types: ["url_title"],
+    ends: TITLE_ENDS,
+    continues: false,
+  },
+  "mdsvex heading": {
+    run: mdsvex.tokenize(),
+    opens: opens(["# [a](http://x ", "## ![a](b.png "], [...QUOTES, "("]),
+    types: ["url_title"],
+    ends: ["\n", "\r\n"],
     continues: false,
   },
   toml: {
@@ -467,7 +515,7 @@ describe("an unclosed quote ends at its line break", () => {
             );
             expect(read(taking)).toEqual([]);
             // and from the break on, the input reads as if the quote were closed
-            const quote = open.at(-1)!;
+            const quote = open.endsWith("(") ? ")" : open.at(-1)!;
             const closed = open + text + quote + end + after + tail;
             expect(read(tokens(run, input, line.length))).toEqual(
               read(tokens(run, closed, open.length + text.length + 1)),
@@ -786,6 +834,140 @@ describe("a member named like a keyword does not hold a template expression open
 
 // code, a line comment, then the next line: that line reads as it does after
 // the same code with no comment
+// ---------------------------------------------------------------------------
+// markdown link titles
+// ---------------------------------------------------------------------------
+
+const TITLE_LANGUAGES = ["markdown", "mdsvex"];
+
+// a destination without spaces, quotes and parens in it
+const destination = fc
+  .array(fc.constantFrom("a", "/", ".", ":", "'", '"', "é", ASTRAL, "-", "#", "?", "="), {
+    minLength: 1,
+    maxLength: 12,
+  })
+  .map((parts) => parts.join(""));
+
+describe("markdown link titles", () => {
+  test.each(TITLE_LANGUAGES)("%s: a quote in a link destination does not open a title", (name) => {
+    const language = run.get(name)!;
+    fc.assert(
+      fc.property(fc.constantFrom("", "x ", "> ", "# ", "- "), destination, (head, url) => {
+        const input = `${head}[a](${url}) after`;
+        const list = tokens(language, input);
+        expect(list.filter((token) => token.type.includes("url_title"))).toEqual([]);
+        const close = input.lastIndexOf(")");
+        expect(list.find((token) => token.start === close)?.type).toMatch(/url_link$/);
+      }),
+      params,
+    );
+  });
+
+  test.each(TITLE_LANGUAGES)(
+    "%s: a title goes on past the next line's `>`, in or out of a block quote",
+    (name) => {
+      const language = run.get(name)!;
+      fc.assert(
+        fc.property(
+          fc.constantFrom(
+            "",
+            "x ",
+            "- ",
+            "- > ",
+            "1. > x ",
+            "> ",
+            "> x ",
+            "> - ",
+            "> * x ",
+            "> a\n",
+            "> a\r\nb ",
+            "> - a\n",
+          ),
+          body,
+          body,
+          fc.constantFrom("\n", "\r\n"),
+          fc.constantFrom("> ", ">", ">   ", " > ", "    > ", "\t> ", "> > "),
+          (head, first, second, eol, marker) => {
+            // a line that is blank or starts a block ends the title, so the text starts with a letter
+            const input = `${head}[a](/u "${first}${eol}${marker}u${second}") after`;
+            const close = input.lastIndexOf(")");
+            const list = tokens(language, input);
+            expect(list.find((token) => token.start === close)?.type).toBe("url_link");
+          },
+        ),
+        params,
+      );
+    },
+  );
+
+  test.each(TITLE_LANGUAGES)(
+    "%s: on a title's next line a `>` after 4 or more columns of indent is title text",
+    (name) => {
+      const language = run.get(name)!;
+      // spaces and tabs that fill 4 or more columns, with a tab or not
+      const indent = fc
+        .tuple(fc.stringMatching(/^ {0,3}$/), fc.stringMatching(/^[ \t]{0,3}$/), fc.boolean())
+        .map(([lead, rest, tab]) => (tab ? `${lead}\t${rest}` : `    ${lead}${rest}`));
+      fc.assert(
+        fc.property(
+          fc.constantFrom("", "x ", "- ", "1. ", "> ", "> x ", "> > "),
+          body,
+          fc.constantFrom("\n", "\r\n"),
+          fc.constantFrom("", ">", "> ", ">  > "),
+          indent,
+          (head, first, eol, markers, gap) => {
+            // after a marker its optional space is one more column
+            const input = `${head}[a](/u "${first}${eol}${markers}${markers ? " " : ""}${gap}> u") after`;
+            const at = input.lastIndexOf(">");
+            const list = tokens(language, input);
+            expect(list.find((token) => token.start <= at && at < token.end)?.type).toBe(
+              "url_title",
+            );
+            const close = input.lastIndexOf(")");
+            expect(list.find((token) => token.start === close)?.type).toBe("url_link");
+          },
+        ),
+        params,
+      );
+    },
+  );
+
+  test.each(TITLE_LANGUAGES)(
+    "%s: a closed title over two lines is one url_title, spaces at the line start included",
+    (name) => {
+      const language = run.get(name)!;
+      const word = fc
+        .string({ unit: "grapheme-ascii", minLength: 1, maxLength: 8 })
+        .map((text) => text.replace(/[^A-Za-z0-9 ]/g, "") || "u");
+      fc.assert(
+        fc.property(
+          // markdown does not read a definition's title
+          fc.constantFrom(
+            "[a](/u ",
+            "- [a](/u ",
+            "x ![a](b.png ",
+            ...(name === "mdsvex" ? ["[a]: /u "] : []),
+          ),
+          fc.constantFrom(['"', '"'], ["'", "'"], ["(", ")"]),
+          word,
+          fc.constantFrom("\n", "\r\n", "\r"),
+          fc.stringMatching(/^[ \t]{0,3}$/),
+          word,
+          (head, [open, close], first, eol, indent, second) => {
+            fc.pre(/^[A-Za-z0-9]/.test(second));
+            const title = `${open}${first}${eol}${indent}${second}${close}`;
+            const list = tokens(language, `${head}${title} after`);
+            expect(read(list.filter((token) => token.type === "url_title"))).toEqual([
+              ["url_title", title],
+            ]);
+          },
+        ),
+        params,
+      );
+    },
+  );
+});
+
 const COMMENTS: readonly [string, LanguageFn, string, string][] = [
   ["javascript", javascript.tokenize(), "", "// "],
   ["typescript", typescript.tokenize(), "x(); ", "// "],
@@ -879,6 +1061,18 @@ describe("counted work (tokenizer steps, TokenView calls) grows linearly with un
     ["go", 'a := "x\n'],
     ["toml", "a = 'x\r\n"],
     ["mdsvex", ':a[b](c="x\n'],
+    ["markdown", '[a](http://x "t\nu\n\n'],
+    ["markdown", '> [a](http://x "t\n> u\n>\n'],
+    ["markdown", '# [a](http://x "t\n'],
+    ["markdown", '[a](http://x "t\n- - x\n'],
+    ["markdown", "[a](http://x (t\n**x\n## h\n"],
+    ["markdown", '> [a](http://x "t\n>     > u\n    > v\n'],
+    ["markdown", "[a](http://x/it's) b\n"],
+    ["mdsvex", '> [a](http://x "t\n>     > u\n\t> v\n'],
+    ["mdsvex", '[a](http://x "t\nu\n\n'],
+    ["mdsvex", '# [a](http://x "t\n'],
+    ["mdsvex", '| [a](http://x "t |\n'],
+    ["mdsvex", '[a]: /u "t\n---\n'],
   ];
   test.each(shapes)("%s: %j", (name, line) => {
     expect(growth(name, (lines) => line.repeat(lines))).toBeLessThan(2.5);
