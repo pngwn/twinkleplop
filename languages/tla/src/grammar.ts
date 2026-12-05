@@ -65,7 +65,11 @@
  *
  * limitations
  *   - names are not resolved, so `f` in a definition `f[x] ==` whose
- *     brackets hold another bracket styles as a plain identifier
+ *     brackets hold another bracket styles as a plain identifier, and `Op`
+ *     in `Op!lab` and `F` in `F(x)!lab`, which select a label, as namespace
+ *   - the scans for `)` and `]` skip no strings or comments, so `f` in
+ *     `f[x (* ] *)] == 1` stays plain and `I` in `I(")") == INSTANCE M`
+ *     styles as function
  *   - the translator reads only a file's first algorithm, here every comment
  *     with `--algorithm` styles as one
  *   - core's state stack holds 256 states, so a block comment keeps its
