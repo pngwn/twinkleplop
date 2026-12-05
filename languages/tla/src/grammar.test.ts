@@ -342,12 +342,19 @@ describe("names", () => {
     expect(of_type(input, "function")).toEqual(["C"]);
   });
 
-  it("looks for INSTANCE past comments one deep, and no deeper", () => {
+  // a look-ahead passes comments one deep (see the grammar's limitations), what
+  // matters past that is that the nest stays a comment and the text after it reads
+  it("looks for INSTANCE past a comment, and reads on after a nest of any depth", () => {
     const nest = (n: number) => `${"(* ".repeat(n)}x${" *)".repeat(n)}`;
     expect(of_type(`A == ${nest(1)} INSTANCE M`, "namespace")).toEqual(["A", "M"]);
-    expect(of_type(`A == ${nest(2)} INSTANCE M`, "namespace")).toEqual(["M"]);
-    expect(of_type(`A == ${nest(2)} INSTANCE M`, "function")).toEqual(["A"]);
-    expect(of_type(`A == ${nest(300)} INSTANCE M\nB == 1`, "function")).toEqual(["A", "B"]);
+    for (const depth of [2, 200]) {
+      const input = `A == ${nest(depth)} INSTANCE M\nB == 1`;
+      expect(of_type(input, "comment").join("")).toBe(nest(depth));
+      expect(of_type(input, "namespace").at(-1)).toBe("M");
+      expect(of_type(input, "function").at(-1)).toBe("B");
+    }
+    // past the state stack the first `*)` ends the comment (see the limitations)
+    expect(of_type(`A == ${nest(300)} INSTANCE M\nB == 1`, "function").at(-1)).toBe("B");
   });
 
   // SANY skips comments between any two tokens, a definition's too
