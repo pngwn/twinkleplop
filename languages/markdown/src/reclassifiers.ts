@@ -197,53 +197,53 @@ function link_end(input: string, p: number, to: number): number {
 // runs as long. a close run without its open could pair with an open before
 // the pair and drop it. an escaped char is text. every bracket between them
 // is a link that surely is one, and its destination and title hold no runs
-const MARKERS = /[*_~[\]]/g;
+const OPEN_RUNS: number[][] = [[], [], []];
+const LINK_ENDS: number[] = [];
+function runs_of(char: number): number[] | undefined {
+  return OPEN_RUNS[char === STAR ? 0 : char === UNDERSCORE ? 1 : char === TILDE ? 2 : 3];
+}
 function runs_pair(input: string, c: number, from: number, to: number, taken: number): boolean {
-  const open: number[][] = [[], [], []];
-  const links: number[] = [];
-  const slot = (char: number) => (char === STAR ? 0 : char === UNDERSCORE ? 1 : 2);
-  MARKERS.lastIndex = from;
-  for (let m = MARKERS.exec(input); m !== null && m.index < to; m = MARKERS.exec(input)) {
-    const p = m.index;
+  for (const runs of OPEN_RUNS) runs.length = 0;
+  LINK_ENDS.length = 0;
+  let escaped = false;
+  for (let p = from - 1; p >= 0 && input.charCodeAt(p) === BACKSLASH; p--) escaped = !escaped;
+  for (let p = from; p < to; p++) {
     const char = input.charCodeAt(p);
-    if (char === 91 || char === 93) {
-      let slashes = 0;
-      while (input.charCodeAt(p - slashes - 1) === BACKSLASH) slashes++;
-      if (slashes % 2 === 1) continue;
-      if (char === 91) {
-        const end = link_end(input, p, to);
-        if (end === -1) return false;
-        links.push(end);
-      } else {
-        const end = links.pop();
-        if (end === undefined) return false;
-        MARKERS.lastIndex = end;
-      }
-      continue;
+    if (escaped) escaped = false;
+    else if (char === BACKSLASH) escaped = true;
+    else if (char === 91) {
+      const end = link_end(input, p, to);
+      if (end === -1) return false;
+      LINK_ENDS.push(end);
+    } else if (char === 93) {
+      const end = LINK_ENDS.pop();
+      if (end === undefined) return false;
+      p = end - 1;
+    } else {
+      const runs = runs_of(char);
+      if (runs === undefined) continue;
+      let end = p + 1;
+      while (input.charCodeAt(end) === char) end++;
+      const sides = run_sides(input, p, end);
+      if (sides === (OPENS | CLOSES)) return false;
+      if (sides === OPENS) runs.push(end - p);
+      else if (sides === CLOSES && runs.pop() !== end - p) return false;
+      p = end - 1;
     }
-    const run = marker_run(input, p, p + 1);
-    if (run === undefined) continue;
-    const sides = run_sides(input, run[0], run[1]);
-    const length = run[1] - run[0];
-    const runs = open[slot(input.charCodeAt(p))];
-    if (sides === (OPENS | CLOSES)) return false;
-    if (sides === OPENS) runs.push(length);
-    else if (sides === CLOSES && runs.pop() !== length) return false;
-    MARKERS.lastIndex = run[1];
   }
   for (let p = to; p < to + taken; ) {
     const char = input.charCodeAt(p);
     let end = p + 1;
     while (end < to + taken && input.charCodeAt(end) === char) end++;
-    const runs = open[slot(char)];
+    const runs = runs_of(char);
     for (let left = end - p; left > 0; ) {
-      const length = runs.pop();
+      const length = runs?.pop();
       if (length === undefined || length > left) return false;
       left -= length;
     }
     p = end;
   }
-  return open[slot(c)].length === 0;
+  return runs_of(c)!.length === 0;
 }
 
 // how much of a close marker [close_start, close_end) an open marker surely
