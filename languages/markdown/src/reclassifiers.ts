@@ -192,9 +192,9 @@ function runs_of(char: number): number[] | undefined {
   return OPEN_RUNS[char === STAR ? 0 : char === UNDERSCORE ? 1 : char === TILDE ? 2 : 3];
 }
 function runs_pair(input: string, c: number, from: number, to: number, taken: number): boolean {
-  for (const runs of OPEN_RUNS) runs.length = 0;
-  LINK_OPENS.length = 0;
-  LINK_LINES.length = 0;
+  for (const runs of OPEN_RUNS) while (runs.length > 0) runs.pop();
+  while (LINK_OPENS.length > 0) LINK_OPENS.pop();
+  while (LINK_LINES.length > 0) LINK_LINES.pop();
   let line = -1;
   let first_line = -1;
   let last_break = -1;
@@ -230,9 +230,8 @@ function runs_pair(input: string, c: number, from: number, to: number, taken: nu
         if (heading_at(input, at)) return false;
       }
       p = end - 1;
-    } else {
-      const runs = runs_of(char);
-      if (runs === undefined) continue;
+    } else if (char === STAR || char === UNDERSCORE || char === TILDE) {
+      const runs = runs_of(char)!;
       let end = p + 1;
       while (input.charCodeAt(end) === char) end++;
       const sides = run_sides(input, p, end);
