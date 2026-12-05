@@ -27,6 +27,36 @@ import * as TOKENS from "@twinkleplop/core/tokens";
 // Keyword / literal sets
 // ---------------------------------------------------------------------------
 
+// a name may also hold a non-ascii char, as in `é / 2`, astral ones as their
+// two halves, but not a space or line break: U+00A0, U+1680, U+2000-U+200A,
+// U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF (a byte order mark)
+export const NON_ASCII_NAME = range([
+  [0x80, 0x9f],
+  [0xa1, 0x167f],
+  [0x1681, 0x1fff],
+  [0x200b, 0x2027],
+  [0x202a, 0x202e],
+  [0x2030, 0x205e],
+  [0x2060, 0x2fff],
+  [0x3001, 0xfefe],
+  [0xff00, 0xffff],
+]);
+// the spaces and line breaks of JavaScript: tab, vertical tab, form feed,
+// space, lf, cr and the non-ascii ones a name leaves out above
+export const NON_ASCII_SPACE = range([
+  [0xa0, 0xa0],
+  [0x1680, 0x1680],
+  [0x2000, 0x200a],
+  [0x2028, 0x2029],
+  [0x202f, 0x202f],
+  [0x205f, 0x205f],
+  [0x3000, 0x3000],
+  [0xfeff, 0xfeff],
+]);
+export const JS_SPACE = [" ", "\t", "\n", "\r", "\v", "\f", NON_ASCII_SPACE];
+export const NAME_START = ["_", "$", LETTER, NON_ASCII_NAME];
+export const NAME_CHARS = ["_", "$", ALNUM, NON_ASCII_NAME];
+
 export const KEYWORDS = [
   // Control flow
   "if",
@@ -106,6 +136,13 @@ export const DIVISION_KEYWORDS = KEYWORDS.filter((k) => !REGEX_PRECEDING_KEYWORD
 // a statement follows the closing paren of their head, so a slash there opens a regex
 export const CONTROL_HEAD_KEYWORDS = ["if", "while", "for", "with"];
 
+// `of` is a keyword only in a `for` head. Everywhere else it is a name, so a
+// slash after it divides. The head states read it with the full list
+export const HEAD_ONLY_KEYWORDS = ["of"];
+export const REGEX_PRECEDING_KEYWORDS_OUTSIDE_HEAD = REGEX_PRECEDING_KEYWORDS.filter(
+  (k) => !HEAD_ONLY_KEYWORDS.includes(k),
+);
+
 // ---------------------------------------------------------------------------
 // Operator sets
 // ---------------------------------------------------------------------------
@@ -152,6 +189,9 @@ export const OP_ALL = [...OP_4CHAR, ...OP_3CHAR, OP_SPREAD, ...OP_2CHAR, ...OP_1
 // it explicit. States that use this MUST also carry a member-access entry.
 export const OP_ALL_OUTSIDE_MEMBER = OP_ALL.filter((op) => op !== "?.");
 
+// where an expression starts a `/=` opens a regex (`/=/`), it is no operator
+export const OP_EXPRESSION_START = OP_ALL_OUTSIDE_MEMBER.filter((op) => op !== "/=");
+
 // postfix after a value so a slash after them divides, they need their own rule as ?. does
 export const POSTFIX_OPERATORS = ["++", "--"];
 export const OP_AFTER_VALUE = OP_ALL_OUTSIDE_MEMBER.filter((op) => !POSTFIX_OPERATORS.includes(op));
@@ -188,10 +228,7 @@ export const PROBE_OPERATORS = [
 // call". Used by both identifier_probe and identifier_probe_tmpl.
 export const IDENTIFIER_TERMINATORS = [
   ".",
-  " ",
-  "\t",
-  "\n",
-  "\r",
+  ...JS_SPACE,
   ")",
   "[",
   "]",
@@ -229,7 +266,7 @@ export const TEMPLATE_LITERAL = match("`", TOKENS.template, enter("template_lite
 
 export const js_comments = [SINGLE_LINE_COMMENT, MULTI_LINE_COMMENT];
 export const js_strings = [STRING_DOUBLE, STRING_SINGLE, TEMPLATE_LITERAL];
-export const js_whitespace = [on([" ", "\t", "\n", "\r"])];
+export const js_whitespace = [on(JS_SPACE)];
 
 // a leading dot number like .5, longer than the member access dot so it wins
 const DOT_DIGIT = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => `.${d}`);
@@ -261,6 +298,43 @@ export const js_dot_number_arg = match(DOT_DIGIT, TOKENS.number, enter("decimal_
 // those differ per state.
 export const js_common = [...js_comments, ...js_strings, ...js_numbers_top, ...js_whitespace];
 
+// A string, template or regex literal is a value, so a slash after it
+// divides. The string and template states pop back to the state that pushed
+// them, so a state where an expression starts hands the opening char to its
+// division twin, and a regex ends there.
+export const LITERAL_STARTS = ['"', "'", "`"];
+// in `${…}` a number is pushed and pops back too. Where an expression starts
+// a `.` opens a number like .5 or a spread, which tmpl_division reads too
+export const TMPL_LITERAL_STARTS = [...LITERAL_STARTS, DIGIT, "."];
+export const literal_value = (
+  division: string,
+  starts: Parameters<typeof on>[0] = LITERAL_STARTS,
+) => on(starts, goto(division));
+export const regex_literal = (pattern: string) => match("/", TOKENS.regex, goto(pattern));
+
+export const REGEX_FLAGS = ["g", "i", "m", "s", "u", "y", "d"];
+
+// the pattern and flags states of a regex that goes on in `division`. An
+// unclosed pattern ends at the line or at a `;`, except in a group, which
+// holds no `;`, so there a `;` is part of the pattern
+export const regex_literal_states = (
+  pattern: string,
+  flags: string,
+  division: string,
+  ends: string[] = ["\n", ";"],
+) => ({
+  [pattern]: {
+    rules: [
+      match("/", TOKENS.regex, goto(flags)),
+      match("\\", TOKENS.regex, enter("regex_escape")),
+      match("[", TOKENS.regex, enter("regex_class")),
+      on(ends, goto(division)),
+      fallback({ token: TOKENS.regex }),
+    ],
+  },
+  [flags]: { rules: [match(REGEX_FLAGS, TOKENS.regex), fallback(goto(division))] },
+});
+
 // Shared foundation for function_body / paren_group. Uses arg-variant number
 // states (pop back instead of sideways to top-level `division`).
 export const js_body_common = [...js_comments, ...js_strings, ...js_numbers_arg];
@@ -277,6 +351,22 @@ export const js_tmpl_common = [
   ...js_whitespace,
 ];
 
+// tmpl_regex_allow hands every literal to tmpl_division, see literal_value
+export const js_tmpl_start_common = [...js_comments, ...js_whitespace];
+
+// In `${…}` a `{` after a value pushes and its `}` pops back, so the state
+// that takes the `{` decides what a `/` after the `}` is. After a literal or a
+// line break the `{` opens a block, which a regex may follow: the
+// tmpl_block_brace state hands that `{` to tmpl_regex_allow. After a name or a
+// `)` it stays in tmpl_division, as a function body there is a value
+export const tmpl_line_end = [
+  match("//", TOKENS.comment, goto("tmpl_line_comment")),
+  on(["\n", "\r"], goto("tmpl_block_brace")),
+];
+export const tmpl_block_brace_state = (division_rules: object[]) => ({
+  rules: [on("{", goto("tmpl_regex_allow")), ...division_rules],
+});
+
 // Member access. After a `.` or `?.` only a name can follow, so the
 // keyword rules must not apply — `obj.default` is a property, not a
 // statement. A dot used to leave the machine in `division`, where those
@@ -288,8 +378,8 @@ export const member_access = (dest: string, probe: string) => ({
   rules: [
     ...js_comments,
     // `a\n  .b`, `a . b`, `a./* note */b`
-    on([" ", "\t", "\n", "\r"]),
-    on(["_", "$", LETTER], goto(probe)),
+    on(JS_SPACE),
+    on(NAME_START, goto(probe)),
     fallback(goto(dest)),
   ],
 });
@@ -301,9 +391,9 @@ export const member_access = (dest: string, probe: string) => ({
 export const member_access_paren = {
   rules: [
     ...js_comments,
-    on([" ", "\t", "\n", "\r"]),
-    match(["_", "$", ALNUM], TOKENS.identifier),
-    fallback(goto("paren_group")),
+    on(JS_SPACE),
+    match(NAME_CHARS, TOKENS.identifier),
+    fallback(goto("paren_value")),
   ],
 };
 
@@ -326,7 +416,9 @@ export const function_body_state = (keywords: object[]) => ({
   rules: [
     // a value opening an argument reads through call_operand so a following slash is division
     on(CALL_OPERAND_START, goto("call_operand")),
-    ...js_body_common,
+    // call_operand reads every literal: a number rule here would win `0x` and
+    // pop back here, where a slash opens a regex
+    ...js_comments,
     ...keywords,
 
     // End of arguments
@@ -338,7 +430,7 @@ export const function_body_state = (keywords: object[]) => ({
     match(["===", "!=="], TOKENS.operator),
     match(["--", "++", "<=", ">=", "==", "!=", "&&", "||"], TOKENS.operator),
     match(["-", "+", "<", ">", "=", "!", "&", "|", "?", "*", "~", "^", "%"], TOKENS.operator),
-    match("/", TOKENS.regex, enter("regex_pattern")),
+    regex_literal("regex_pattern_division"),
 
     // Other punctuation. `:` is a separator (named arg, ternary,
     // type annotation), not an operator.
@@ -347,7 +439,7 @@ export const function_body_state = (keywords: object[]) => ({
     match([";", ":"], TOKENS.punctuation),
 
     // Identifiers (recursive probe for nested function calls)
-    on(["_", "$", LETTER], goto("identifier_probe")),
+    on(NAME_START, goto("identifier_probe")),
   ],
 });
 
@@ -363,24 +455,71 @@ export const call_operand_state = (dest: "division" | "tmpl_division") => ({
   ],
 });
 
+// paren_group is where an expression starts in a group, so a `/` there opens
+// a regex, and paren_value is after a value in one, where a `/` divides. Both
+// sit at the depth of the group and pop on its `)`
+export const PAREN_OPERATORS = [
+  "===",
+  "!==",
+  "<=",
+  ">=",
+  "==",
+  "!=",
+  "&&",
+  "||",
+  "-",
+  "+",
+  "<",
+  ">",
+  "=",
+  "!",
+  "&",
+  "|",
+  "?",
+  "*",
+  "~",
+  "^",
+  "%",
+];
 export const paren_group_state = (keywords: object[]) => ({
+  rules: [
+    literal_value("paren_value", TMPL_LITERAL_STARTS),
+    ...js_comments,
+    ...keywords,
+    match(")", TOKENS.punctuation, leave()),
+    match([",", "[", "{", ";", ":"], TOKENS.punctuation),
+    match(["]", "}"], TOKENS.punctuation, goto("paren_value")),
+    match(["--", "++"], TOKENS.operator),
+    match(PAREN_OPERATORS, TOKENS.operator),
+    regex_literal("paren_regex_pattern"),
+    match(NAME_CHARS, TOKENS.identifier, goto("paren_value")),
+    on("(", goto("paren_open")),
+  ],
+});
+// lead rules precede the operator set to win a tie with it
+export const paren_value_state = (keywords: object[], lead: object[] = []) => ({
   rules: [
     ...js_body_common,
     js_dot_number_arg,
+    ...lead,
     ...keywords,
     match(")", TOKENS.punctuation, leave()),
-    match(",", TOKENS.punctuation),
+    match([",", "[", "{", ";", ":"], TOKENS.punctuation, goto("paren_group")),
+    match(["]", "}"], TOKENS.punctuation),
     // a member name is never a keyword, and this state has no probe to
     // route through, so it gets its own one-name detour.
     ...member_access_entry("member_access_paren"),
-    match(["[", "]", "{", "}", ";", ":"], TOKENS.punctuation),
-    match(["===", "!=="], TOKENS.operator),
-    match(["--", "++", "<=", ">=", "==", "!=", "&&", "||"], TOKENS.operator),
-    match(["-", "+", "<", ">", "=", "!", "&", "|", "?", "*", "/", "~", "^", "%"], TOKENS.operator),
-    match(["_", "$", ALNUM], TOKENS.identifier),
-    match("(", TOKENS.punctuation, enter("paren_group")),
+    match(["--", "++"], TOKENS.operator),
+    match([...PAREN_OPERATORS, "/=", "/"], TOKENS.operator, goto("paren_group")),
+    match(NAME_CHARS, TOKENS.identifier),
+    on("(", goto("paren_open")),
   ],
 });
+
+// a group pushes from here, so its pop lands after a value
+export const paren_open_state = {
+  rules: [match("(", TOKENS.punctuation, enter("paren_group")), fallback(goto("paren_value"))],
+};
 
 // Rules used inside `paren_group`.
 export const js_paren_common = [
@@ -390,16 +529,17 @@ export const js_paren_common = [
   match(["===", "!=="], TOKENS.operator),
   match(["--", "++", "<=", ">=", "==", "!=", "&&", "||"], TOKENS.operator),
   match(["-", "+", "<", ">", "=", "!", "&", "|", "?", "*", "/", "~", "^", "%"], TOKENS.operator),
-  match(["_", "$", ALNUM], TOKENS.identifier),
+  match(NAME_CHARS, TOKENS.identifier),
 ];
 
 // ---------------------------------------------------------------------------
 // Parameterised rule factories
 // ---------------------------------------------------------------------------
 
-// Full operator set as one rule. `after` = null → stay; string → sideways.
+// Full operator set as one rule, for a state where an expression starts.
+// `after` = null → stay; string → sideways.
 export const operators = (after: null | "regex_allow" | "tmpl_regex_allow") =>
-  match(OP_ALL_OUTSIDE_MEMBER, TOKENS.operator, to(after));
+  match(OP_EXPRESSION_START, TOKENS.operator, to(after));
 
 // a postfix operator goes to div or stays on null, every other operator goes to after
 export const operators_after_value = (after: string, div: string | null) => [
@@ -421,15 +561,19 @@ export const division_keywords = (words: string[], divDest: string | null, headD
       ];
 
 // Keyword + literal branching.
-//   regexDest → where REGEX_PRECEDING_KEYWORDS go after matching
-//   divDest   → where DIVISION_KEYWORDS / literals go after matching
+//   regexDest  → where regexWords go after matching
+//   divDest    → where DIVISION_KEYWORDS / literals go after matching
+//   headDest   → where CONTROL_HEAD_KEYWORDS go, when the state tracks heads
+//   regexWords → the keywords a regex may follow. Outside a `for` head `of`
+//                is a name, so it is left out and read as one
 // null → stay in current state.
 export const keywordsLiterals = (
   regexDest: string | null,
   divDest: string | null,
   headDest?: string,
+  regexWords: string[] = REGEX_PRECEDING_KEYWORDS_OUTSIDE_HEAD,
 ) => [
-  keyword(REGEX_PRECEDING_KEYWORDS, to(regexDest)),
+  keyword(regexWords, to(regexDest)),
   ...division_keywords(DIVISION_KEYWORDS, divDest, headDest),
   keyword(SPECIAL_VALUES, to(divDest)),
   // grammar-native booleans — emits `boolean` directly so no reclassifier
@@ -445,10 +589,12 @@ export const keywordsLiterals = (
 // every open paren pushes and every closing paren pops without consuming,
 // the state that pushed then knows what the paren closed
 // no head_ state may go sideways to a top level state, that strands the pushed frames
-// a head keyword inside an interpolation or inside another head is not tracked
+// a head keyword inside an interpolation is not tracked, one inside another head
+// goes to head_control_head
 
-// dest is the state a statement starts in
-export const control_head_state = (dest: string) => ({
+// dest is the state a statement starts in, no_head where a head keyword with
+// no paren after it goes
+export const control_head_state = (dest: string, no_head = "division") => ({
   rules: [
     ...js_comments,
     ...js_whitespace,
@@ -458,33 +604,69 @@ export const control_head_state = (dest: string) => ({
     // the closing paren of the head, handed back by the pop
     match(")", TOKENS.punctuation, goto(dest)),
     // no paren so not a head
-    fallback(goto("division")),
+    fallback(goto(no_head)),
   ],
 });
+
+// braces in a head push and pop as in `${…}`, so after a `}` the head reads on
+// as it did before the `{`. After a value the brace is a body or an object and
+// a slash after it divides. Where an expression starts it is an object, so it is
+// pushed from head_division too: `if ({ a } / b)`. Where a statement starts,
+// after a nested head or `=>`, it is a block, which ends where a statement, and
+// so a regex, may start: `if (() => { if (a) {} /b/ })`
+export const HEAD_BRACE_OPEN = match("{", TOKENS.punctuation, enter("head_regex_allow"));
+export const HEAD_OBJECT_OPEN = on("{", goto("head_division"));
+export const HEAD_BLOCK_OPEN = match("{", TOKENS.punctuation, enter("head_statement"));
+export const HEAD_BRACE_CLOSE = match("}", TOKENS.punctuation, leave());
+export const HEAD_ARROW = match("=>", TOKENS.operator, goto("head_statement"));
 
 // head_division reads these so the pop lands after a value and a slash divides,
 // the dot starts a number like .5
 export const HEAD_OPERAND_START = [".", DIGIT, '"', "'", "`"];
 
-// operator_rules must not match ?. which goes to member access here
-export const head_regex_allow_state = (keywords: object[], operator_rules: object[]) => ({
+// `of` may be a name, as in `of /= 2` or, with a non-null `!` in typescript,
+// `of! /= 2`, so a `/=` after it is the operator.
+// Anywhere else where an expression starts a `/=` opens a regex, as in
+// `if (a > /=/.test(s))`
+export const after_of = (state: string) => keyword(["of"], goto(state));
+export const after_of_state = (next: string) => ({
+  rules: [
+    ...js_comments,
+    ...js_whitespace,
+    match(["!==", "!="], TOKENS.operator, goto(next)),
+    match("!", TOKENS.operator),
+    match("/=", TOKENS.operator, goto(next)),
+    fallback(goto(next)),
+  ],
+});
+
+// operator_rules must not match ?. or /=. brace is HEAD_BLOCK_OPEN for the
+// statement start twin, head_statement
+export const head_regex_allow_state = (
+  keywords: object[],
+  operator_rules: object[],
+  brace: object = HEAD_OBJECT_OPEN,
+) => ({
   rules: [
     on(HEAD_OPERAND_START, goto("head_division")),
     on("(", goto("head_paren")),
     ...js_comments,
     ...js_whitespace,
     ...operator_rules,
+    after_of("head_after_of"),
     ...keywords,
 
-    match("/", TOKENS.regex, enter("head_regex_pattern")),
+    regex_literal("head_regex_pattern"),
 
     on(")", leave()),
-    match(["{", "["], TOKENS.punctuation),
-    match(["}", "]"], TOKENS.punctuation, goto("head_division")),
+    brace,
+    HEAD_BRACE_CLOSE,
+    match("[", TOKENS.punctuation),
+    match("]", TOKENS.punctuation, goto("head_division")),
     match("?.", TOKENS.operator, goto("head_member_access")),
     match([";", ",", ":"], TOKENS.punctuation),
 
-    on(["_", "$", LETTER], goto("head_identifier_probe")),
+    on(NAME_START, goto("head_identifier_probe")),
   ],
 });
 
@@ -496,19 +678,22 @@ export const head_division_state = (keywords: object[], lead: object[] = []) => 
     ...js_numbers_arg,
     js_dot_number_arg,
     ...js_whitespace,
+    HEAD_ARROW,
     ...lead,
     ...operators_after_value("head_regex_allow", null),
     ...keywords,
 
     on("(", goto("head_paren")),
     on(")", leave()),
-    match(["{", "["], TOKENS.punctuation, goto("head_regex_allow")),
+    HEAD_BRACE_OPEN,
+    HEAD_BRACE_CLOSE,
+    match("[", TOKENS.punctuation, goto("head_regex_allow")),
     match("/", TOKENS.operator, goto("head_regex_allow")),
-    match(["}", "]"], TOKENS.punctuation),
+    match("]", TOKENS.punctuation),
     match([";", ",", ":"], TOKENS.punctuation, goto("head_regex_allow")),
     ...member_access_entry("head_member_access"),
 
-    on(["_", "$", LETTER], goto("head_identifier_probe")),
+    on(NAME_START, goto("head_identifier_probe")),
   ],
 });
 
@@ -523,23 +708,45 @@ export const head_paren_state = {
 
 export const head_identifier_state = {
   rules: [
-    match(["_", "$", ALNUM], TOKENS.identifier),
+    match(NAME_CHARS, TOKENS.identifier),
+    on("/", goto("head_division")),
     TEMPLATE_LITERAL,
     on("(", goto("head_paren")),
-    match(["[", "{"], TOKENS.punctuation, goto("head_regex_allow")),
+    on(["{", "}"], goto("head_division")),
+    match("[", TOKENS.punctuation, goto("head_regex_allow")),
     on(")", leave()),
-    match(["]", "}"], TOKENS.punctuation, goto("head_division")),
+    match("]", TOKENS.punctuation, goto("head_division")),
     match([",", ";", ":"], TOKENS.punctuation, goto("head_regex_allow")),
     ...member_access_entry("head_member_access"),
     match(POSTFIX_OPERATORS, TOKENS.operator, goto("head_division")),
+    HEAD_ARROW,
     match([...OP_AFTER_VALUE, "/"], TOKENS.operator, goto("head_regex_allow")),
-    on([" ", "\t", "\n", "\r"], goto("head_division")),
+    on(JS_SPACE, goto("head_division")),
   ],
 };
 
 // ---------------------------------------------------------------------------
 // Grammar
 // ---------------------------------------------------------------------------
+
+// tmpl_division — after a value inside `${...}`; `/` is division
+export const js_tmpl_division_rules = [
+  ...js_tmpl_common,
+  ...operators_after_value("tmpl_regex_allow", null),
+  ...keywordsLiterals("tmpl_regex_allow", null, undefined, REGEX_PRECEDING_KEYWORDS),
+
+  match("}", TOKENS.punctuation, leave()),
+  // `{` pushes tmpl_regex_allow to track brace depth (same as
+  // tmpl_regex_allow — after `{` we're back in expression context).
+  match("{", TOKENS.punctuation, enter("tmpl_regex_allow")),
+  match(["(", "["], TOKENS.punctuation, goto("tmpl_regex_allow")),
+  match("/", TOKENS.operator, goto("tmpl_regex_allow")),
+  match([")", "]"], TOKENS.punctuation),
+  match([";", ",", ":"], TOKENS.punctuation, goto("tmpl_regex_allow")),
+  ...member_access_entry("member_access_tmpl"),
+
+  on(NAME_START, goto("identifier_probe_tmpl")),
+];
 
 /**
  * @type {import("@twinkleplop/core").Grammar}
@@ -553,12 +760,13 @@ export default define_grammar({
     // -------------------------------------------------------------------------
     regex_allow: {
       rules: [
+        literal_value("division"),
         ...js_common,
         operators(null),
         ...keywordsLiterals(null, "division", "control_head"),
 
         // Here, `/` is a regex!
-        match("/", TOKENS.regex, enter("regex_pattern")),
+        regex_literal("regex_pattern_division"),
 
         // Punctuation. `:` is a separator (object literal property,
         // type annotation, ternary, label) — not an operator.
@@ -568,11 +776,17 @@ export default define_grammar({
         match([";", ",", ":"], TOKENS.punctuation),
 
         // Identifiers
-        on(["_", "$", LETTER], goto("identifier_probe")),
+        on(NAME_START, goto("identifier_probe")),
       ],
     },
 
     line_comment: comment_body_state("\n"),
+    tmpl_line_comment: {
+      rules: [
+        match("\n", TOKENS.comment, goto("tmpl_block_brace")),
+        match(range([[0, 0xffff]]), TOKENS.comment),
+      ],
+    },
     block_comment: comment_body_state("*/"),
 
     member_access: member_access("division", "identifier_probe"),
@@ -594,9 +808,9 @@ export default define_grammar({
     // reclassifier pass entirely.
     function_name: {
       rules: [
-        match(["_", "$", ALNUM], TOKENS.function),
+        match(NAME_CHARS, TOKENS.function),
         match("(", TOKENS.punctuation, goto("function_body")),
-        on([" ", "\t"]),
+        on(JS_SPACE),
       ],
     },
 
@@ -608,7 +822,12 @@ export default define_grammar({
     // -------------------------------------------------------------------------
     // paren_group — nested parentheses inside function arguments
     // -------------------------------------------------------------------------
-    paren_group: paren_group_state(keywordsLiterals(null, null)),
+    paren_group: paren_group_state(keywordsLiterals(null, "paren_value", "paren_control_head")),
+    paren_value: paren_value_state(keywordsLiterals("paren_group", null, "paren_control_head")),
+    // a head in a function body inside a group, as in `f(() => { if (a) /b/; })`
+    paren_control_head: control_head_state("paren_group", "paren_value"),
+    paren_open: paren_open_state,
+    ...regex_literal_states("paren_regex_pattern", "paren_regex_flags", "paren_value", ["\n"]),
 
     call_operand: call_operand_state("division"),
     call_operand_tmpl: call_operand_state("tmpl_division"),
@@ -619,10 +838,21 @@ export default define_grammar({
     // control statement heads
     // -------------------------------------------------------------------------
     control_head: control_head_state("regex_allow"),
-    head_regex_allow: head_regex_allow_state(keywordsLiterals(null, "head_division"), [
-      operators(null),
-    ]),
-    head_division: head_division_state(keywordsLiterals("head_regex_allow", null)),
+    // a head inside a head, as in `if (() => { if (a) /re/ })`
+    head_control_head: control_head_state("head_statement", "head_division"),
+    head_regex_allow: head_regex_allow_state(
+      keywordsLiterals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      [match(OP_EXPRESSION_START, TOKENS.operator)],
+    ),
+    head_statement: head_regex_allow_state(
+      keywordsLiterals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      [match(OP_EXPRESSION_START, TOKENS.operator)],
+      HEAD_BLOCK_OPEN,
+    ),
+    head_after_of: after_of_state("head_regex_allow"),
+    head_division: head_division_state(
+      keywordsLiterals("head_regex_allow", null, "head_control_head", REGEX_PRECEDING_KEYWORDS),
+    ),
     head_paren: head_paren_state,
     head_member_access: member_access("head_division", "head_identifier_probe"),
     head_identifier_probe: {
@@ -637,23 +867,14 @@ export default define_grammar({
     // seen here is the one the pop hands back
     head_function_name: {
       rules: [
-        match(["_", "$", ALNUM], TOKENS.function),
+        match(NAME_CHARS, TOKENS.function),
         match("(", TOKENS.punctuation, enter("head_regex_allow")),
         match(")", TOKENS.punctuation, goto("head_division")),
-        on([" ", "\t"]),
+        on(JS_SPACE),
       ],
     },
     head_identifier: head_identifier_state,
-    // regex_pattern except that an unterminated pattern pops back into the head
-    head_regex_pattern: {
-      rules: [
-        match("/", TOKENS.regex, goto("regex_flags")),
-        match("\\", TOKENS.regex, enter("regex_escape")),
-        match("[", TOKENS.regex, enter("regex_class")),
-        on(["\n", ";"], leave()),
-        fallback({ token: TOKENS.regex }),
-      ],
-    },
+    ...regex_literal_states("head_regex_pattern", "head_regex_flags", "head_division"),
 
     // -------------------------------------------------------------------------
     // Number states — argument/group context (pop back on exit)
@@ -719,7 +940,10 @@ export default define_grammar({
     // -------------------------------------------------------------------------
     identifier: {
       rules: [
-        match(["_", "$", ALNUM], TOKENS.identifier),
+        match(NAME_CHARS, TOKENS.identifier),
+        // a slash ends the name: division reads a comment, as in
+        // `a/* note */ / 2`, or the operator
+        on("/", goto("division")),
         // Tagged template literal — backtick after identifier (e.g. html`...`)
         TEMPLATE_LITERAL,
         // Opening brackets after an identifier
@@ -737,7 +961,7 @@ export default define_grammar({
         // every other operator goes sideways to regex_allow, / and /= included
         match([...OP_AFTER_VALUE, "/"], TOKENS.operator, goto("regex_allow")),
         // Whitespace after identifier → switch to division context
-        on([" ", "\t", "\n", "\r"], goto("division")),
+        on(JS_SPACE, goto("division")),
       ],
     },
 
@@ -762,7 +986,7 @@ export default define_grammar({
         ...member_access_entry("member_access"),
 
         // Identifiers
-        on(["_", "$", LETTER], goto("identifier_probe")),
+        on(NAME_START, goto("identifier_probe")),
       ],
     },
 
@@ -936,12 +1160,14 @@ export default define_grammar({
     // -------------------------------------------------------------------------
     tmpl_regex_allow: {
       rules: [
-        ...js_tmpl_common,
-        operators(null),
-        ...keywordsLiterals(null, "tmpl_division"),
+        literal_value("tmpl_block_brace", TMPL_LITERAL_STARTS),
+        ...js_tmpl_start_common,
+        match(OP_EXPRESSION_START, TOKENS.operator),
+        after_of("tmpl_after_of"),
+        ...keywordsLiterals(null, "tmpl_division", undefined, REGEX_PRECEDING_KEYWORDS),
 
         match("}", TOKENS.punctuation, leave()),
-        match("/", TOKENS.regex, enter("regex_pattern")),
+        regex_literal("regex_pattern_tmpl"),
         // `{` pushes tmpl_regex_allow recursively — tracks brace depth.
         match("{", TOKENS.punctuation, enter("tmpl_regex_allow")),
         match(["(", "["], TOKENS.punctuation),
@@ -949,32 +1175,16 @@ export default define_grammar({
         ...member_access_entry("member_access_tmpl"),
         match([";", ",", ":"], TOKENS.punctuation),
 
-        on(["_", "$", LETTER], goto("identifier_probe_tmpl")),
+        on(NAME_START, goto("identifier_probe_tmpl")),
       ],
     },
 
     // -------------------------------------------------------------------------
     // tmpl_division — after a value inside `${...}`; `/` is division
     // -------------------------------------------------------------------------
-    tmpl_division: {
-      rules: [
-        ...js_tmpl_common,
-        ...operators_after_value("tmpl_regex_allow", null),
-        ...keywordsLiterals("tmpl_regex_allow", null),
-
-        match("}", TOKENS.punctuation, leave()),
-        // `{` pushes tmpl_regex_allow to track brace depth (same as
-        // tmpl_regex_allow — after `{` we're back in expression context).
-        match("{", TOKENS.punctuation, enter("tmpl_regex_allow")),
-        match(["(", "["], TOKENS.punctuation, goto("tmpl_regex_allow")),
-        match("/", TOKENS.operator, goto("tmpl_regex_allow")),
-        match([")", "]"], TOKENS.punctuation),
-        match([";", ",", ":"], TOKENS.punctuation, goto("tmpl_regex_allow")),
-        ...member_access_entry("member_access_tmpl"),
-
-        on(["_", "$", LETTER], goto("identifier_probe_tmpl")),
-      ],
-    },
+    tmpl_division: { rules: [...tmpl_line_end, ...js_tmpl_division_rules] },
+    tmpl_block_brace: tmpl_block_brace_state(js_tmpl_division_rules),
+    tmpl_after_of: after_of_state("tmpl_regex_allow"),
 
     // -------------------------------------------------------------------------
     // identifier_probe_tmpl — tmpl-aware version of identifier_probe
@@ -999,9 +1209,9 @@ export default define_grammar({
     // -------------------------------------------------------------------------
     function_name_tmpl: {
       rules: [
-        match(["_", "$", ALNUM], TOKENS.function),
+        match(NAME_CHARS, TOKENS.function),
         match("(", TOKENS.punctuation, goto("function_body_tmpl")),
-        on([" ", "\t"]),
+        on(JS_SPACE),
       ],
     },
 
@@ -1015,7 +1225,7 @@ export default define_grammar({
     function_body_tmpl: {
       rules: [
         on(CALL_OPERAND_START, goto("call_operand_tmpl")),
-        ...js_body_common,
+        ...js_comments,
 
         match(")", TOKENS.punctuation, goto("tmpl_division")),
         match(",", TOKENS.punctuation),
@@ -1023,7 +1233,7 @@ export default define_grammar({
         match(["===", "!=="], TOKENS.operator),
         match(["--", "++", "<=", ">=", "==", "!=", "&&", "||"], TOKENS.operator),
         match(["-", "+", "<", ">", "=", "!", "&", "|", "?", "*", "~", "^", "%"], TOKENS.operator),
-        match("/", TOKENS.regex, enter("regex_pattern")),
+        regex_literal("regex_pattern_tmpl"),
 
         // Brace-depth tracking inside interpolation: `{` pushes, `}` pops.
         match("{", TOKENS.punctuation, enter("tmpl_regex_allow")),
@@ -1031,7 +1241,7 @@ export default define_grammar({
         match(["[", "]"], TOKENS.punctuation),
         match([";", ".", ":"], TOKENS.punctuation),
 
-        on(["_", "$", LETTER], goto("identifier_probe_tmpl")),
+        on(NAME_START, goto("identifier_probe_tmpl")),
       ],
     },
 
@@ -1045,7 +1255,8 @@ export default define_grammar({
     // -------------------------------------------------------------------------
     identifier_tmpl: {
       rules: [
-        match(["_", "$", ALNUM], TOKENS.identifier),
+        match(NAME_CHARS, TOKENS.identifier),
+        on("/", goto("tmpl_division")),
         // Tagged template literal inside an interpolation
         TEMPLATE_LITERAL,
         // `{` pushes a new brace level so `}` pops one level at a time
@@ -1058,22 +1269,16 @@ export default define_grammar({
         ...member_access_entry("member_access_tmpl"),
         match(POSTFIX_OPERATORS, TOKENS.operator, goto("tmpl_division")),
         match([...OP_AFTER_VALUE, "/"], TOKENS.operator, goto("tmpl_regex_allow")),
-        on([" ", "\t", "\n", "\r"], goto("tmpl_division")),
+        on(JS_SPACE, goto("tmpl_division")),
       ],
     },
 
     // -------------------------------------------------------------------------
-    // Regex pattern states
+    // Regex pattern states. A regex ends in the division state of the
+    // expression it started in
     // -------------------------------------------------------------------------
-    regex_pattern: {
-      rules: [
-        match("/", TOKENS.regex, goto("regex_flags")),
-        match("\\", TOKENS.regex, enter("regex_escape")),
-        match("[", TOKENS.regex, enter("regex_class")),
-        on(["\n", ";"], goto("division")),
-        fallback({ token: TOKENS.regex }),
-      ],
-    },
+    ...regex_literal_states("regex_pattern_division", "regex_flags_division", "division"),
+    ...regex_literal_states("regex_pattern_tmpl", "regex_flags_tmpl", "tmpl_block_brace"),
 
     regex_escape: {
       rules: [fallback({ token: TOKENS.regex, exit: true })],
@@ -1089,10 +1294,6 @@ export default define_grammar({
 
     regex_class_escape: {
       rules: [fallback({ token: TOKENS.regex, exit: true })],
-    },
-
-    regex_flags: {
-      rules: [match(["g", "i", "m", "s", "u", "y", "d"], TOKENS.regex), fallback(leave())],
     },
   },
 });
