@@ -170,15 +170,43 @@ function extents(input: string) {
   return out;
 }
 
-const steps = (input: string) => {
-  let count = 0;
-  const introspector = new Proxy(
-    {},
-    { get: (_, key) => (key === "before_char" ? () => count++ : () => {}) },
-  );
-  core_tokenize(input, grammar, introspector as never);
-  return count;
+// the tokenizer's reads of the input, a count of its work at any stack depth.
+// core's introspection build counts characters too, but stops at a stack
+// depth of 100, so a deep nest would cut the count short
+class CountedInput {
+  reads = 0;
+  readonly length: number;
+  constructor(private readonly text: string) {
+    this.length = text.length;
+  }
+  charCodeAt(index: number) {
+    this.reads++;
+    return this.text.charCodeAt(index);
+  }
+  startsWith(search: string, from?: number) {
+    this.reads += search.length;
+    return this.text.startsWith(search, from);
+  }
+  substring(start: number, end?: number) {
+    return this.text.substring(start, end);
+  }
+  slice(start?: number, end?: number) {
+    return this.text.slice(start, end);
+  }
+  indexOf(search: string, from?: number) {
+    return this.text.indexOf(search, from);
+  }
+  lastIndexOf(search: string, from?: number) {
+    return this.text.lastIndexOf(search, from);
+  }
+}
+
+const counted_read = (input: string) => {
+  const counted = new CountedInput(input);
+  const result = core_tokenize(counted as unknown as string, grammar);
+  return { reads: counted.reads, result };
 };
+const steps = (input: string) => counted_read(input).reads;
 
 describe("fuzz", () => {
   const render = language();
@@ -718,7 +746,7 @@ describe("linear time", () => {
     step_dots: "<1>1.. <*>a_b <+>. <2>-.",
     plus_cal_strings: '(* --algorithm A { l: print "(* \\* *)" \\* (* "\n *) } } *)\n',
     escapes: '"\\n\\q\\\\\\" ',
-    comments_before_define: "f (* c *) a \\oplus (* d *) b \\* e\n x^+ (* f ",
+    comments_before_define: "f (* c *) a \\oplus (* d *) b \\* e\n x^+ (* f *) ",
     expression_labels: "P0:: L(a, b) :: <<a, Q ∷ ",
     parameterized_instances: "I(x, F(_, _)) == INSTANCE M\nf(a(b(c, ",
   };
@@ -726,6 +754,13 @@ describe("linear time", () => {
   const framed: Record<string, [string, string, string]> = {
     dashes_after_module: ["---- MODULE A ----\n====\n", "---- ", ""],
     dashes_before_header: ["", "---- ", "\n---- MODULE A ----\n====\n"],
+    // a comment left open at the end, as a repeat of it would nest past the
+    // state stack, and the read before and after that differs
+    comments_before_define_open: [
+      "",
+      "f (* c *) a \\oplus (* d *) b \\* e\n x^+ (* f *) ",
+      "x^+ (* f ",
+    ],
   };
   const cases: Record<string, [string, string, string]> = {
     ...Object.fromEntries(Object.entries(units).map(([name, unit]) => [name, ["", unit, ""]])),
@@ -743,18 +778,22 @@ describe("linear time", () => {
   }
 });
 
-// core's state stack holds 256 states, and a pop past them lands in the first
-// state, so the tail after a deeper nest must still read in linear time
+// core's state stack holds 256 states, and a pop past them lands in no state,
+// which core reads with state 0's character table and none of its patterns,
+// so the tail after a deeper nest must still read in linear time
 describe("past the state stack", () => {
-  const time = (input: string) => {
-    let best = Infinity;
-    for (let i = 0; i < 3; i++) {
-      const start = performance.now();
-      read(input);
-      best = Math.min(best, performance.now() - start);
-    }
-    return best;
+  // what tokenize hands the grammar for these shapes: the text before the
+  // header blanked
+  const blank = (input: string) => {
+    const at = input.indexOf("---- MODULE");
+    return at > 0 ? " ".repeat(at) + input.slice(at) : input;
   };
+  const tokens_of = ({ tokens, token_types }: ReturnType<typeof read>) =>
+    Array.from({ length: tokens.length / 3 }, (_, i) => [
+      token_types[tokens[3 * i]],
+      tokens[3 * i + 1],
+      tokens[3 * i + 2],
+    ]);
   // the second tail passes a comment at every place a look-ahead reads past one
   const tails: Record<string, string> = {
     words: "a b ".repeat(4000),
@@ -791,7 +830,10 @@ describe("past the state stack", () => {
       for (const depth of [256, 300]) {
         const title = `reads a tail of ${tail_name.replace(/_/g, " ")} after ${depth} nested ${name.replace(/_/g, " ")} in linear time`;
         it(title, () => {
-          expect(time(shape(depth, tail))).toBeLessThan(10 * time(shape(10, tail)) + 10);
+          const deep = counted_read(blank(shape(depth, tail)));
+          expect(tokens_of(deep.result)).toEqual(tokens_of(read(shape(depth, tail))));
+          // four times the tail takes four times the reads
+          expect(steps(blank(shape(depth, tail.repeat(4)))) / deep.reads).toBeLessThan(4.4);
         });
       }
     }
