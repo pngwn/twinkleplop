@@ -261,8 +261,9 @@ function runs_pair(input: string, c: number, from: number, to: number, taken: nu
 // char that may only open, the close marker holds as many of that char after
 // the part taken, in a run that may only close and that starts in the close
 // marker, as a closer gives its first chars, the marker runs between them
-// leave the pair alone, and no paragraph end lies between them. a grammar merges adjacent closes, so the close run may hold
-// the closes of inner frames first (`**` in `*a *b**`), or another char may
+// leave the pair alone, and no paragraph end lies between them. a grammar
+// merges adjacent closes, so the close run may hold the closes of inner
+// frames first (`**` in `*a *b**`), or another char may
 // follow (`*_` in `_a *b*_`). a strikethrough run is at most two long, and
 // pairs only with one as long
 function surely_pairs(
