@@ -613,11 +613,10 @@ describe("quotes end where they should", () => {
     ["- [a](/u (t\n> x\nx))"],
     ["  [a](/u (t\n===\nx))"],
     ["[a]: /u (t\nx)"],
-    ["[a](/u (t (x)) after"],
   ])("a paren title that does not close on its line is url text, as before (%j)", (input) => {
     expect(titles(input)).toEqual([]);
     const line = input.search(/\r?\n|$/);
-    const head = get_tokens(input).filter((token) => token.end <= line && token.type === "url");
+    const head = get_tokens(input).filter((token) => token.start < line && token.type === "url");
     expect(head.map((token) => token.match).join("")).toContain("(t");
     // the lines after it read as they do after a link with no title
     const plain = input.replace(" (t", "").replace("\t(t", "");

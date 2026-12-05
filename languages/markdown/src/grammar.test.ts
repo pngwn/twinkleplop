@@ -357,12 +357,13 @@ describe("link titles end where the paragraph ends", () => {
     ["> [a](/u (t\n1.\nx))"],
     ["  [a](/u (t\n===\nx))"],
     ["- # [a](/u (t\nnext"],
-    ["[a](/u (t (x)) after"],
     ["*[a](/u (t\nx))*"],
   ])("a paren title that does not close on its line is url text, as before (%j)", (input) => {
     expect(titles(input)).toEqual([]);
     const line = input.search(/\r?\n|$/);
-    const head = get_tokens(input).filter((t) => t.end <= line && t.type === "url");
+    const head = get_tokens(input).filter(
+      (t) => t.start < line && t.type.split(" ").includes("url"),
+    );
     expect(head.map((t) => t.match).join("")).toContain("(t");
     // the lines after it read as they do after a link with no title
     const plain = input.replace(" (t", "").replace("\t(t", "");

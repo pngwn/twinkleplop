@@ -93,7 +93,6 @@ const svelte_states = borrow(svelte, "@twinkleplop/svelte", SVELTE_STATES);
 const MARKDOWN_STATES = [
   "title_double_c",
   "title_single_c",
-  "title_paren_c",
   "title_double_line",
   "title_single_line",
   "title_paren_line",
@@ -179,8 +178,17 @@ const EOL = ["\n", "\r"];
 const titles = (suffix: "_c" | "_line") => [
   match('"', TOKENS.url_title, enter(`title_double${suffix}`)),
   match("'", TOKENS.url_title, enter(`title_single${suffix}`)),
-  match("(", TOKENS.url_title, enter(`title_paren${suffix}`)),
 ];
+
+// a `(` title stays on its line, as in markdown: it is one only when its `)`
+// comes before the line break and before another `(`, and otherwise the `(`
+// is url text. `open` opens the title at the `(`, the probe takes nothing
+function paren_title_probe(open: Partial<GrammarRule>, url: string): GrammarState {
+  return {
+    mode: "probe",
+    rules: [on(["\\(", "\\)", "\\\\"]), on(")", open), on(["(", "\n"], goto(url))],
+  };
+}
 
 // a destination: `start` right after the `(` or `:`, where a quote or paren
 // is url text, `body` in the url, and `space` after a space or tab, the only
@@ -188,7 +196,7 @@ const titles = (suffix: "_c" | "_line") => [
 // link has `title`, which opens the title and then takes only spaces and the
 // end, any other text after a title makes the link no link
 function destination_states(
-  names: { start: string; body: string; space: string; title?: string },
+  names: { start: string; body: string; space: string; paren: string; title?: string },
   end: GrammarRule[],
   inner: GrammarRule[],
   suffix: "_c" | "_line",
@@ -212,13 +220,30 @@ function destination_states(
       rules: [
         ...end,
         ...spaces(),
-        ...(names.title === undefined ? titles(suffix) : [on(['"', "'", "("], goto(names.title))]),
+        ...(names.title === undefined ? titles(suffix) : [on(['"', "'"], goto(names.title))]),
+        on("(", enter(names.paren)),
         fallback(goto(names.body)),
       ],
     },
+    // a link's title state opens the title, a definition's title goes back
+    // to the space state
+    [names.paren]: paren_title_probe(
+      names.title === undefined ? enter("title_paren_line") : goto(names.title),
+      names.body,
+    ),
     ...(names.title === undefined
       ? {}
-      : { [names.title]: { rules: [...end, ...spaces(), ...titles(suffix), fallback(leave())] } }),
+      : {
+          [names.title]: {
+            rules: [
+              ...end,
+              ...spaces(),
+              ...titles(suffix),
+              match("(", TOKENS.url_title, enter("title_paren_line")),
+              fallback(leave()),
+            ],
+          },
+        }),
   };
 }
 
@@ -253,6 +278,7 @@ function link_states(prefix: "" | "h_"): Record<string, GrammarState> {
         start: name("link_destination"),
         body: name("link_destination_body"),
         space: name("link_destination_space"),
+        paren: name("paren_title_probe"),
         title: name("link_title"),
       },
       [match(")", TOKENS.url_link, leave()), on("\n", leave())],
@@ -849,6 +875,7 @@ export default define_grammar({
         start: "link_definition_destination",
         body: "link_definition_destination_body",
         space: "link_definition_destination_space",
+        paren: "link_definition_paren_title_probe",
       },
       [on("\n", goto("block_start"))],
       [ESCAPE_RULE, EXPRESSION],

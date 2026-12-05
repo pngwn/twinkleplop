@@ -57,6 +57,8 @@
 //     not a line break in a title, as in the other inline states. on a
 //     title's next line a `>` after a tab is title text, though after a
 //     marker and a tab commonmark may read it as a nested marker.
+//   - a `(` title is one only when it closes on its line, before another
+//     `(`. otherwise its `(` is url text, as before titles ran over lines.
 //   - a link destination does not run over a line break, so a title on the
 //     line after it is paragraph text.
 //   - code span only recognises single backticks. multi-backtick runs like
@@ -80,7 +82,7 @@
 //     deferred.
 
 import { DIGIT, LETTER, enter, fallback, goto, leave, match, on } from "@twinkleplop/core";
-import type { GrammarState } from "@twinkleplop/core";
+import type { GrammarRule, GrammarState } from "@twinkleplop/core";
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
 
@@ -238,15 +240,26 @@ const line_interrupts = (top: boolean) => [
   ...(top ? [on("=", enter("title_next_equals"))] : []),
 ];
 
+// a `(` title stays on its line: it is one only when its `)` comes before
+// the line break and before another `(`, and otherwise the `(` is url text,
+// so a `(` title never runs over the lines after it. `open` opens the title
+// at the `(`, the probe takes nothing
+function paren_title_probe(open: Partial<GrammarRule>, url: string): GrammarState {
+  return {
+    mode: "probe",
+    rules: [on(["\\(", "\\)", "\\\\"]), on(")", open), on(["(", "\n"], goto(url))],
+  };
+}
+
 // the link title states, mdsvex takes them by name. a title is `"…"`, `'…'`
-// or `(…)`. a title in a paragraph runs over line breaks, as commonmark lets
-// it, and ends before a blank line or a line that starts a block. in a
-// paragraph outside any block quote or list item (title_double, title_single,
-// title_paren) a `>` line starts a block quote, so it ends the title. in one
+// or `(…)`. a quoted title in a paragraph runs over line breaks, as
+// commonmark lets it, and ends before a blank line or a line that starts a
+// block. in a paragraph outside any block quote or list item (title_double,
+// title_single) a `>` line starts a block quote, so it ends the title. in one
 // that may be inside (the _c ones) the title goes on past the `>` markers of
-// its next lines. a title in a heading (the _line ones) ends at the line
-// break. the end is not taken: the destination state reads the line break and
-// closes the link there
+// its next lines. a title in a heading (the _line ones) and a `(` title end
+// at the line break. the end is not taken: the destination state reads the
+// line break and closes the link there
 //
 // a `>` is a block quote marker after at most 3 columns of indent, from the
 // line start or from the previous marker and its one optional space. after 4
@@ -257,10 +270,8 @@ const line_interrupts = (top: boolean) => [
 const link_title_states: Readonly<Record<string, GrammarState>> = {
   title_double: title_body('"', "title_next_line"),
   title_single: title_body("'", "title_next_line"),
-  title_paren: title_body(")", "title_next_line"),
   title_double_c: title_body('"', "title_next_line_c"),
   title_single_c: title_body("'", "title_next_line_c"),
-  title_paren_c: title_body(")", "title_next_line_c"),
   title_double_line: title_body('"'),
   title_single_line: title_body("'"),
   title_paren_line: title_body(")"),
@@ -479,10 +490,15 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
     rules: [
       ...close_rules,
       match(DESTINATION_SPACE, TOKENS.url),
-      on(['"', "'", "("], goto(`${prefix}link_title`)),
+      on(['"', "'"], goto(`${prefix}link_title`)),
+      on("(", enter(`${prefix}paren_title_probe`)),
       fallback(goto(`${prefix}link_destination_body`)),
     ],
   };
+  states[`${prefix}paren_title_probe`] = paren_title_probe(
+    goto(`${prefix}link_title`),
+    `${prefix}link_destination_body`,
+  );
   // opens the title and reads what follows it: spaces and the `)`. any other
   // text after a title makes the link no link, so the link ends there
   states[`${prefix}link_title`] = {
@@ -491,7 +507,7 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
       match(DESTINATION_SPACE, TOKENS.url),
       match('"', TOKENS.url_title, enter(`title_double${title}`)),
       match("'", TOKENS.url_title, enter(`title_single${title}`)),
-      match("(", TOKENS.url_title, enter(`title_paren${title}`)),
+      match("(", TOKENS.url_title, enter("title_paren_line")),
       fallback(leave()),
     ],
   };
