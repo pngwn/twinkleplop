@@ -162,3 +162,202 @@ describe("fidelity", () => {
     ]);
   });
 });
+
+describe("link titles end where the paragraph ends", () => {
+  const titles = (input: string) =>
+    get_tokens(input)
+      .filter((t) => t.type === "url_title")
+      .map((t) => t.match);
+  // positions differ between the two inputs, so compare type and text
+  const from = (input: string, cut: number) =>
+    get_tokens(input)
+      .filter((t) => t.start >= cut)
+      .map((t) => [t.type, t.match]);
+
+  it("a title may run over a line break and the link still closes", () => {
+    for (const quote of ['"', "'"]) {
+      const input = `[a](/u ${quote}t\nx${quote}) after`;
+      expect(titles(input)).toEqual([`${quote}t\nx${quote}`]);
+      const close = input.indexOf(")");
+      expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+      expect(from(input, close + 1)).toEqual([]);
+    }
+  });
+
+  it.each([
+    ['- [a](/u "t\n  u") after'],
+    ['[a](/u "t\r\n \tu") after'],
+    ['x ![a](b.png "t\n   u")'],
+  ])("a title whose next line starts with spaces is one url_title (%j)", (input) => {
+    const start = input.indexOf('"');
+    expect(titles(input)).toEqual([input.slice(start, input.lastIndexOf('"') + 1)]);
+  });
+
+  it.each([
+    ["\n\n"],
+    ["\r\n\r\n"],
+    ["\n \t\n"],
+    ["\n    \n"],
+    ["\n>\n"],
+    ["\n> \n"],
+    ["\n>      \n"],
+    ["\n> >\t \n"],
+  ])("an unclosed title stops at a blank line (%j)", (gap) => {
+    const next = "next *b*";
+    const input = `[a](/u "t\nx${gap}${next}`;
+    expect(titles(input)).toEqual(['"t\nx']);
+    expect(from(input, input.length - next.length)).toEqual(from(next, 0));
+  });
+
+  it("an escape before a blank line does not carry the title over it", () => {
+    const input = '[a](/u "t\\\n\nnext *b*';
+    expect(titles(input)).toEqual(['"t\\']);
+  });
+
+  it.each([["\n"], ["\r\n"]])(
+    "a title in a block quote goes on past the next line's `>` (%j)",
+    (eol) => {
+      const input = `> [a](/u "t${eol}> u") after`;
+      const list = get_tokens(input).map((t) => [t.type, t.match]);
+      expect(list.filter(([type]) => type === "blockquote_marker")).toEqual([
+        ["blockquote_marker", ">"],
+        ["blockquote_marker", ">"],
+      ]);
+      expect(titles(input).join("")).toBe(`"t${eol}u"`);
+      const close = input.lastIndexOf(")");
+      expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+    },
+  );
+
+  it.each([
+    ['[a](/u "t\n> u") after'],
+    ['[a](/u "t\n  > u") after'],
+    ['[a](/u "t\r\n> u") after'],
+    ['[a](/u "t\n>u") after'],
+    ['x [a](/u "t\n   > u") after'],
+    ['- > [a](/u "t\n  > u") after'],
+    ['1. > see [a](/u "t\n   > u") end'],
+    ['> para\n    lazy\n[a](/u "t\n> u") after'],
+  ])("outside a block quote too, a title goes on past the next line's `>` (%j)", (input) => {
+    const eol = input.includes("\r\n") ? "\r\n" : "\n";
+    expect(titles(input).join("")).toBe(`"t${eol}u"`);
+    const close = input.lastIndexOf(")");
+    expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+    expect(
+      get_tokens(input).filter(
+        (t) => t.start > input.indexOf('"') && t.type === "blockquote_marker",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it.each([
+    ['> - [a](/u "t\n>   u") after'],
+    ['> - [a](/u "t\n> u") after'],
+    ['> - [ ] [a](/u "t\n>   u") after'],
+    ['> a\n[a](/u "t\n> u") after'],
+    ['> a\r\nb [a](/u "t\r\n> u") after'],
+    ['> - a\n[a](/u "t\n> u") after'],
+    ['> a\\\n[a](/u "t\n> u") after'],
+    ['> ---b [a](/u "t\n> u") after'],
+    ['>#x [a](/u "t\n> u") after'],
+  ])(
+    "a title in a block quote goes on past the next line's `>`, in a list item or a lazy line (%j)",
+    (input) => {
+      const eol = input.includes("\r\n") ? "\r\n" : "\n";
+      expect(titles(input).join("")).toBe(`"t${eol}u"`);
+      const close = input.lastIndexOf(")");
+      expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+    },
+  );
+
+  it.each([
+    ['x [a](/u "t\n    > u") after'],
+    ['[a](b "x\n\t> y")'],
+    ['- [a](/u "t\n\t> u") after'],
+    ['[a](/u "t\n  \t> u")'],
+    ['1. [a](b "x\n       > y")'],
+    ['> [a](b "x\n>     > y")'],
+    ['> [a](b "x\r\n> >     > y")'],
+  ])("a `>` after 4 or more columns of indent is title text (%j)", (input) => {
+    const last = input.lastIndexOf(">");
+    expect(get_tokens(input).find((t) => t.start <= last && last < t.end)?.type).toBe("url_title");
+    const close = input.lastIndexOf(")");
+    expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+  });
+
+  it.each([["\n    >\n"], ["\n\t>\n"], ["\n>     >\n"]])(
+    "a line whose `>` is title text does not end the title (%j)",
+    (gap) => {
+      const input = `[a](/u "t\nx${gap}y") after`;
+      const at = input.lastIndexOf(">");
+      expect(get_tokens(input).find((t) => t.start <= at && at < t.end)?.type).toBe("url_title");
+      const close = input.lastIndexOf(")");
+      expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+    },
+  );
+
+  it("a title in a nested block quote goes on past `> >`", () => {
+    const input = '> > [a](/u "t\n> > u") after';
+    expect(titles(input).join("")).toBe('"t\nu"');
+    expect(
+      get_tokens(input)
+        .filter((t) => t.type === "blockquote_marker")
+        .map((t) => t.match),
+    ).toEqual([">", ">", ">", ">"]);
+  });
+
+  it("a title in a heading ends at the line break, a heading is one line", () => {
+    for (const head of ["# ", "## *", "### **x "]) {
+      const next = 'more" *b*';
+      const input = `${head}[a](/u "t\n${next}`;
+      // inside emphasis the type is a class list, such as "italic url_title"
+      expect(
+        get_tokens(input)
+          .filter((t) => t.type.split(" ").includes("url_title"))
+          .map((t) => t.match),
+      ).toEqual(['"t']);
+      expect(from(input, input.length - next.length)).toEqual(from(next, 0));
+    }
+  });
+
+  it.each([
+    ["[a](http://x/it's) after", "http://x/it's"],
+    ['[a](/u"t") after', '/u"t"'],
+    ['[a]("t") after', '"t"'],
+    ['[a]( "t") after', '"t"'],
+    ["[a](/u(t)) after", "/u(t"],
+    ['[a](/u\\"t) after', '/u\\"t'],
+  ])("a quote or paren that cannot start a title is url text (%j)", (input, url) => {
+    expect(titles(input)).toEqual([]);
+    expect(
+      get_tokens(input)
+        .filter((t) => t.type === "url")
+        .map((t) => t.match)
+        .join("")
+        .trim(),
+    ).toBe(url);
+    expect(from(input, input.indexOf(" after"))).toEqual([]);
+  });
+
+  it.each([
+    ['[a](/u "t") after', '"t"'],
+    ["[a](/u 't') after", "'t'"],
+    ["[a](/u (t)) after", "(t)"],
+    ["[a](/u\t(t\nx)) after", "(t\nx)"],
+    ['[a](/u  "it\'s") after', '"it\'s"'],
+    ["[a](/u (a \\) b)) after", "(a \\) b)"],
+    ['[a](<b c> "t") after', '"t"'],
+  ])("a title after a space in %j is url_title and the link closes", (input, title) => {
+    expect(titles(input).join("")).toBe(title);
+    const close = input.lastIndexOf(")");
+    expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+    expect(from(input, close + 1)).toEqual([]);
+  });
+
+  it("an unclosed paren title stops at a blank line", () => {
+    const next = "next *b*";
+    const input = `[a](/u (t\nx\n\n${next}`;
+    expect(titles(input)).toEqual(["(t\nx"]);
+    expect(from(input, input.length - next.length)).toEqual(from(next, 0));
+  });
+});
