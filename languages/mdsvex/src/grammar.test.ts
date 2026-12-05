@@ -951,6 +951,8 @@ describe("emphasis of the same kind nests in emphasis (#220)", () => {
     ['*[*a*](a"b(<b>\\\\() x)* c', "eeee..............eee..."],
     ['*[*a*](  " <b>")* c', "eeee..............."],
     ["*[*a*]({x})* c", "eeee.........."],
+    ['# **b [*a*](/u "t\nz")** c', "..eeeeeee................"],
+    ['######\t**b [*a*](/u\t" "\r\n)** _a_', ".......eeeeeee..........ee...eee"],
   ])("runs that do not surely pair close down the open style as before (%j)", (input, marks) => {
     expect(emphasis(input)).toBe(marks);
   });
