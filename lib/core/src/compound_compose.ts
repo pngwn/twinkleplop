@@ -91,21 +91,25 @@ export function compound_compose(config: CompoundComposeConfig): Reclassifier {
 
     const new_tokens = new Uint32Array(tokens.length);
     const stack: string[] = [];
-    // the char of the marker that opened each frame
-    const chars: number[] = [];
+    // the position of the last char of the marker that opened each frame
+    const marks: number[] = [];
+    // the depth each frame closes down to, below itself when its run closes an outer frame
+    const drops: number[] = [];
     // joined[d] holds the styles of the first d frames, each once
     const joined: string[] = [""];
     let classes = "";
     const set_depth = (depth: number) => {
       stack.length = depth;
-      chars.length = depth;
+      marks.length = depth;
+      drops.length = depth;
       joined.length = depth + 1;
       classes = joined[depth];
     };
-    const push = (style: string, char: number) => {
+    const push = (style: string, mark: number, drop = stack.length) => {
       const seen = stack.indexOf(style) !== -1;
       stack.push(style);
-      chars.push(char);
+      marks.push(mark);
+      drops.push(drop);
       classes = seen ? classes : classes === "" ? style : classes + config.join_separator + style;
       joined.push(classes);
     };
@@ -122,6 +126,21 @@ export function compound_compose(config: CompoundComposeConfig): Reclassifier {
       let k = stack.length - 1;
       while (k >= 0 && !styles.bounds.has(stack[k])) k--;
       return k;
+    };
+    // whether a frame above depth bound was opened by a marker of char c
+    const char_above = (c: number, bound: number) => {
+      let k = marks.length - 1;
+      while (k > bound && input.charCodeAt(marks[k]) !== c) k--;
+      return k > bound;
+    };
+    // the length of the delimiter run that holds position p
+    const run_length = (p: number) => {
+      const c = input.charCodeAt(p);
+      let a = p;
+      while (a > 0 && input.charCodeAt(a - 1) === c) a--;
+      let b = p + 1;
+      while (b < input.length && input.charCodeAt(b) === c) b++;
+      return b - a;
     };
     let last_end = 0;
 
@@ -192,27 +211,33 @@ export function compound_compose(config: CompoundComposeConfig): Reclassifier {
         // grammar leaks a frame when it reads a closer as an opener, unless
         // it nests: a run in a bound above the frame, a frame the grammar
         // closed whose marker cannot close (a bracket never closes), or a run
-        // that holds its own close and no frame of its char to close
+        // that holds its own close and no frame of its char to close. a run
+        // that holds its own close closes a frame opened by a run at least as
+        // long after that close, so the whole run keeps the styles it closes
         let to = stack.lastIndexOf(open_style);
+        let pair = 0;
         if (to !== -1) {
           const run = styles.runs.has(open_style);
           const bound = run ? bound_depth() : -1;
-          const pair = bound > to ? 0 : (pairs ??= read_pairs())[i / 3];
+          pair = bound > to ? 0 : (pairs ??= read_pairs())[i / 3];
           if (bound > to) to = -1;
           else if (pair === 1 && !(run && can_close(input, end))) to = -1;
-          else if (pair === 2 && chars.lastIndexOf(input.charCodeAt(end - 1)) <= bound) to = -1;
+          else if (pair === 2 && !char_above(input.charCodeAt(end - 1), bound)) to = -1;
         }
-        if (to !== -1) {
+        if (to !== -1 && pair === 2 && run_length(marks[to]) >= run_length(start)) {
+          push(open_style, end - 1, to);
+          new_tokens[i] = intern(classes);
+        } else if (to !== -1) {
           new_tokens[i] = intern(classes);
           set_depth(to);
         } else {
-          push(open_style, input.charCodeAt(end - 1));
+          push(open_style, end - 1);
           new_tokens[i] = intern(classes);
         }
       } else if (close_style !== undefined) {
         new_tokens[i] = intern(classes);
         const idx = stack.lastIndexOf(close_style);
-        if (idx !== -1) set_depth(idx);
+        if (idx !== -1) set_depth(drops[idx]);
       } else if (stack.length === 0 && unique_names) {
         new_tokens[i] = old_type_id;
       } else {
