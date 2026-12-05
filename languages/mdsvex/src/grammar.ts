@@ -93,15 +93,15 @@ const svelte_states = borrow(svelte, "@twinkleplop/svelte", SVELTE_STATES);
 
 // link titles, so markdown and mdsvex end them the same way
 const MARKDOWN_STATES = [
-  "title_double_c",
-  "title_single_c",
+  "title_double",
+  "title_single",
   "title_double_x",
   "title_single_x",
   "title_double_line",
   "title_single_line",
   "title_paren_line",
   "title_escape",
-  "title_next_line_c",
+  "title_next_line",
   "title_next_line_x",
   "title_next_quoted_line",
   "title_next_text",
@@ -181,12 +181,12 @@ const PARAGRAPH_ENDS = [
 const EOL = ["\n", "\r"];
 
 // a link title in a paragraph runs over line breaks, past the `>` markers of
-// its next lines, until a blank line or a line that starts a block ("_c"),
+// its next lines, until a blank line or a line that starts a block,
 // one in a heading ends at the line break ("_line"). the title states come
 // from markdown. a paragraph here may always be in a block quote or list
 // item, so a setext underline and a `>` line are lazy text in its title,
 // unless the destination holds a quote ("_x", see destination_states)
-const titles = (suffix: "_c" | "_x" | "_line") => [
+const titles = (suffix: "" | "_x" | "_line") => [
   match('"', TOKENS.url_title, enter(`title_double${suffix}`)),
   match("'", TOKENS.url_title, enter(`title_single${suffix}`)),
 ];
@@ -207,15 +207,14 @@ function paren_title_probe(open: Partial<GrammarRule>, url: string): GrammarStat
 // is url text, `body` in the url, and `space` after a space or tab, the only
 // place a title may start. `end` closes the link, `inner` is the rest. a
 // link has `title`, which opens the title and then takes only spaces and the
-// end, any other text after a title makes the link no link. in a paragraph
-// ("_c") a quote in the destination moves to a copy of the states named with
-// `_x`, whose title ends at every line that may end the paragraph, as in
-// markdown
+// end, any other text after a title makes the link no link. in a paragraph a
+// quote in the destination moves to a copy of the states named with `_x`,
+// whose title ends at every line that may end the paragraph, as in markdown
 function destination_states(
   names: { start: string; body: string; space: string; paren: string; title?: string },
   end: GrammarRule[],
   inner: GrammarRule[],
-  suffix: "_c" | "_line",
+  suffix: "" | "_line",
   space: string | null = TOKENS.url,
 ): Record<string, GrammarState> {
   // a lone cr is url text that may come before a title, as a space
@@ -225,7 +224,7 @@ function destination_states(
       ? [on(WS, move), match("\r", TOKENS.url, move)]
       : [match([...WS, "\r"], space, move)];
   };
-  const quoted = suffix === "_c" ? `${names.body}_x` : undefined;
+  const quoted = suffix === "" ? `${names.body}_x` : undefined;
   const quote_rules = quoted === undefined ? [] : [match(['"', "'"], TOKENS.url, goto(quoted))];
   // a destination in `<…>` may hold spaces, quotes and parens. it is one when
   // its `>` comes on its line before another `<`, and then spaces and the
@@ -351,7 +350,7 @@ function link_states(prefix: "" | "h_"): Record<string, GrammarState> {
       },
       [match(")", TOKENS.url_link, leave()), on("\n", leave())],
       [ESCAPE_RULE, EXPRESSION],
-      prefix === "h_" ? "_line" : "_c",
+      prefix === "h_" ? "_line" : "",
     ),
   };
 }
@@ -947,7 +946,7 @@ export default define_grammar({
       },
       [on("\n", goto("block_start"))],
       [ESCAPE_RULE, EXPRESSION],
-      "_c",
+      "",
       null,
     ),
 
