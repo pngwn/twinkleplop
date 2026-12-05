@@ -228,8 +228,8 @@ function destination_states(
   const quoted = suffix === "_c" ? `${names.body}_x` : undefined;
   const quote_rules = quoted === undefined ? [] : [match(['"', "'"], TOKENS.url, goto(quoted))];
   // a destination in `<…>` may hold spaces, quotes and parens. it is one when
-  // its `>` comes on its line before another `<`, otherwise the `<` is url
-  // text as before. the probe takes nothing
+  // its `>` comes on its line before another `<`, and then spaces and the
+  // end or a title. otherwise the `<` is url text as before
   const angle = `${names.start}_angle`;
   const states: Record<string, GrammarState> = {
     [names.start]: {
@@ -243,7 +243,21 @@ function destination_states(
     },
     [`${angle}_probe`]: {
       mode: "probe",
-      rules: [on(ANGLE_ESCAPES), on(">", goto(angle)), on(["<", "\n", "\r"], goto(names.body))],
+      rules: [
+        on(ANGLE_ESCAPES),
+        on(">", enter(`${angle}_end`)),
+        on(["<", "\n", "\r"], goto(names.body)),
+      ],
+    },
+    [`${angle}_end`]: {
+      mode: "probe",
+      rules: [
+        on([...WS, "\r"]),
+        ...(names.title === undefined ? [] : [on(")", goto(angle))]),
+        on(['"', "'", "("], goto(angle)),
+        ...(names.title === undefined ? [on("\n", goto(angle))] : []),
+        fallback(goto(names.body)),
+      ],
     },
     [angle]: {
       rules: [

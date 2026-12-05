@@ -259,11 +259,18 @@ const line_interrupts = (kind: LineKind) => [
 
 const ANGLE_ESCAPES = ["\\<", "\\>", "\\\\"];
 
-// reads a `<` destination up to its `>`, the probe takes nothing
-function angle_probe(angle: string, url: string): GrammarState {
+// reads a `<` destination up to its `>` and what follows it: spaces and
+// then the `)` or a title. the probes take nothing
+function angle_probes(name: string, angle: string, url: string): Record<string, GrammarState> {
   return {
-    mode: "probe",
-    rules: [on(ANGLE_ESCAPES), on(">", goto(angle)), on(["<", "\n", "\r"], goto(url))],
+    [name]: {
+      mode: "probe",
+      rules: [on(ANGLE_ESCAPES), on(">", enter(`${name}_end`)), on(["<", "\n", "\r"], goto(url))],
+    },
+    [`${name}_end`]: {
+      mode: "probe",
+      rules: [on(DESTINATION_SPACE), on([")", '"', "'", "("], goto(angle)), fallback(goto(url))],
+    },
   };
 }
 
@@ -549,11 +556,15 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
     ],
   };
   // a destination in `<…>` may hold spaces, quotes and parens. it is one when
-  // its `>` comes on its line before another `<`, otherwise the `<` is url
-  // text as before. the probe takes nothing
-  states[`${prefix}angle_probe`] = angle_probe(
-    `${prefix}link_destination_angle`,
-    `${prefix}link_destination_body`,
+  // its `>` comes on its line before another `<`, and then spaces and the `)`
+  // or a title. otherwise the `<` is url text as before
+  Object.assign(
+    states,
+    angle_probes(
+      `${prefix}angle_probe`,
+      `${prefix}link_destination_angle`,
+      `${prefix}link_destination_body`,
+    ),
   );
   states[`${prefix}link_destination_angle`] = {
     rules: [
