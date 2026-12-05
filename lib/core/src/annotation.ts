@@ -1604,13 +1604,16 @@ function removed_around(input: string, skips: SkipRange[], verbatim: number[]): 
   let i = 0;
   while (i < skips.length) {
     const line = skips[i].line;
-    let a = skips[i].start;
+    const first = skips[i].start;
+    let a = first;
     while (a > 0 && is_run_space(input, a - 1) && !in_pairs(verbatim, a - 1)) a--;
-    let b = skips[i].end;
+    let last = skips[i].end;
+    let b = last;
     i++;
     while (true) {
       if (i < skips.length && skips[i].start <= b && skips[i].line === line) {
-        if (skips[i].end > b) b = skips[i].end;
+        if (skips[i].end > last) last = skips[i].end;
+        if (last > b) b = last;
         i++;
         continue;
       }
@@ -1621,18 +1624,15 @@ function removed_around(input: string, skips: SkipRange[], verbatim: number[]): 
       break;
     }
     if (b === input.length || input.charCodeAt(b) === 10) continue;
-    let lead = a;
-    while (lead < b && is_run_space(input, lead)) lead++;
-    let trail = b;
-    while (trail > lead && is_run_space(input, trail - 1)) trail--;
+    // the gap is source whitespace, hidden whitespace belongs to the markers
     let cut_start: number;
     let cut_end: number;
-    if (a === 0 || input.charCodeAt(a - 1) === 10 || lead > a) {
-      cut_start = lead;
+    if (a === 0 || input.charCodeAt(a - 1) === 10 || first > a) {
+      cut_start = first;
       cut_end = b;
-    } else if (trail < b) {
+    } else if (last < b) {
       cut_start = a;
-      cut_end = trail;
+      cut_end = last;
     } else {
       cut_start = a;
       cut_end = b - 1;
