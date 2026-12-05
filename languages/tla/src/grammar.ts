@@ -900,10 +900,20 @@ export default define_grammar({
           on(SPACE),
           ...comments(p),
           match(",", TOKENS.punctuation),
-          match(WORD, TOKENS.identifier),
+          on(LETTER, goto(`${p}bound_word`)),
+          on(["_", DIGIT], goto(`${p}bound_run_probe`)),
           fallback(leave()),
         ],
       },
+      [`${p}bound_word`]: {
+        rules: [match(WORD, TOKENS.identifier), fallback(goto(`${p}bound_names`))],
+      },
+      // a run of digits and `_` names nothing, as a name needs a letter
+      [`${p}bound_run_probe`]: probe("run", [
+        on(["_", DIGIT]),
+        on(LETTER, goto(`${p}bound_word`)),
+        fallback(goto("run")),
+      ]),
       [`${p}field_start`]: {
         rules: [
           on(SPACE),
@@ -921,10 +931,16 @@ export default define_grammar({
           on(SPACE),
           ...comments(p),
           word_on(RESERVED, leave()),
-          match(WORD, TOKENS.namespace, goto(`${p}extends_name`)),
+          on(LETTER, goto(`${p}extends_name`)),
+          on(["_", DIGIT], goto(`${p}extends_run_probe`)),
           fallback(leave()),
         ],
       },
+      [`${p}extends_run_probe`]: probe("run", [
+        on(["_", DIGIT]),
+        on(LETTER, goto(`${p}extends_name`)),
+        fallback(goto("run")),
+      ]),
       [`${p}extends_name`]: {
         rules: [match(WORD, TOKENS.namespace), fallback(goto(`${p}extends_next`))],
       },
@@ -941,13 +957,19 @@ export default define_grammar({
           on(SPACE),
           ...comments(p),
           word_on(RESERVED, leave()),
-          match(WORD, TOKENS.namespace, goto("instance_name_rest")),
+          on(LETTER, goto("instance_name_rest")),
+          on(["_", DIGIT], goto("instance_run_probe")),
           fallback(leave()),
         ],
       },
     })),
 
     instance_name_rest: { rules: [match(WORD, TOKENS.namespace), fallback(leave())] },
+    instance_run_probe: probe("run", [
+      on(["_", DIGIT]),
+      on(LETTER, goto("instance_name_rest")),
+      fallback(goto("run")),
+    ]),
     field_run_probe: probe("run", [
       on(["_", DIGIT]),
       on(LETTER, goto("field_probe")),
