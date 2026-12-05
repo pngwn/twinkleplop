@@ -842,8 +842,6 @@ describe("a member named like a keyword does not hold a template expression open
   });
 });
 
-// code, a line comment, then the next line: that line reads as it does after
-// the same code with no comment
 // ---------------------------------------------------------------------------
 // markdown link titles
 // ---------------------------------------------------------------------------
@@ -945,12 +943,23 @@ describe("markdown link titles", () => {
         .map(([lead, rest, tab]) => (tab ? `${lead}\t${rest}` : `    ${lead}${rest}`));
       fc.assert(
         fc.property(
-          fc.constantFrom("", "x ", "- ", "1. ", "> ", "> x ", "> > "),
+          // no more markers than the quote is deep, one more would open a
+          // quote; and no list item, whose content a deep indent may be in
+          fc.constantFrom(
+            ["", ""],
+            ["x ", ""],
+            ["> ", ""],
+            ["> ", ">"],
+            ["> ", "> "],
+            ["> x ", ">"],
+            ["> > ", ""],
+            ["> > ", ">"],
+            ["> > ", ">  > "],
+          ),
           body,
           fc.constantFrom("\n", "\r\n"),
-          fc.constantFrom("", ">", "> ", ">  > "),
           indent,
-          (head, first, eol, markers, gap) => {
+          ([head, markers], first, eol, gap) => {
             // after a marker its optional space is one more column
             const input = `${head}[a](/u "${first}${eol}${markers}${markers ? " " : ""}${gap}> u") after`;
             const at = input.lastIndexOf(">");
@@ -1004,6 +1013,8 @@ describe("markdown link titles", () => {
   );
 });
 
+// code, a line comment, then the next line: that line reads as it does after
+// the same code with no comment
 const COMMENTS: readonly [string, LanguageFn, string, string][] = [
   ["javascript", javascript.tokenize(), "", "// "],
   ["typescript", typescript.tokenize(), "x(); ", "// "],
