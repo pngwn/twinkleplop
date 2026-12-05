@@ -104,6 +104,10 @@ describe("names", () => {
     expect(of_type(input, "function")).toEqual(["Init", "Op", "f", "Use", "Op", "U"]);
   });
 
+  it("reads [] in a function definition's brackets as the box operator", () => {
+    expect(of_type("f[x [] S] == 1\ng[x □ S] == 1", "function")).toEqual(["f", "g"]);
+  });
+
   it("does not treat a bracket that holds another bracket as a definition", () => {
     expect(of_type("f[x \\in [S -> T]] == 1", "function")).toEqual([]);
   });
