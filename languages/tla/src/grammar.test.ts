@@ -170,8 +170,16 @@ describe("names", () => {
       "M",
     ]);
     const parameterized = "I(x) == INSTANCE M WITH a <- x\nJ ≜ INSTANCE N";
-    expect(of_type(parameterized, "namespace")).toEqual(["M", "J", "N"]);
-    expect(of_type(parameterized, "function")).toEqual(["I"]);
+    expect(of_type(parameterized, "namespace")).toEqual(["I", "M", "J", "N"]);
+    expect(of_type(parameterized, "function")).toEqual([]);
+  });
+
+  // SANY reads `Id(params) == INSTANCE M` as the same module definition as `Id == INSTANCE M`
+  it("styles the name of a parameterized instance as namespace", () => {
+    const input =
+      "I(x, y) ≜\n  (* c *) INSTANCE M\nJ(F(_, _), -. _) == INSTANCE N\nK(x) == x\nL(x) /\\ f(a(b(c)))";
+    expect(of_type(input, "namespace")).toEqual(["I", "M", "J", "N"]);
+    expect(of_type(input, "function")).toEqual(["F", "K", "L", "f", "a", "b"]);
   });
 
   it("styles the name before ≜ INSTANCE as namespace, as before == INSTANCE", () => {

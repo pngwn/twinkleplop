@@ -494,7 +494,8 @@ describe("spec tokens", () => {
       let gap = "";
       for (let i = Math.floor(rand() * 6); i > 0; i--) gap += GAP[Math.floor(rand() * GAP.length)];
       const define = seed % 2 ? "==" : "≜";
-      const input = `Inst ${define}${gap || " "}INSTANCE M`;
+      const params = ["", "(x)", "(x, y)", "(F(_, _), _ + _)", "(-. _,\n _^+)"][seed % 5];
+      const input = `Inst${params} ${define}${gap || " "}INSTANCE M`;
       const result = read(input);
       expect([seed, input, result.token_types[result.tokens[0]]]).toEqual([
         seed,
@@ -692,6 +693,7 @@ describe("linear time", () => {
     step_dots: "<1>1.. <*>a_b <+>. <2>-.",
     plus_cal_strings: '(* --algorithm A { l: print "(* \\* *)" \\* (* "\n *) } } *)\n',
     escapes: '"\\n\\q\\\\\\" ',
+    parameterized_instances: "I(x, F(_, _)) == INSTANCE M\nf(a(b(c, ",
   };
   // runs that need text around them, [before, unit, after]
   const framed: Record<string, [string, string, string]> = {
