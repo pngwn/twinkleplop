@@ -465,8 +465,10 @@ const word_probes = (name: string, resolve: Resolve): Record<string, GrammarStat
       word_on(["INSTANCE"], resolve("word_namespace")),
       fallback(resolve("word_function")),
     ]),
-    // `f[x \in S] ==` defines f, the scan stops at any other bracket so it stays linear
+    // `f[x \in S] ==` defines f, the scan stops at any other bracket so it stays
+    // linear, `[]` is the box operator and no bracket
     [`${name}_bracket_probe`]: probe("word_plain", [
+      on("[]"),
       on("]", enter(`${name}_bracket_close`)),
       on(["[", ...LINE_END], resolve("word_plain")),
     ]),
