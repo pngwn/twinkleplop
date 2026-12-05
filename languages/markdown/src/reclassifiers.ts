@@ -36,8 +36,12 @@ const WHITESPACE = /\s/;
 const PUNCTUATION = /\p{P}|\p{S}/u;
 // 1 for whitespace, 2 for punctuation, 0 for any other char, as micromark
 // reads a utf-16 unit. a char outside the input reads as whitespace
+const ASCII_KINDS = Uint8Array.from({ length: 128 }, (_, c) =>
+  c === 32 || (c >= 9 && c <= 13) ? 1 : /[!-/:-@[-`{-~]/.test(String.fromCharCode(c)) ? 2 : 0,
+);
 function char_kind(c: number): number {
   if (c !== c) return 1;
+  if (c < 128) return ASCII_KINDS[c];
   const ch = String.fromCharCode(c);
   if (WHITESPACE.test(ch)) return 1;
   return PUNCTUATION.test(ch) ? 2 : 0;
