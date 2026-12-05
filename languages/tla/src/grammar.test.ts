@@ -512,6 +512,15 @@ describe("literals", () => {
     ]);
   });
 
+  it("reads no name without a letter after PICK, a quantifier, EXTENDS or INSTANCE", () => {
+    const bound = "x == PICK 12, a1, _b, 1_c : 1..2\ny == \\A 1..2 : TRUE";
+    expect(of_type(bound, "identifier")).toEqual(["a1", "_b", "1_c"]);
+    expect(of_type(bound, "number")).toEqual(["12", "1", "2", "1", "2"]);
+    const mods = "EXTENDS 1_a, _1\nINSTANCE 12\nINSTANCE _1a WITH";
+    expect(of_type(mods, "namespace")).toEqual(["1_a", "_1a"]);
+    expect(of_type(mods, "number")).toEqual(["1", "12"]);
+  });
+
   it("reads a name only where a letter is, as SANY's identifiers need one", () => {
     expect(pairs("1_2")).toEqual([
       ["number", "1"],
