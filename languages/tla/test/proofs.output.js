@@ -30,7 +30,7 @@ export const test = [
 		"match": "EXTENDS"
 	},
 	{
-		"type": "identifier",
+		"type": "namespace",
 		"start": 32,
 		"end": 40,
 		"match": "Naturals"
@@ -42,7 +42,7 @@ export const test = [
 		"match": ","
 	},
 	{
-		"type": "identifier",
+		"type": "namespace",
 		"start": 42,
 		"end": 47,
 		"match": "TLAPS"

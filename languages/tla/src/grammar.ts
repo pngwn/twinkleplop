@@ -259,7 +259,6 @@ const PLUSCAL_KEYWORDS = [
   "procedure",
   "process",
   "return",
-  "self",
   "skip",
   "then",
   "variable",
@@ -394,12 +393,15 @@ const expression = (p: Context): GrammarRule[] => [
   ...comments(p),
   match('"', TOKENS.string, enter(`${p}string`)),
   keyword(["PICK", "LAMBDA"], enter(`${p}bound_names`)),
-  keyword(KEYWORDS),
   keyword(["TRUE", "FALSE"], {}, TOKENS.boolean),
   keyword(CONSTANTS, {}, TOKENS.constant),
+  keyword(["EXTENDS"], enter(`${p}extends_names`)),
+  keyword(["INSTANCE"], enter(`${p}instance_name`)),
+  keyword(KEYWORDS),
   match(["WF_", "SF_"], TOKENS.keyword, enter("fairness")),
   ...NUMBERS,
-  on(START, enter("word_probe")),
+  on(LETTER, enter("word_probe")),
+  on("_", enter("run_probe")),
   match(QUANTIFIERS, TOKENS.operator, enter(`${p}bound_names`)),
   match("\\", TOKENS.operator, enter("backslash_word")),
   on("-.", enter("prefix_operand_probe")),
@@ -609,11 +611,18 @@ export default define_grammar({
     // looks for a module header once, so text before it can stay plain
     start: { rules: [fallback(goto("header_probe"))] },
     header_probe: probe("fragment", [on("----", goto("header_probe_dashes"))]),
-    // BEGIN_MODULE allows only spaces between the dashes and MODULE
+    // BEGIN_MODULE allows only spaces between the dashes and MODULE, a dash
+    // after them starts a new group
     header_probe_dashes: probe("fragment", [
       on("-"),
+      on(" ", goto("header_probe_gap")),
+      word_on(["MODULE"], goto("outside")),
+      fallback(goto("header_probe")),
+    ]),
+    header_probe_gap: probe("fragment", [
       on(" "),
       word_on(["MODULE"], goto("outside")),
+      on("----", goto("header_probe_dashes")),
       fallback(goto("header_probe")),
     ]),
 
@@ -658,9 +667,10 @@ export default define_grammar({
     dashes_gap: {
       rules: [on(" "), keyword(["MODULE"], goto("module_name")), fallback(leave())],
     },
+    // SANY skips line ends before the name and reads `----` and any dashes after it
     module_name: {
       rules: [
-        on(BLANK),
+        on(SPACE),
         match(WORD, TOKENS.namespace, goto("module_name_rest")),
         fallback(goto("module")),
       ],
@@ -669,8 +679,13 @@ export default define_grammar({
       rules: [match(WORD, TOKENS.namespace), fallback(goto("module_tail"))],
     },
     module_tail: {
-      rules: [on(BLANK), match("-", TOKENS.comment), fallback(goto("module"))],
+      rules: [
+        on(SPACE),
+        match("----", TOKENS.comment, goto("module_dashes")),
+        fallback(goto("module")),
+      ],
     },
+    module_dashes: { rules: [match("-", TOKENS.comment), fallback(goto("module"))] },
 
     line_comment: { rules: [on(LINE_END, leave()), fallback({ token: TOKENS.comment })] },
     // the translator takes the first `--algorithm` or `--fair` it finds, on any line
@@ -839,11 +854,22 @@ export default define_grammar({
       ],
     },
 
+    // a name needs a letter (CASE0, CASE1, CASEN), so `1_2` and `_2` are
+    // numbers and `_` tokens
     number_probe: probe("number", [
       on(DIGIT),
-      on(["_", LETTER], goto("word_probe")),
+      on(LETTER, goto("word_probe")),
+      on("_", goto("run_probe")),
       fallback(enter("number")),
     ]),
+    run_probe: probe("run", [
+      on(["_", DIGIT]),
+      on(LETTER, goto("word_probe")),
+      fallback(enter("run")),
+    ]),
+    run: {
+      rules: [match(DIGIT, TOKENS.number), match("_", TOKENS.punctuation), fallback(leave())],
+    },
     number: {
       rules: [
         match(DIGIT, TOKENS.number),
@@ -883,12 +909,49 @@ export default define_grammar({
           ...comments(p),
           word_on([...RESERVED, ...PLUSCAL_KEYWORDS], leave()),
           on(["WF_", "SF_"], leave()),
-          on(START, goto("field_probe")),
+          on(LETTER, goto("field_probe")),
+          on("_", goto("field_run_probe")),
+          fallback(leave()),
+        ],
+      },
+      // `EXTENDS A, B` and `INSTANCE M` name modules
+      [`${p}extends_names`]: {
+        rules: [
+          on(SPACE),
+          ...comments(p),
+          word_on(RESERVED, leave()),
+          match(WORD, TOKENS.namespace, goto(`${p}extends_name`)),
+          fallback(leave()),
+        ],
+      },
+      [`${p}extends_name`]: {
+        rules: [match(WORD, TOKENS.namespace), fallback(goto(`${p}extends_next`))],
+      },
+      [`${p}extends_next`]: {
+        rules: [
+          on(SPACE),
+          ...comments(p),
+          match(",", TOKENS.punctuation, goto(`${p}extends_names`)),
+          fallback(leave()),
+        ],
+      },
+      [`${p}instance_name`]: {
+        rules: [
+          on(SPACE),
+          ...comments(p),
+          word_on(RESERVED, leave()),
+          match(WORD, TOKENS.namespace, goto("instance_name_rest")),
           fallback(leave()),
         ],
       },
     })),
 
+    instance_name_rest: { rules: [match(WORD, TOKENS.namespace), fallback(leave())] },
+    field_run_probe: probe("run", [
+      on(["_", DIGIT]),
+      on(LETTER, goto("field_probe")),
+      fallback(goto("run")),
+    ]),
     ...word_probes("word", enter),
     ...word_probes("field", goto),
     infix_definition: {

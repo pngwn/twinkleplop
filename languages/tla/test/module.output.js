@@ -30,7 +30,7 @@ export const test = [
 		"match": "EXTENDS"
 	},
 	{
-		"type": "identifier",
+		"type": "namespace",
 		"start": 159,
 		"end": 167,
 		"match": "Naturals"
@@ -42,7 +42,7 @@ export const test = [
 		"match": ","
 	},
 	{
-		"type": "identifier",
+		"type": "namespace",
 		"start": 169,
 		"end": 178,
 		"match": "Sequences"
@@ -54,7 +54,7 @@ export const test = [
 		"match": ","
 	},
 	{
-		"type": "identifier",
+		"type": "namespace",
 		"start": 180,
 		"end": 183,
 		"match": "TLC"
@@ -1938,7 +1938,7 @@ export const test = [
 		"match": "INSTANCE"
 	},
 	{
-		"type": "identifier",
+		"type": "namespace",
 		"start": 1383,
 		"end": 1390,
 		"match": "Sorting"

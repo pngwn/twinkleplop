@@ -30,7 +30,7 @@ export const test = [
 		"match": "EXTENDS"
 	},
 	{
-		"type": "identifier",
+		"type": "namespace",
 		"start": 34,
 		"end": 42,
 		"match": "Integers"
@@ -300,7 +300,7 @@ export const test = [
 		"match": "["
 	},
 	{
-		"type": "keyword",
+		"type": "identifier",
 		"start": 209,
 		"end": 213,
 		"match": "self"
@@ -360,7 +360,7 @@ export const test = [
 		"match": "-"
 	},
 	{
-		"type": "keyword",
+		"type": "identifier",
 		"start": 244,
 		"end": 248,
 		"match": "self"
@@ -414,7 +414,7 @@ export const test = [
 		"match": "-"
 	},
 	{
-		"type": "keyword",
+		"type": "identifier",
 		"start": 274,
 		"end": 278,
 		"match": "self"
@@ -468,7 +468,7 @@ export const test = [
 		"match": "="
 	},
 	{
-		"type": "keyword",
+		"type": "identifier",
 		"start": 300,
 		"end": 304,
 		"match": "self"
@@ -522,7 +522,7 @@ export const test = [
 		"match": "["
 	},
 	{
-		"type": "keyword",
+		"type": "identifier",
 		"start": 358,
 		"end": 362,
 		"match": "self"
