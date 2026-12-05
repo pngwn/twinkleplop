@@ -668,4 +668,15 @@ describe("quotes end where they should", () => {
       expect(titles(input).join("").endsWith('u"')).toBe(true);
     }
   });
+
+  it.each([
+    ['[a](/u "t" x) after', " x) after"],
+    ["[a](/u (t)\r\r## h", "\r## h"],
+    ["[a](/u 't'x) after", "x) after"],
+  ])("after a closed title only spaces and the `)` belong to the link (%j)", (input, rest) => {
+    const cut = input.length - rest.length;
+    expect(get_tokens(input).filter((token) => token.end > cut && /url/.test(token.type))).toEqual(
+      [],
+    );
+  });
 });

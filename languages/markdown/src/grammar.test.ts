@@ -445,4 +445,13 @@ describe("link titles end where the paragraph ends", () => {
     const close = input.lastIndexOf(")");
     expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
   });
+
+  it.each([
+    ['[a](/u "t" x) after', " x) after"],
+    ["[a](/u (t)\r\r## h", "\r## h"],
+    ["[a](/u 't'x) after", "x) after"],
+  ])("after a closed title only spaces and the `)` belong to the link (%j)", (input, rest) => {
+    const cut = input.length - rest.length;
+    expect(get_tokens(input).filter((t) => t.end > cut && /url/.test(t.type))).toEqual([]);
+  });
 });
