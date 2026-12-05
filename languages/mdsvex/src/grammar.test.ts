@@ -875,4 +875,14 @@ describe("emphasis of the same kind nests in emphasis (#220)", () => {
   ])("emphasis after a title over two lines keeps its style (%j)", (input, marks) => {
     expect(emphasis(input)).toBe(marks);
   });
+
+  it.each([
+    ["___*[](u '\n')~~a_*~~___", "eeeeeeeeeeeeeeeeeeeeee."],
+    ["___*[](u '')~~a_*~~___", "eeeeeeeeeeeeeeeeeeeee."],
+  ])(
+    "a run that holds its own close keeps its style while it closes outer emphasis (%j)",
+    (input, marks) => {
+      expect(emphasis(input)).toBe(marks);
+    },
+  );
 });
