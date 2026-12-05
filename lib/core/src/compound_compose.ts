@@ -74,9 +74,11 @@ export function compound_compose(config: CompoundComposeConfig): Reclassifier {
     const joined: string[] = [""];
     let classes = "";
     const set_depth = (depth: number) => {
-      stack.length = depth;
-      opened.length = depth;
-      joined.length = depth + 1;
+      while (stack.length > depth) {
+        stack.pop();
+        opened.pop();
+        joined.pop();
+      }
       classes = joined[depth];
     };
     const push = (style: string, token: number) => {
@@ -128,7 +130,7 @@ export function compound_compose(config: CompoundComposeConfig): Reclassifier {
         const start = tokens[i + 1];
         if (config.auto_pop_on_newline && opens.length > 0) {
           if (nl !== -1 && nl < end) nl = input.indexOf("\n", end);
-          if (nl !== -1 && nl < start) opens.length = 0;
+          if (nl !== -1 && nl < start) while (opens.length > 0) opens.pop();
         }
         const style = close_by_id[tokens[i]];
         if (open_by_id[tokens[i]] !== undefined) opens.push(i);
@@ -158,7 +160,7 @@ export function compound_compose(config: CompoundComposeConfig): Reclassifier {
               k = low--;
               if (from >= tokens[i + 2]) break;
             }
-            opens.length = k;
+            while (opens.length > k) opens.pop();
           }
         }
         end = tokens[i + 2];
