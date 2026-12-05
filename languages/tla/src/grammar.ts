@@ -535,8 +535,9 @@ const word_probes = (
   p: Context,
 ): Record<string, GrammarState> => {
   const name = `${p}${kind}`;
-  // in an algorithm the comment's close ends a scan that skips all but brackets
-  const close = (state: string) => (p ? [on("*)", resolve(state))] : []);
+  // a scan that skips all but brackets ends where the text it reads ends: at the
+  // close of the comment that holds an algorithm, or at the module's footer
+  const close = (state: string) => [on(p ? "*)" : "====", resolve(state))];
   const followers = [
     on(SPACE),
     on("(", enter(`${name}_paren_probe`)),
