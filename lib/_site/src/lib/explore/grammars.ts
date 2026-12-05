@@ -31,6 +31,8 @@ export const GRAMMAR_LOADERS: Record<string, () => Promise<unknown>> = {
   "diff-basic": () => import("@twinkleplop/diff-basic"),
   dotenv: () => import("@twinkleplop/dotenv"),
   dockerfile: () => import("@twinkleplop/dockerfile"),
+  tla: () => import("@twinkleplop/tla"),
+  "tla-cfg": () => import("@twinkleplop/tla-cfg"),
 };
 
 export const LANGUAGES = Object.keys(GRAMMAR_LOADERS).sort();
@@ -73,6 +75,8 @@ const FENCE_LANGUAGES: Record<string, string> = {
   graphql: "graphql",
   gql: "graphql",
   sql: "sql",
+  tla: "tla",
+  tlaplus: "tla",
   diff: "diff",
   dockerfile: "dockerfile",
   docker: "dockerfile",

@@ -49,6 +49,8 @@ const md = language({
 		{ name: "shellsession", notes: "Terminal transcripts: prompts, prefixes and output. Embeds bash, joining continuation lines into one command." },
 		{ name: "sql", notes: "Case-insensitive keywords resolved in the reclassifier." },
 		{ name: "svelte", notes: "Blocks, directives and expressions. Embeds css and javascript." },
+		{ name: "tla", notes: "TLA+ modules and fragments (.tla; fences tla and tlaplus): nested comments, unicode and ASCII operators, definitions, records, actions, proof step labels and PlusCal algorithms in comments." },
+		{ name: "tla-cfg", notes: "TLC model configuration files (.cfg): sections, constant assignments and substitutions, nested comments." },
 		{ name: "toml", notes: "Tables, array tables, datetimes." },
 		{ name: "tsx", notes: "TypeScript plus JSX. Reuses the typescript pipeline." },
 		{ name: "typescript", notes: "JavaScript plus types, interfaces, enums and generics." },
