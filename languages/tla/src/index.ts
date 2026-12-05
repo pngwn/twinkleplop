@@ -18,27 +18,17 @@ const base = create_language(grammar, reclassifiers);
 const DASH = 45;
 const SPACE = 32;
 
-const in_word = (code: number) =>
-  (code >= 97 && code <= 122) ||
-  (code >= 65 && code <= 90) ||
-  (code >= 48 && code <= 57) ||
-  code === 95 ||
-  code === 36;
-
 // where the first BEGIN_MODULE starts, four or more dashes, only spaces, then
-// MODULE, or -1. SANY skips every character before it. in open input a
-// MODULE at the very end may still grow into a longer word, so it counts as
-// no header yet
-function module_start(input: string, open: boolean): number {
+// MODULE, or -1. SANY skips every character before it. the token ends at
+// MODULE, so what follows it does not matter
+function module_start(input: string): number {
   const len = input.length;
   let i = input.indexOf("----");
   while (i >= 0) {
     let j = i + 4;
     while (j < len && input.charCodeAt(j) === DASH) j++;
     while (j < len && input.charCodeAt(j) === SPACE) j++;
-    if (input.startsWith("MODULE", j)) {
-      if (j + 6 < len ? !in_word(input.charCodeAt(j + 6)) : !open) return i;
-    }
+    if (input.startsWith("MODULE", j)) return i;
     i = input.indexOf("----", j);
   }
   return -1;
@@ -51,7 +41,7 @@ export const tokenize: LanguageFactory = (options) => {
   const run = base(options);
   return (input, call) => {
     const open = call?.open === true;
-    const at = module_start(input, open);
+    const at = module_start(input);
     if (at > 0) return run(" ".repeat(at) + input.slice(at), call);
     const result = run(input, call);
     // a header still to come would make all of it text SANY skips

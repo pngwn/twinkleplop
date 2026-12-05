@@ -9,7 +9,8 @@
  *     later header opens the next module of a monolith file, as TLC reads it.
  *     tokenize in index.ts blanks the text before the first header, as only
  *     a read to the end of the input tells it from a fragment
- *   - a header has only spaces between its dashes and MODULE (BEGIN_MODULE)
+ *   - a header has only spaces between its dashes and MODULE (BEGIN_MODULE),
+ *     and the token ends at MODULE, so a name may follow with no space
  *   - input without a header is read as module body, so a fragment highlights
  *   - modules nest, each `====` closes the innermost one
  *   - comments may come before the module name and the dashes after it, as
@@ -712,16 +713,16 @@ export default define_grammar({
     // (module_start in index.ts), so the start reads one dash group at most.
     // a pop past core's 256 states lands here too, and reads on as code
     start: { rules: [on(SPACE), on("----", goto("start_probe")), fallback(goto("fragment"))] },
-    // BEGIN_MODULE allows only spaces between the dashes and MODULE
+    // BEGIN_MODULE allows only spaces between the dashes and MODULE, and ends there
     start_probe: probe("fragment", [
       on("-"),
       on(" ", goto("start_gap_probe")),
-      word_on(["MODULE"], goto("outside")),
+      on("MODULE", goto("outside")),
       fallback(goto("fragment")),
     ]),
     start_gap_probe: probe("fragment", [
       on(" "),
-      word_on(["MODULE"], goto("outside")),
+      on("MODULE", goto("outside")),
       fallback(goto("fragment")),
     ]),
 
@@ -733,12 +734,12 @@ export default define_grammar({
     outside_probe: probe("outside_dashes", [
       on("-"),
       on(" ", goto("outside_gap_probe")),
-      word_on(["MODULE"], enter("header")),
+      on("MODULE", enter("header")),
       fallback(enter("outside_dashes")),
     ]),
     outside_gap_probe: probe("outside_dashes", [
       on(" "),
-      word_on(["MODULE"], enter("header")),
+      on("MODULE", enter("header")),
       fallback(enter("outside_dashes")),
     ]),
     outside_dashes: { rules: [on("-"), fallback(leave())] },
@@ -746,7 +747,7 @@ export default define_grammar({
       rules: [
         match("-", TOKENS.comment),
         on(" "),
-        keyword(["MODULE"], goto("module_name")),
+        match("MODULE", TOKENS.keyword, goto("module_name")),
         fallback(goto("module")),
       ],
     },
@@ -759,12 +760,12 @@ export default define_grammar({
       rules: [
         match("-", TOKENS.comment),
         on(" ", goto("dashes_gap")),
-        keyword(["MODULE"], goto("module_name")),
+        match("MODULE", TOKENS.keyword, goto("module_name")),
         fallback(leave()),
       ],
     },
     dashes_gap: {
-      rules: [on(" "), keyword(["MODULE"], goto("module_name")), fallback(leave())],
+      rules: [on(" "), match("MODULE", TOKENS.keyword, goto("module_name")), fallback(leave())],
     },
     // SANY skips line ends and comments before the name and reads `----` and
     // any dashes after it
