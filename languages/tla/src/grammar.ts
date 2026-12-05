@@ -73,8 +73,10 @@
  *     patterns, so the next ASCII character that is not a space goes to the
  *     fragment state and the rest reads as code, still in linear time
  *   - the compiled grammar alone reads text before a header as code
- *   - a look-ahead passes comments nested at most four deep, and parameters
- *     nested one level, so `I` in `I(F(G(_))) == INSTANCE M` styles as function
+ *   - a look-ahead passes comments one deep, as a deeper nest is rare and
+ *     each level costs every comment-passing look-ahead its own states, so
+ *     `A` in `A == (* (* c *) *) INSTANCE M` styles as function. it passes
+ *     parameters nested one level, so `I` in `I(F(G(_))) == INSTANCE M` does too
  */
 import {
   ALNUM,
