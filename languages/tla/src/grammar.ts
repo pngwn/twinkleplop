@@ -54,8 +54,9 @@
  *     brackets hold another bracket styles as a plain identifier
  *   - the translator reads only a file's first algorithm, here every comment
  *     with `--algorithm` styles as one
- *   - comments nested more than 250 deep, and braces as deep in an
- *     algorithm, lose their nesting depth
+ *   - core's state stack holds 256 states, so a block comment keeps its
+ *     depth up to 255 open `(*` (254 inside an algorithm, as are its braces),
+ *     one fewer for each enclosing module, past that its first `*)` ends it
  *   - the look-ahead from `Name ==` to INSTANCE passes comments nested at
  *     most four deep
  */
