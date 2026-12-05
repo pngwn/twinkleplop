@@ -755,23 +755,45 @@ describe("past the state stack", () => {
     }
     return best;
   };
-  const tail = "a b ".repeat(4000);
-  const shapes: Record<string, (depth: number) => string> = {
-    comments: (d) => "(*".repeat(d) + "*)".repeat(d) + tail,
-    comments_in_a_module: (d) => "---- MODULE A ----\n" + "(*".repeat(d) + "*)".repeat(d) + tail,
-    comments_after_prose: (d) =>
+  // the second tail passes a comment at every place a look-ahead reads past one
+  const tails: Record<string, string> = {
+    words: "a b ".repeat(4000),
+    look_ahead_comments: [
+      "f (* c *) g",
+      "f \\* c\n g",
+      "f (* (* c *) *) == 1",
+      "f[x] (* c *) + 1",
+      "x^+ (* c *) y",
+      "a \\oplus (* c *) b (* c *) c",
+      "f == (* c *) g",
+      "I(x) (* c *) == INSTANCE M",
+      "-. (* c *) a (* c *) b",
+      "",
+    ]
+      .join("\n")
+      .repeat(60),
+  };
+  const shapes: Record<string, (depth: number, tail: string) => string> = {
+    comments: (d, tail) => "(*".repeat(d) + "*)".repeat(d) + tail,
+    comments_in_a_module: (d, tail) =>
+      "---- MODULE A ----\n" + "(*".repeat(d) + "*)".repeat(d) + tail,
+    comments_after_prose: (d, tail) =>
       "prose\n---- MODULE A ----\n" + "(*".repeat(d) + "*)".repeat(d) + tail,
-    modules: (d) => "---- MODULE A ----\n".repeat(d) + "====\n".repeat(d) + tail,
-    braces: (d) => "(* --algorithm a {\n" + "{ ".repeat(d) + "} ".repeat(d) + tail,
-    p_syntax_braces: (d) => "(* --algorithm a\nbegin\n" + "{ ".repeat(d) + "} ".repeat(d) + tail,
-    comments_in_an_algorithm: (d) =>
+    modules: (d, tail) => "---- MODULE A ----\n".repeat(d) + "====\n".repeat(d) + tail,
+    braces: (d, tail) => "(* --algorithm a {\n" + "{ ".repeat(d) + "} ".repeat(d) + tail,
+    p_syntax_braces: (d, tail) =>
+      "(* --algorithm a\nbegin\n" + "{ ".repeat(d) + "} ".repeat(d) + tail,
+    comments_in_an_algorithm: (d, tail) =>
       "(* --algorithm a {\n" + "(*".repeat(d) + "*)".repeat(d) + tail,
   };
-  for (const [name, shape] of Object.entries(shapes)) {
-    for (const depth of [256, 300]) {
-      it(`reads the tail after ${depth} nested ${name.replace(/_/g, " ")} in linear time`, () => {
-        expect(time(shape(depth))).toBeLessThan(10 * time(shape(10)) + 10);
-      });
+  for (const [tail_name, tail] of Object.entries(tails)) {
+    for (const [name, shape] of Object.entries(shapes)) {
+      for (const depth of [256, 300]) {
+        const title = `reads a tail of ${tail_name.replace(/_/g, " ")} after ${depth} nested ${name.replace(/_/g, " ")} in linear time`;
+        it(title, () => {
+          expect(time(shape(depth, tail))).toBeLessThan(10 * time(shape(10, tail)) + 10);
+        });
+      }
     }
   }
 });
