@@ -516,4 +516,35 @@ describe("link titles end where the paragraph ends", () => {
   it("a title in a heading ends at a lone cr", () => {
     expect(titles("# [a](/u 't\r#")).toEqual(["'t"]);
   });
+
+  it.each([
+    ['[a](<u "x"> "t") after', '"t"', '<u "x">'],
+    ['[a](<u)> "t") after', '"t"', "<u)>"],
+    ["[a](<u (x)> (t)) after", "(t)", "<u (x)>"],
+    ["[a](<u 'x'>) after", "", "<u 'x'>"],
+    ['[a](<u \\> "x> "t") after', '"t"', '<u \\> "x>'],
+    ['> [a](<u "x"> "t") after', '"t"', '<u "x">'],
+  ])(
+    "an angle bracket destination may hold spaces, quotes and parens (%j)",
+    (input, title, url) => {
+      expect(titles(input).join("")).toBe(title);
+      const close = input.lastIndexOf(")");
+      expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+      expect(
+        get_tokens(input)
+          .filter((t) => t.type === "url")
+          .map((t) => t.match)
+          .join("")
+          .trim(),
+      ).toBe(url);
+    },
+  );
+
+  it.each([
+    ['[a](<u "x" *e*', "*e*"],
+    ["[a](<u) *e*", "*e*"],
+    ['[a](<u <v> "t") *e*', "*e*"],
+  ])("an angle bracket that does not close on its line reads as before (%j)", (input, rest) => {
+    expect(from(input, input.length - rest.length)).toEqual(from(rest, 0));
+  });
 });

@@ -722,4 +722,20 @@ describe("quotes end where they should", () => {
   it("a title in a heading ends at a lone cr", () => {
     expect(titles("# [a](/u 't\r#")).toEqual(["'t"]);
   });
+  it.each([
+    ['[a](<u "x"> "t") after', '"t"'],
+    ['[a](<u)> "t") after', '"t"'],
+    ["[a](<u (x)> (t)) after", "(t)"],
+    ['[a]: <u "x"> "t"', '"t"'],
+    ['# [a](<u "x"> "t") after', '"t"'],
+  ])("an angle bracket destination may hold spaces, quotes and parens (%j)", (input, title) => {
+    expect(titles(input).join("")).toBe(title);
+  });
+
+  it.each([
+    ['[a](<u "x" _e_', "_e_"],
+    ["[a](<u) _e_", "_e_"],
+  ])("an angle bracket that does not close on its line reads as before (%j)", (input, rest) => {
+    expect(from(input, input.length - rest.length)).toEqual(pairs(rest));
+  });
 });
