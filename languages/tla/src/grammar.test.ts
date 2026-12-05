@@ -114,15 +114,27 @@ describe("names", () => {
     expect(of_type(input, "function")).toEqual(["v", "Op"]);
   });
 
-  it("styles primed names and the parts of EXCEPT as variable", () => {
+  it("styles primed names and @ as variable, and the ! of an EXCEPT path as punctuation", () => {
     const input = "x' = [f EXCEPT ![1] = @ + 1, !.a = @]";
-    expect(of_type(input, "variable")).toEqual(["x'", "!", "@", "!", "@"]);
+    expect(of_type(input, "variable")).toEqual(["x'", "@", "@"]);
+    expect(of_type(input, "punctuation")).toEqual(["[", "![", "]", ",", "!.", "]"]);
     expect(of_type("a!!b", "operator")).toEqual(["!!"]);
   });
 
   it("styles record fields after [ or a comma as property", () => {
     const input = "[a |-> 1, b |-> 2,\n (* c *) c ↦ 3]\n[x \\in S |-> x]";
     expect(of_type(input, "property")).toEqual(["a", "b", "c"]);
+  });
+
+  it("styles the fields of a record set as property", () => {
+    expect(of_type("[a : S, b: T,\n c :{1}]", "property")).toEqual(["a", "b", "c"]);
+    expect(of_type("[a :: S] /\\ [a := 1] /\\ [a :> 1]", "property")).toEqual([]);
+  });
+
+  it("keeps the names bound by a quantifier, PICK and LAMBDA plain", () => {
+    const input = "\\A x, y : P /\\ \\E a, b : Q /\\ ∀ c, d : R /\\ \\AA u, v : S";
+    expect(of_type(input, "property")).toEqual([]);
+    expect(of_type("<1>1. PICK x, y : P\nF == LAMBDA a, b : a", "property")).toEqual([]);
   });
 
   it("styles the parameters and name of operator definitions", () => {
@@ -135,6 +147,176 @@ describe("names", () => {
     ]);
     expect(of_type("x^+ == 1\nf ++ g == 2\na (+) b == 3", "function")).toEqual(["^+", "++", "(+)"]);
     expect(of_type("a \\* b == 1", "parameter")).toEqual([]);
+  });
+
+  it("styles prefix and postfix operator definitions", () => {
+    expect(pairs("-. a == 0 - a")).toEqual([
+      ["function", "-."],
+      ["parameter", "a"],
+      ["operator", "=="],
+      ["number", "0"],
+      ["operator", "-"],
+      ["identifier", "a"],
+    ]);
+    expect(of_type("a ^* == 1\nb⁺ ≜ 2\nc ^# == 3", "function")).toEqual(["^*", "⁺", "^#"]);
+    expect(of_type("a ^* == 1\nb⁺ ≜ 2\nc ^# == 3", "parameter")).toEqual(["a", "b", "c"]);
+  });
+
+  it("reads an operator definition only as word, operator, word, ==", () => {
+    const inputs = [
+      "\\A x \\in S : LET y == x IN y",
+      "IF a = b THEN LET c == 1 IN c ELSE 0",
+      "x = LET y == 1 IN y",
+      "ASSUME NEW x \\in S PROVE LET y == x IN y",
+      "a b c + d == 1",
+      "a + b c == 1",
+    ];
+    for (const input of inputs) expect([input, of_type(input, "parameter")]).toEqual([input, []]);
+  });
+
+  it("reads only the operators a module can define as infix definitions", () => {
+    const builtin = [
+      "=",
+      "/=",
+      "#",
+      "/\\",
+      "\\/",
+      "=>",
+      "<=>",
+      "\\equiv",
+      "\\in",
+      "\\notin",
+      "\\subseteq",
+      "\\cup",
+      "\\cap",
+      "\\union",
+      "\\intersect",
+      "\\",
+      "\\X",
+      "\\times",
+      "~>",
+      "-+->",
+      "\\cdot",
+      ":",
+      ".",
+      "∈",
+      "∪",
+      "≠",
+      "∧",
+      "⇒",
+      "⋅",
+      "⇸",
+      "↝",
+      "∉",
+      "⊆",
+      "×",
+      "≡",
+      "⇔",
+    ];
+    for (const op of builtin) {
+      expect([op, of_type(`a ${op} b == 1`, "parameter")]).toEqual([op, []]);
+    }
+    const definable = [
+      "+",
+      "-",
+      "*",
+      "/",
+      "^",
+      "<",
+      ">",
+      "<=",
+      "=<",
+      ">=",
+      "..",
+      "...",
+      "|",
+      "||",
+      "&",
+      "&&",
+      "$",
+      "$$",
+      "??",
+      "%",
+      "%%",
+      "##",
+      "++",
+      "--",
+      "**",
+      "//",
+      "^^",
+      "@@",
+      "!!",
+      "|-",
+      "|=",
+      "-|",
+      "=|",
+      "<:",
+      ":>",
+      ":=",
+      "::=",
+      "(+)",
+      "(-)",
+      "(.)",
+      "(/)",
+      "(\\X)",
+      "\\oplus",
+      "\\o",
+      "\\circ",
+      "\\leq",
+      "\\geq",
+      "\\prec",
+      "\\sqsubseteq",
+      "\\supseteq",
+      "\\subset",
+      "\\wr",
+      "\\star",
+      "\\div",
+      "⊕",
+      "∘",
+      "≤",
+      "≥",
+      "≺",
+      "⊑",
+      "⊇",
+      "⊂",
+      "≀",
+      "⋆",
+      "÷",
+      "‥",
+      "…",
+      "‼",
+      "⁇",
+      "‖",
+      "⊢",
+      "⊨",
+      "⊣",
+      "⫤",
+      "≔",
+      "⩴",
+      "⪯",
+      "⪰",
+    ];
+    for (const op of definable) {
+      expect([op, pairs(`a ${op} b == 1`).slice(0, 3)]).toEqual([
+        op,
+        [
+          ["parameter", "a"],
+          ["function", op],
+          ["parameter", "b"],
+        ],
+      ]);
+    }
+    expect(of_type("a \\ox b == 1\na \\inx b == 1", "parameter")).toEqual([]);
+  });
+
+  it("styles a unicode infix definition as its ascii form", () => {
+    expect(pairs("a ⊕ b ≜ 1")).toEqual([
+      ["parameter", "a"],
+      ["function", "⊕"],
+      ["parameter", "b"],
+      ["operator", "≜"],
+      ["number", "1"],
+    ]);
   });
 
   it("keeps the subscript of WF_ and SF_ a plain name", () => {
@@ -152,6 +334,27 @@ describe("names", () => {
       ["identifier", "A"],
       ["punctuation", ")"],
     ]);
+  });
+
+  it("styles BOOLEAN and STRING as built-in constants", () => {
+    expect(of_type("S == BOOLEAN \\X STRING \\X BOOLEANS", "constant")).toEqual([
+      "BOOLEAN",
+      "STRING",
+    ]);
+  });
+
+  it("styles every reserved word SANY reads as keyword", () => {
+    const words = [
+      "ACTION",
+      "ACTIONS",
+      "TEMPORAL",
+      "TEMPORALS",
+      "MODULE",
+      "LOCAL",
+      "ONLY",
+      "LAMBDA",
+    ];
+    expect(of_type(words.join(" "), "keyword")).toEqual(words);
   });
 
   it("styles keywords only as whole words", () => {
@@ -302,20 +505,44 @@ describe("operators", () => {
     expect(squash(kinds(unicode))).toEqual(squash(kinds(ascii)));
   });
 
-  it("styles [A]_v as one operator", () => {
+  it("reads ]_ and >>_ as operators, and the action and subscript as code", () => {
     expect(pairs("[][Next]_vars")).toEqual([
-      ["operator", "[][Next"],
-      ["operator", "]_vars"],
+      ["operator", "[]"],
+      ["punctuation", "["],
+      ["identifier", "Next"],
+      ["operator", "]_"],
+      ["identifier", "vars"],
+    ]);
+    expect(pairs("[][Next]_<<x, y>>")).toEqual([
+      ["operator", "[]"],
+      ["punctuation", "["],
+      ["identifier", "Next"],
+      ["operator", "]_"],
+      ["punctuation", "<<"],
+      ["identifier", "x"],
+      ["punctuation", ","],
+      ["identifier", "y"],
+      ["punctuation", ">>"],
+    ]);
+    expect(pairs("<><<A>>_v")).toEqual([
+      ["operator", "<>"],
+      ["punctuation", "<<"],
+      ["identifier", "A"],
+      ["operator", ">>_"],
+      ["identifier", "v"],
+    ]);
+    expect(kinds("◇⟨A⟩_v")).toEqual([
+      "operator",
+      "punctuation",
+      "identifier",
+      "operator",
+      "operator",
+      "identifier",
     ]);
     expect(of_type("[a \\* c ]_v", "comment")).toEqual(["\\* c ]_v"]);
-    expect(of_type("[f[x]]_v", "operator")).toEqual([]);
-    expect(pairs('[x\' = "a"]_v')).toEqual([
-      ["punctuation", "["],
-      ["variable", "x'"],
-      ["operator", "="],
-      ["string", '"a"'],
-      ["punctuation", "]"],
-      ["identifier", "_v"],
+    expect(pairs('[x\' = "a"]_v').slice(-2)).toEqual([
+      ["operator", "]_"],
+      ["identifier", "v"],
     ]);
   });
 });
@@ -341,8 +568,26 @@ describe("plus cal", () => {
     expect(of_type("(* --fairness *)", "keyword")).toEqual([]);
   });
 
-  it("leaves an algorithm that starts on a later line a comment", () => {
-    expect(of_type("(*\n--algorithm A\nbegin skip; end algorithm\n*)", "keyword")).toEqual([]);
+  it("finds an algorithm anywhere in a comment, as the translator does", () => {
+    const c = "(*****\n--algorithm A {\n l: x := 1;\n} *)\nInit == 1";
+    expect(of_type(c, "keyword")).toEqual(["--algorithm"]);
+    expect(of_type(c, "label")).toEqual(["l:"]);
+    expect(of_type(c, "function")).toEqual(["Init"]);
+    const p =
+      "(* The algorithm.\n   --fair\n   algorithm B\n variables x = 0;\n begin a: skip;\n end algorithm *)";
+    expect(of_type(p, "keyword")).toEqual([
+      "--fair",
+      "algorithm",
+      "variables",
+      "begin",
+      "skip",
+      "end",
+      "algorithm",
+    ]);
+    expect(of_type(p, "label")).toEqual(["a:"]);
+    expect(of_type("(* x (* y --algorithm C\n l: skip; *) z *) w", "label")).toEqual(["l:"]);
+    expect(of_type("(* x (* y --algorithm C\n l: skip; *) z *) w", "identifier")).toEqual(["w"]);
+    expect(of_type("(* --fairly algorithm *)", "keyword")).toEqual([]);
   });
 
   it("ends at the comment's close even inside nested comments", () => {
@@ -352,6 +597,20 @@ describe("plus cal", () => {
 
   it("does not take an assignment for a label", () => {
     expect(of_type("(* --algorithm A\n  x := 1;\n  y:= 2;\n*)", "label")).toEqual([]);
+  });
+
+  it("finds labels wherever a statement starts", () => {
+    const c = "(* --algorithm A {\n trc : while (TRUE) { l1: x := 1; l2 :y := 2 }\n} *)";
+    expect(of_type(c, "label")).toEqual(["trc :", "l1:", "l2 :"]);
+    const p =
+      "(* --algorithm B\nbegin a: skip;\n  if x then b: skip; else c:+ skip; end if;\n  either d: skip or e:- skip end either;\nend algorithm *)";
+    expect(of_type(p, "label")).toEqual(["a:", "b:", "c:+", "d:", "e:-"]);
+  });
+
+  it("does not take a bound or a field for a label", () => {
+    const c =
+      "(* --algorithm A {\n x := { y : y \\in S }; z := [a : S];\n w := { <<u, v>> : <<u, v>> ∈ T };\n q :: r;\n} *)";
+    expect(of_type(c, "label")).toEqual([]);
   });
 });
 
@@ -383,6 +642,12 @@ describe("stack balance", () => {
     "Op == 1\n",
     "---- MODULE N ----\n====\n",
     "(* --algorithm P\n  l: x := 1;\n*)\n",
+    "(*\n--algorithm P {\n  l: x := 1; { m : skip }\n} *)\n",
+    "-. a == a\n",
+    "a ⊕ b ≜ 1\n",
+    "[a : S, b : T] ",
+    "\\A x, y : x ",
+    "<><<A>>_v ",
   ];
   for (const unit of units) {
     it(`tokenizes the tail after 300 of ${JSON.stringify(unit)}`, () => {

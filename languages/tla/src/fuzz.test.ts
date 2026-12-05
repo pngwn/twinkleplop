@@ -237,6 +237,180 @@ describe("fuzz", () => {
   });
 });
 
+// each pair is one SANY token in its ascii and unicode spelling
+const SYNONYMS: [string, string][] = [
+  ["/\\", "∧"],
+  ["\\/", "∨"],
+  ["~", "¬"],
+  ["\\lnot", "¬"],
+  ["=>", "⇒"],
+  ["<=>", "⇔"],
+  ["\\equiv", "≡"],
+  ["#", "≠"],
+  ["/=", "≠"],
+  ["\\in", "∈"],
+  ["\\notin", "∉"],
+  ["\\subseteq", "⊆"],
+  ["\\cup", "∪"],
+  ["\\cap", "∩"],
+  ["\\X", "×"],
+  ["\\A", "∀"],
+  ["\\E", "∃"],
+  ["==", "≜"],
+  ["[]", "□"],
+  ["<>", "◇"],
+  ["~>", "↝"],
+  ["-+->", "⇸"],
+  ["->", "→"],
+  ["<-", "←"],
+  ["|->", "↦"],
+  ["<<", "⟨"],
+  [">>", "⟩"],
+  [">>_", "⟩_"],
+  ["::", "∷"],
+  ["<=", "≤"],
+  ["=<", "≤"],
+  ["\\leq", "≤"],
+  [">=", "≥"],
+  ["\\oplus", "⊕"],
+  ["(+)", "⊕"],
+  ["(-)", "⊖"],
+  ["(\\X)", "⊗"],
+  ["\\o", "∘"],
+  ["\\cdot", "⋅"],
+  ["\\div", "÷"],
+  ["\\sqsubseteq", "⊑"],
+  ["\\prec", "≺"],
+  ["\\preceq", "⪯"],
+  ["..", "‥"],
+  ["...", "…"],
+  [":=", "≔"],
+  ["::=", "⩴"],
+  ["!!", "‼"],
+  ["??", "⁇"],
+  ["||", "‖"],
+  ["|-", "⊢"],
+  ["|=", "⊨"],
+  ["-|", "⊣"],
+  ["=|", "⫤"],
+  ["^+", "⁺"],
+];
+const NEUTRAL = [
+  "a",
+  "b",
+  "Op",
+  " ",
+  " ",
+  "\n",
+  "1",
+  "(",
+  ")",
+  "[",
+  "]",
+  ",",
+  ":",
+  "'",
+  "@",
+  "x'",
+  "f",
+  "S",
+  "TRUE",
+];
+
+// one kind per piece, from the kinds of its characters
+function piece_kinds(pieces: string[]) {
+  const input = pieces.join("");
+  const kinds = new Array<string>(input.length).fill("plain");
+  const result = core_tokenize(input, grammar);
+  for (let t = 0; t < result.tokens.length; t += 3) {
+    for (let k = result.tokens[t + 1]; k < result.tokens[t + 2]; k++) {
+      kinds[k] = result.token_types[result.tokens[t]];
+    }
+  }
+  let at = 0;
+  return pieces.map((p) => {
+    const set = [...new Set(kinds.slice(at, (at += p.length)).filter((_, i) => p[i].trim()))];
+    return set.join("+");
+  });
+}
+
+describe("unicode", () => {
+  it("styles every unicode token as its ascii spelling, in any context", () => {
+    for (let seed = 1; seed <= 400; seed++) {
+      const rand = random(seed);
+      const ascii: string[] = [];
+      const unicode: string[] = [];
+      for (let i = 0; i < 2 + (seed % 24); i++) {
+        if (rand() < 0.4) {
+          const [a, u] = SYNONYMS[Math.floor(rand() * SYNONYMS.length)];
+          ascii.push(a);
+          unicode.push(u);
+        } else {
+          const n = NEUTRAL[Math.floor(rand() * NEUTRAL.length)];
+          ascii.push(n);
+          unicode.push(n);
+        }
+        // a space keeps two pieces from reading as one longer token
+        ascii.push(" ");
+        unicode.push(" ");
+      }
+      expect([seed, ascii.join(""), piece_kinds(unicode)]).toEqual([
+        seed,
+        ascii.join(""),
+        piece_kinds(ascii),
+      ]);
+    }
+  });
+});
+
+describe("plus cal", () => {
+  const PROSE = [
+    "The",
+    "algorithm",
+    "below",
+    "x",
+    "=",
+    "1",
+    ".",
+    "{",
+    "}",
+    "\\*",
+    "a:",
+    "*",
+    "-",
+    "(",
+    ")",
+  ];
+  const P =
+    "--algorithm P\nvariables x = 0;\nbegin\n  l1: x := 1;\n  if x then l2: skip; end if;\nend algorithm";
+  const C = "--fair algorithm C {\n  variables x = 0;\n  { l1: x := 1; l2 : while (TRUE) skip }\n}";
+
+  it("finds an algorithm anywhere in a comment, in both syntaxes", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const rand = random(seed);
+      const prose = () => {
+        let out = "";
+        for (let i = Math.floor(rand() * 12); i > 0; i--) {
+          out += PROSE[Math.floor(rand() * PROSE.length)];
+          out += ["", " ", "\n", "\r\n", "\t"][Math.floor(rand() * 5)];
+        }
+        return out;
+      };
+      const algorithm = seed % 2 ? P : C;
+      const input = `(*${prose()} ${algorithm} ${prose()}*)\nInit == TRUE`;
+      const labels = [];
+      const result = core_tokenize(input, grammar);
+      for (let t = 0; t < result.tokens.length; t += 3) {
+        const text = input.slice(result.tokens[t + 1], result.tokens[t + 2]);
+        if (result.token_types[result.tokens[t]] === "label") labels.push(text.replace(/\s/g, ""));
+      }
+      expect([seed, input, labels]).toEqual([seed, input, ["l1:", "l2:"]]);
+      const n = result.tokens.length;
+      expect(result.token_types[result.tokens[n - 9]]).toBe("function");
+    }
+  });
+});
+
 describe("linear time", () => {
   const units = {
     module: '---- MODULE M ----\nInit == x = <<1, "a">> /\\ y\' = [f EXCEPT ![1] = @]\n====\n',
@@ -252,6 +426,13 @@ describe("linear time", () => {
     plus_cal: "(* --algorithm A\nl: x := 1;\n*)\n",
     dashes: "-------- ",
     symbols: "a +-*/<>=|& ",
+    plus_cal_late: "(*\nx\n--algorithm A {\n l: x := 1; { m : skip }\n} *)\n",
+    fair_spaces: "(* --fair            --fair\n *)",
+    algorithm_parts: "(* --algorith --algorith --fai *)",
+    labels: "(* --algorithm A { a: b: c : { d : { *)",
+    record_sets: "[a : [b : [c : S, d : T], e :",
+    infix_definitions: "a \\oplus b == 1\na ⊕ b ≜ c + d ^+ -. ",
+    actions_open: "[][[[A]_<<<<B>>_",
   };
   for (const [name, unit] of Object.entries(units)) {
     it(`grows linearly on ${name}`, () => {
