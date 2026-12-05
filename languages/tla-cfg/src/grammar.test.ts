@@ -55,6 +55,23 @@ describe("TLC config grammar", () => {
     expect(of_type("CONSTANTS a!b c", "constant")).toEqual([]);
   });
 
+  // ModelConfig reads the file with SANY's tokenizer, which skips line ends
+  // and comments between any two tokens
+  it("styles a left side as constant past line ends and comments", () => {
+    for (const eol of ["\n", "\r\n", "\r"]) {
+      const input = `CONSTANTS${eol}N${eol}= 3${eol}Op (* c *)${eol}<- Impl${eol}x \\* d${eol}  = 1`;
+      expect([eol, of_type(input, "constant")]).toEqual([eol, ["N", "Op", "x"]]);
+      const path = `CONSTANTS a${eol}!${eol}b (* c *) ! (* d *) c${eol}= 1 F${eol}(1)${eol}(* e *) = 2`;
+      expect([eol, of_type(path, "constant").join("")]).toEqual([eol, "a!b!cF"]);
+      expect([eol, of_type(path, "comment")]).toEqual([
+        eol,
+        ["(* c ", "*)", "(* d ", "*)", "(* e ", "*)"],
+      ]);
+    }
+    expect(of_type("INIT Init\nNEXT Next\nCONSTANTS a ! b\nc = 1", "constant")).toEqual(["c"]);
+    expect(of_type("CONSTANTS a ! b\n(* c *) ! d e = 1", "identifier")).toEqual(["a", "b", "d"]);
+  });
+
   it("styles the name of an operator given values by argument as constant", () => {
     const input = 'CONSTANTS F(1, "x") = 2  G ({1, 2}) = {3}  H(a, b) = c';
     expect(of_type(input, "constant")).toEqual(["F", "G", "H"]);

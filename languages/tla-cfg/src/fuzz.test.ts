@@ -141,6 +141,10 @@ describe("linear time", () => {
     paths: "a!",
     open_args: "F(a, ",
     nested_args: "F(",
+    line_gaps: "a\n\n",
+    comment_gaps: "a (* c *) \\* d\n",
+    path_gaps: "a\n! (* c *) \\* d\n",
+    deep_comment_gaps: "a ! (* (* c *) *) ",
   };
   for (const [name, unit] of Object.entries(units)) {
     it(`grows linearly on ${name}`, () => {
