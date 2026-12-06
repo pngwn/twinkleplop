@@ -470,6 +470,15 @@ describe("linear time", () => {
     stars: "*",
     backslashes: "\\",
     non_ascii: "é ü 😀 ",
+    closing_braces_in_brackets_after_colons: "a:b(}",
+    closing_braces_in_lookups_after_colons: "a:b[}",
+    closing_braces_in_mixin_args: ".m(}\n",
+    closing_braces_in_variable_values: "@x: f(}",
+    escapes_in_mixin_calls: ".m \\}",
+    interpolations_in_mixin_calls: ".m @{}",
+    braces_in_open_brackets_after_colons: "e:({",
+    open_mixin_args_in_blocks: "{.(",
+    comment_openers_after_strings_in_urls: 'a:url("x"/*);',
   };
   // runs that need text around them, [before, unit, after]
   const framed: Record<string, [string, string, string]> = {
@@ -494,6 +503,7 @@ describe("linear time", () => {
     strings_in_brackets: ["x { a: (", "'b' ", ") }"],
     urls_in_brackets: ["x { a: (", "url(b) ", ") }"],
     long_custom_value: ["x { --a: ", "{ b ", "}"],
+    closing_braces_after_open_brackets: [".x {", "b: f(\n}", ""],
   };
   // a run of units starts after 300 of them, so a unit that nests is past the
   // first 256 states at every size, and the reads it adds are compared
@@ -514,6 +524,71 @@ describe("linear time", () => {
       expect(sixteen / one).toBeLessThan(16.5);
     });
   }
+});
+
+// any run of a unit made of random pieces takes reads in proportion to its
+// length, so no shape the fixed units miss makes a statement read the text
+// after it again
+describe("linear time on random units", () => {
+  // what opens, closes or ends something, and a word and a name
+  const signs = [
+    ...["a", "b-c", ".m", "#n", "@x", "@{", "url(", ":", ";", ",", "!", "&", "~"],
+    ...["(", ")", "[", "]", "{", "}", '"', "'", "`", "\\", "//", "/*", "*/", "\n", " "],
+  ];
+  it("grows linearly on 1500 seeded units", () => {
+    for (let seed = 1; seed <= 1500; seed++) {
+      const rand = random(seed);
+      const unit = generate(rand, 1 + Math.floor(rand() * 6), signs);
+      const one = steps(unit.repeat(64));
+      const eight = steps(unit.repeat(512));
+      expect([seed, unit, eight / one < 9]).toEqual([seed, unit, true]);
+    }
+  });
+});
+
+// the statement look-ahead decides by where a statement ends, so it must read
+// no further than the states it picks: the first character they read back at
+// a statement level, in its block or one it opens. reading further would read
+// the next statement's text once for each statement before it
+const LEVELS = new Set(["stylesheet", "block"].map((name) => grammar.states.get(name)));
+const statement_spans = (input: string) => {
+  const spans: { start: number; ahead: number; end: number }[] = [];
+  let open: { start: number; ahead: number; end: number } | undefined;
+  let scanning = false;
+  let at_level = false;
+  class Spans extends TokenizerIntrospector {
+    before_char(event: Parameters<TokenizerIntrospector["before_char"]>[0]) {
+      const level = LEVELS.has(event.current_state);
+      if (event.probe_mode) {
+        if (!scanning && at_level) {
+          open = { start: event.pos, ahead: event.pos, end: input.length };
+          spans.push(open);
+          scanning = true;
+        }
+        if (scanning) open!.ahead = Math.max(open!.ahead, event.pos);
+      } else {
+        scanning = false;
+        if (open && open.end === input.length && level && event.pos > open.start) {
+          open.end = event.pos;
+        }
+      }
+      at_level = !event.probe_mode && level;
+    }
+  }
+  core_tokenize(input, grammar, new Spans({ collect_history: false }));
+  return spans;
+};
+
+describe("the statement look-ahead", () => {
+  it("reads no further than the states it picks, on 3000 seeded inputs", () => {
+    for (let seed = 1; seed <= 3000; seed++) {
+      const rand = random(seed);
+      const input = generate(rand, 2 + Math.floor(rand() * 40));
+      for (const { start, ahead, end } of statement_spans(input)) {
+        expect([seed, input, start, ahead <= end + 1]).toEqual([seed, input, start, true]);
+      }
+    }
+  });
 });
 
 // a look-ahead passes an escape in a bounded number of reads, whatever

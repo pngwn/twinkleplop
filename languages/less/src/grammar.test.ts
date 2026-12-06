@@ -498,6 +498,42 @@ describe("values", () => {
     ]);
   });
 
+  it("reads a name right before `(` as a call, as less.js reads `each()`", () => {
+    expect(of_type("each(@l, { a: b });", "function")).toEqual(["each"]);
+    expect(of_type(".x { each(@l, { a: b }); }", "selector")).toEqual([]);
+    expect(of_type(".x { each(@l, { a: b }); }", "property")).toEqual(["a"]);
+  });
+
+  it("ends an unclosed `(` in a selector or a prelude at its block", () => {
+    expect(of_type(".a:not( { b: c }\n.d { e: f }", "selector_class")).toEqual([".a", ".d"]);
+    expect(of_type("@media (x { a{b:c} }\n.d{e:f}", "selector_class")).toEqual([".d"]);
+    expect(of_type("& ( { b: c }\n.d { e: f }", "selector_class")).toEqual([".d"]);
+  });
+
+  it("ends a declaration at a `}` after an unclosed `(`", () => {
+    expect(of_type(".x { b: f(\n}\n.y { c: d }", "property")).toEqual(["b", "c"]);
+    expect(of_type(".x { b: f(\n}\n.y { c: d }", "selector_pseudo")).toEqual([]);
+  });
+
+  it("reads `~` before a string in an attribute selector", () => {
+    expect(pairs('[class^=~"x"] {}').slice(0, 5)).toEqual([
+      ["punctuation", "["],
+      ["attribute", "class"],
+      ["operator", "^="],
+      ["operator", "~"],
+      ["string", '"x"'],
+    ]);
+  });
+
+  it("reads an old IE `progid:` filter as one call, as less.js does", () => {
+    const filter = ".a { filter: progid:DXImageTransform.Microsoft.gradient(enabled=false); }";
+    expect(of_type(filter, "function")).toEqual(["progid:DXImageTransform.Microsoft.gradient"]);
+  });
+
+  it("reads a class in an at-rule's brackets as a class", () => {
+    expect(of_type("@scope (.a) to (.b) { c { d: e } }", "selector_class")).toEqual([".a", ".b"]);
+  });
+
   it("ends a `//` comment at a line feed only", () => {
     expect(of_type("// a\rb\nc {}", "comment")).toEqual(["// a\rb"]);
   });
