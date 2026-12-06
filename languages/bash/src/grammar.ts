@@ -592,7 +592,7 @@ export default define_grammar({
         match('"', TOKENS.string, leave()),
         // recognized backslash escapes per the manual: \$ \` \" \\ \<newline>.
         // other backslash sequences are literal per bash semantics.
-        match(["\\$", "\\`", '\\"', "\\\\", "\\\n"], TOKENS.string_escape),
+        match(["\\$", "\\`", '\\"', "\\\\", "\\\r\n", "\\\n"], TOKENS.string_escape),
         // expansions inside the string. `$'` and `$"` quote nothing here,
         // so `"a$"` is a `$` and the closing quote, not a new string, and a
         // `$` that starts no expansion is string text, but before `[` it
