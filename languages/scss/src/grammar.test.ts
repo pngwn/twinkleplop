@@ -563,6 +563,29 @@ describe("expressions", () => {
     expect(of_type(".a { b:url(#c) { d: e } }", "property")).toEqual(["d"]);
   });
 
+  // dart-sass reads `url(` in any case, a call to `URL(` read `//` in it as a
+  // comment that took the rest of the stylesheet
+  it("reads `url(` in any case", () => {
+    expect(pairs("$a: URL(data:a;b) uRl(c);").slice(2)).toEqual([
+      ["function", "URL"],
+      ["punctuation", "("],
+      ["string", "data:a;b"],
+      ["punctuation", ")"],
+      ["function", "uRl"],
+      ["punctuation", "("],
+      ["string", "c"],
+      ["punctuation", ");"],
+    ]);
+    expect(of_type("x{h: URL(//x);} y{z:1}", "property")).toEqual(["h", "z"]);
+    expect(of_type("x{h:URL(//x);} y{z:1}", "property")).toEqual(["h", "z"]);
+    expect(of_type("x{h:b Url(//x);} y{z:1}", "property")).toEqual(["h", "z"]);
+    expect(of_type(".x { a:Url(#c) { d: e } }", "property")).toEqual(["d"]);
+    expect(of_type("$a: url(#{URL(//x)});", "comment")).toEqual([]);
+    expect(of_type(".x{a:b url(#{URL(//x)}); c:d}", "property")).toEqual(["a", "c"]);
+    expect(of_type(".x{a:b url(#{url(#{URL(x)})}); c:d}", "property")).toEqual(["a", "c"]);
+    expect(of_type("a:URL(//x) { b: c }", "comment")).toEqual([]);
+  });
+
   // a url's look-ahead passes a string in its interpolation, so a `}` in the
   // string ends nothing
   it("reads a url whose interpolation holds a string with a brace as a url", () => {
