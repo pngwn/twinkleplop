@@ -543,6 +543,42 @@ describe("at-rules", () => {
     ]);
   });
 
+  // dart-sass's importArgument reads a media query after a quoted url or a
+  // url(), and reads an unquoted url to a comma or the line end
+  it("reads an @import's media query after a quoted url", () => {
+    expect(pairs('@import "a" screen and (min-width: 1px), print')).toEqual([
+      ["keyword", "@import"],
+      ["string", '"a"'],
+      ["keyword", "screen"],
+      ["keyword", "and"],
+      ["punctuation", "("],
+      ["property", "min-width"],
+      ["punctuation", ":"],
+      ["number", "1"],
+      ["unit", "px"],
+      ["punctuation", ")"],
+      ["punctuation", ","],
+      ["keyword", "print"],
+    ]);
+    expect(pairs("@import url(a.css) print")).toEqual([
+      ["keyword", "@import"],
+      ["function", "url"],
+      ["punctuation", "("],
+      ["string", "a.css"],
+      ["punctuation", ")"],
+      ["keyword", "print"],
+    ]);
+    expect(pairs("@import 'a', b c, 'd' e")).toEqual([
+      ["keyword", "@import"],
+      ["string", "'a'"],
+      ["punctuation", ","],
+      ["string", "b c"],
+      ["punctuation", ","],
+      ["string", "'d'"],
+      ["keyword", "e"],
+    ]);
+  });
+
   it("reads CSS at-rules with Sass expressions in their preludes", () => {
     expect(pairs("@media screen and (min-width: $a + 1px)\n  .b\n    c: d").slice(0, 10)).toEqual([
       ["keyword", "@media"],
