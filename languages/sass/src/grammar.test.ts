@@ -390,7 +390,7 @@ describe("declarations and style rules", () => {
       ["css_variable", "--a"],
       ["punctuation", ":"],
       ["identifier", "b"],
-      ["identifier", "c"],
+      ["identifier", "$c"],
       ["operator", "//"],
       ["identifier", "d"],
     ]);
