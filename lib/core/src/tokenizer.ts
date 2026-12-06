@@ -60,8 +60,16 @@ function is_identifier_char(char_code: number): boolean {
 // several microseconds to allocate. that was most of the fixed cost of a
 // call on short inputs, so the state stack is reused. a pool rather than one
 // shared stack keeps a nested call safe. every read is below stack_ptr, so
-// stale contents from an earlier call are never seen.
+// stale contents from an earlier call are never seen. a push past the end
+// doubles the stack, and only a stack of the first size goes back to the pool
+const STACK_SLOTS = 256;
 const stack_pool: Uint16Array[] = [];
+
+function grow_stack(stack: Uint16Array): Uint16Array {
+  const grown = new Uint16Array(stack.length * 2);
+  grown.set(stack);
+  return grown;
+}
 
 function scratch_token_buffer(slots: number): Uint32Array {
   if (slots <= scratch_tokens.length) return scratch_tokens;
@@ -117,7 +125,7 @@ export function tokenize(
   const tokens = introspector === null ? scratch_token_buffer(len * 3) : new Uint32Array(len * 3);
   let token_count = 0;
 
-  const state_stack = stack_pool.pop() ?? new Uint16Array(256);
+  let state_stack = stack_pool.pop() ?? new Uint16Array(STACK_SLOTS);
   let stack_ptr = 0;
   let current_state = 0;
 
@@ -169,6 +177,7 @@ export function tokenize(
       const fallback_state = probe_fallbacks?.get(current_state);
       if (fallback_state !== undefined) {
         pos = probe_entry.pos;
+        if (probe_entry.stack_ptr === state_stack.length) state_stack = grow_stack(state_stack);
         state_stack[probe_entry.stack_ptr] = probe_entry.state;
         stack_ptr = probe_entry.stack_ptr + 1;
         // INTROSPECTION_START
@@ -551,6 +560,7 @@ export function tokenize(
         }
 
         if (stack_op === 1) {
+          if (stack_ptr === state_stack.length) state_stack = grow_stack(state_stack);
           state_stack[stack_ptr++] = current_state;
           const prev_state = current_state;
           current_state = transition;
@@ -663,6 +673,7 @@ export function tokenize(
           // if the successful transition was a push, we need to handle it
           if (stack_op === 1) {
             // push the saved entry state onto stack
+            if (stack_ptr === state_stack.length) state_stack = grow_stack(state_stack);
             state_stack[stack_ptr++] = probe_entry.state;
           }
 
@@ -879,6 +890,7 @@ export function tokenize(
 
         // handle state transitions (same as ASCII path)
         if (stack_op === 1) {
+          if (stack_ptr === state_stack.length) state_stack = grow_stack(state_stack);
           state_stack[stack_ptr++] = current_state;
           const prev_state = current_state;
           current_state = transition;
@@ -981,7 +993,10 @@ export function tokenize(
           // rewind to where the probe opened and keep the state it resolved to
           pos = probe_entry.pos;
           stack_ptr = probe_entry.stack_ptr;
-          if (stack_op === 1) state_stack[stack_ptr++] = probe_entry.state;
+          if (stack_op === 1) {
+            if (stack_ptr === state_stack.length) state_stack = grow_stack(state_stack);
+            state_stack[stack_ptr++] = probe_entry.state;
+          }
           // INTROSPECTION_START
           if (INTROSPECTION && introspector) {
             introspector.exit_probe_mode({
@@ -1135,6 +1150,7 @@ export function tokenize(
 
         // handle state transitions (same as ASCII path).
         if (stack_op === 1) {
+          if (stack_ptr === state_stack.length) state_stack = grow_stack(state_stack);
           state_stack[stack_ptr++] = current_state;
           const prev_state = current_state;
           current_state = transition;
@@ -1236,7 +1252,10 @@ export function tokenize(
           // rewind to where the probe opened and keep the state it resolved to
           pos = probe_entry.pos;
           stack_ptr = probe_entry.stack_ptr;
-          if (stack_op === 1) state_stack[stack_ptr++] = probe_entry.state;
+          if (stack_op === 1) {
+            if (stack_ptr === state_stack.length) state_stack = grow_stack(state_stack);
+            state_stack[stack_ptr++] = probe_entry.state;
+          }
           // INTROSPECTION_START
           if (INTROSPECTION && introspector) {
             introspector.exit_probe_mode({
@@ -1303,7 +1322,7 @@ export function tokenize(
   }
   // INTROSPECTION_END
 
-  stack_pool.push(state_stack);
+  if (state_stack.length === STACK_SLOTS) stack_pool.push(state_stack);
 
   // return token_types by reference. reclassifiers that mutate the array
   // (promote_by_text_set, interface_member_promoter, class_name_promoter,

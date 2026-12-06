@@ -1,5 +1,5 @@
 {
-  "corpus_hash": "3fe43ab8623e1e90",
+  "corpus_hash": "f9625dd9651b15a8",
   "generated_from": "bin/build-corpus.mjs",
   "entries": [
     {
@@ -375,6 +375,21 @@
         "numbers.rs",
         "operators.rs",
         "strings.rs"
+      ]
+    },
+    {
+      "family": "fixtures",
+      "lang": "scss",
+      "file": "scss.scss",
+      "bytes": 4317,
+      "lines": 227,
+      "hash": "7fa4130f5ced9cc0",
+      "sources": [
+        "control.scss",
+        "css.scss",
+        "interpolation.scss",
+        "modules.scss",
+        "nesting.scss"
       ]
     },
     {
@@ -762,6 +777,17 @@
     },
     {
       "family": "micro",
+      "lang": "scss",
+      "file": "scss.scss",
+      "bytes": 991,
+      "lines": 62,
+      "hash": "0bec74ed958c3788",
+      "sources": [
+        "lib/_site/src/lib/explore/demos/scss.scss"
+      ]
+    },
+    {
+      "family": "micro",
       "lang": "shellsession",
       "file": "shellsession.sh-session",
       "bytes": 649,
@@ -1071,6 +1097,28 @@
       "hash": "ca30b92dd1b52c56",
       "sources": [
         "corpus/seed/rust/pipeline.rs"
+      ]
+    },
+    {
+      "family": "real",
+      "lang": "scss",
+      "file": "site-header.scss",
+      "bytes": 8767,
+      "lines": 388,
+      "hash": "0e2dae3fa56661f7",
+      "sources": [
+        "corpus/seed/scss/site-header.scss"
+      ]
+    },
+    {
+      "family": "real",
+      "lang": "scss",
+      "file": "theme-functions.scss",
+      "bytes": 8943,
+      "lines": 292,
+      "hash": "94c720b35a8ee7a4",
+      "sources": [
+        "corpus/seed/scss/theme-functions.scss"
       ]
     },
     {
@@ -1407,6 +1455,17 @@
       "hash": "8cd5f4b04ff68607",
       "sources": [
         "2 distinct sources cycled to ~200k"
+      ]
+    },
+    {
+      "family": "scale",
+      "lang": "scss",
+      "file": "scss.scss",
+      "bytes": 202614,
+      "lines": 8417,
+      "hash": "0eb8b007bb0dec53",
+      "sources": [
+        "3 distinct sources cycled to ~200k"
       ]
     },
     {
@@ -2159,6 +2218,39 @@
     },
     {
       "family": "sized",
+      "lang": "scss",
+      "file": "scss.large.scss",
+      "bytes": 97783,
+      "lines": 4200,
+      "hash": "3660010040cd86b9",
+      "sources": [
+        "large tier, target ~100KB, 18 unit(s) cycled from 4 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "scss",
+      "file": "scss.medium.scss",
+      "bytes": 14139,
+      "lines": 682,
+      "hash": "c7af5f4a20ab7793",
+      "sources": [
+        "medium tier, target ~10KB, 3 unit(s) cycled from 4 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "scss",
+      "file": "scss.small.scss",
+      "bytes": 1011,
+      "lines": 63,
+      "hash": "b4d7ba64c9c6d864",
+      "sources": [
+        "small tier, target ~1KB, 1 unit(s) cycled from 4 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
       "lang": "shellsession",
       "file": "shellsession.large.sh-session",
       "bytes": 99487,
@@ -2628,6 +2720,17 @@
       "hash": "1a4505ab4bee9995",
       "sources": [
         "https://github.com/shikijs/textmate-grammars-themes@45e292ef67d3 samples/rust.sample"
+      ]
+    },
+    {
+      "family": "upstream",
+      "lang": "scss",
+      "file": "scss.scss",
+      "bytes": 224,
+      "lines": 18,
+      "hash": "73dff11477d32655",
+      "sources": [
+        "https://github.com/shikijs/textmate-grammars-themes@45e292ef67d3 samples/scss.sample"
       ]
     },
     {

@@ -1,0 +1,46 @@
+@charset "UTF-8";
+@import "reset", "grid";
+@import url("https://fonts.example.com/css?family=Inter");
+
+:root {
+  --brand: #ff3e00;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
+  font-display: swap;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  50% { opacity: .5; }
+  to { transform: rotate(360deg); }
+}
+
+@supports (display: grid) and (not (display: inline-grid)) {
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
+}
+
+@media screen and (min-width: 768px), print {
+  body { font-size: 1.125em !important; }
+}
+
+@layer base, components;
+
+*,
+*::before {
+  box-sizing: border-box;
+}
+
+#main > .content a[href^='http'] {
+  color: var(--brand, #333);
+  margin: -1px auto 0 -0.5em;
+  transition: color .2s ease-in-out;
+  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
+}
+
+.md\:flex { display: flex; }
+/* a block
+   comment */

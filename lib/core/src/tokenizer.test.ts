@@ -343,6 +343,51 @@ describe("tokenize - state transitions", () => {
 });
 
 describe("tokenize - edge cases", () => {
+  // the state stack started with 256 slots, and a pop past them landed in no
+  // state, so the text after deep nesting read as if at the top
+  test("returns to each state after 600 nested pushes", () => {
+    const grammar: Grammar = {
+      name: "test",
+      states: {
+        root: {
+          rules: [
+            { match: "(", token: "open", state: "paren" },
+            { range: ["a", "z"], token: "outer" },
+          ],
+        },
+        paren: {
+          rules: [
+            { match: "(", token: "open", state: "paren" },
+            { match: "[", token: "open", state: "bracket" },
+            { match: ")", token: "close", exit: true },
+            { range: ["a", "z"], token: "in_paren" },
+          ],
+        },
+        bracket: {
+          rules: [
+            { match: "(", token: "open", state: "paren" },
+            { match: "[", token: "open", state: "bracket" },
+            { match: "]", token: "close", exit: true },
+            { range: ["a", "z"], token: "in_bracket" },
+          ],
+        },
+      },
+    };
+    const compiled = compile(grammar);
+    const input = "([".repeat(300) + "a]b)".repeat(300) + "c";
+    const letters = get_tokens(tokenize(input, compiled))
+      .map((token) => token.type)
+      .filter((type) => type !== "open" && type !== "close");
+    expect(letters).toEqual([...Array(300).fill(["in_bracket", "in_paren"]).flat(), "outer"]);
+    // a later call starts from an empty stack
+    expect(get_tokens(tokenize("(a)b", compiled)).map((token) => token.type)).toEqual([
+      "open",
+      "in_paren",
+      "close",
+      "outer",
+    ]);
+  });
+
   test("handles long input without overflow", () => {
     const grammar: Grammar = {
       name: "test",
