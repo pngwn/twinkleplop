@@ -84,8 +84,6 @@
  *   - the statement look-ahead passes two levels of `#{}` in a name, a
  *     deeper nest decides as if the interpolation closed
  *   - a word before a line end inside brackets is not taken for a map key
- *   - a `//` comment line between `!` and `important` ends the statement,
- *     where Sass reads on to `important`
  *   - a `--name:` inside a top-level control rule, `@media`, `@supports` or
  *     `@at-root` reads as a declaration, which dart-sass reads as a style
  *     rule
@@ -984,32 +982,37 @@ export default define_grammar({
     variable_ref: word_state(TOKENS.variable),
     // spaces, comments and line ends may come between `!` and `important`,
     // as dart-sass's _importantExpression reads it. a line end goes on only
-    // where `important` follows it, else it ends the statement
+    // where `important` follows it past spaces and comments, else it ends
+    // the statement
     flag: {
       rules: [
         on(BLANK),
-        BLOCK_COMMENT,
+        ...COMMENTS,
         match(LETTER, TOKENS.keyword, goto("flag_word")),
         on(LINE_END, goto("flag_line_end")),
         fallback(leave()),
       ],
     },
     // the probe is entered sideways, so at the input's end its fallback goes
-    // on above `flag` and reads the blank rest of the input
-    flag_line_end: probe("flag_trailing", [
+    // on above `flag`. only spaces and comments are left then, and the lines
+    // read them as they do after a statement, so none is passed twice
+    flag_line_end: probe("line_0", [
       on(SPACE),
+      on("/*", goto("flag_line_end_comment")),
+      on("//", goto("flag_line_end_line")),
       { match: ["important"], boundary: true, ...goto("flag_lines") },
       fallback(goto("operand_done")),
     ]),
+    flag_line_end_comment: probe("line_0", [on("*/", goto("flag_line_end"))]),
+    flag_line_end_line: probe("line_0", [on(LINE_END, goto("flag_line_end"))]),
     flag_lines: {
       rules: [
         on(SPACE),
-        BLOCK_COMMENT,
+        ...COMMENTS,
         match(LETTER, TOKENS.keyword, goto("flag_word")),
         fallback(leave()),
       ],
     },
-    flag_trailing: { rules: [on(SPACE), fallback(leave())] },
     flag_word: { rules: [match(LETTER, TOKENS.keyword), fallback(leave())] },
     // `#` and a name, as dart-sass's _hashExpression reads it: a digit after
     // `#` starts a hex color, and a name is one when it is three, four, six
