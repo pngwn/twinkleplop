@@ -292,294 +292,390 @@ a{color:red;b:hover{x:y}}
 
 
 // ---- unit 3 ----
-// From twbs/bootstrap v5.3.3, scss/_navbar.scss.
-// Copyright (c) 2011-2024 The Bootstrap Authors. MIT License.
-// Navbar
-//
-// Provide a static navbar from which we expand to create full-width, fixed, and
-// other navbar variations.
+// Site header: logo, primary links, a search field and a menu button that
+// takes over below the `md` breakpoint. Colours come from custom properties
+// so a dark section can restyle the header without a second stylesheet.
 
-.navbar {
-  // scss-docs-start navbar-css-vars
-  --#{$prefix}navbar-padding-x: #{if($navbar-padding-x == null, 0, $navbar-padding-x)};
-  --#{$prefix}navbar-padding-y: #{$navbar-padding-y};
-  --#{$prefix}navbar-color: #{$navbar-light-color};
-  --#{$prefix}navbar-hover-color: #{$navbar-light-hover-color};
-  --#{$prefix}navbar-disabled-color: #{$navbar-light-disabled-color};
-  --#{$prefix}navbar-active-color: #{$navbar-light-active-color};
-  --#{$prefix}navbar-brand-padding-y: #{$navbar-brand-padding-y};
-  --#{$prefix}navbar-brand-margin-end: #{$navbar-brand-margin-end};
-  --#{$prefix}navbar-brand-font-size: #{$navbar-brand-font-size};
-  --#{$prefix}navbar-brand-color: #{$navbar-light-brand-color};
-  --#{$prefix}navbar-brand-hover-color: #{$navbar-light-brand-hover-color};
-  --#{$prefix}navbar-nav-link-padding-x: #{$navbar-nav-link-padding-x};
-  --#{$prefix}navbar-toggler-padding-y: #{$navbar-toggler-padding-y};
-  --#{$prefix}navbar-toggler-padding-x: #{$navbar-toggler-padding-x};
-  --#{$prefix}navbar-toggler-font-size: #{$navbar-toggler-font-size};
-  --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-light-toggler-icon-bg)};
-  --#{$prefix}navbar-toggler-border-color: #{$navbar-light-toggler-border-color};
-  --#{$prefix}navbar-toggler-border-radius: #{$navbar-toggler-border-radius};
-  --#{$prefix}navbar-toggler-focus-width: #{$navbar-toggler-focus-width};
-  --#{$prefix}navbar-toggler-transition: #{$navbar-toggler-transition};
-  // scss-docs-end navbar-css-vars
+@use "sass:map";
+@use "sass:math";
+@use "theme-functions" as theme;
+@forward "theme-functions" show rem, space, on;
 
-  position: relative;
-  display: flex;
-  flex-wrap: wrap; // allow us to do the line break for collapsing content
-  align-items: center;
-  justify-content: space-between; // space out brand from logo
-  padding: var(--#{$prefix}navbar-padding-y) var(--#{$prefix}navbar-padding-x);
-  @include gradient-bg();
+$header-height: 4rem !default;
+$header-gap: theme.space(3) !default;
+$header-collapse-at: "md" !default;
+$header-shadow: 0 1px 0 rgba(0, 0, 0, 0.08), 0 4px 12px -6px rgba(0, 0, 0, 0.12) !default;
+$header-z: 100 !default;
+$enable-sticky-header: true !default;
+$enable-dark-header: true !default;
 
-  // Because flex properties aren't inherited, we need to redeclare these first
-  // few properties so that content nested within behave properly.
-  // The `flex-wrap` property is inherited to simplify the expanded navbars
-  %container-flex-properties {
-    display: flex;
-    flex-wrap: inherit;
-    align-items: center;
-    justify-content: space-between;
-  }
+$header-themes: (
+  "light": (
+    "bg": #fff,
+    "fg": #212529,
+    "muted": #6c757d,
+    "hover": #f1f3f5,
+    "line": #dee2e6,
+  ),
+  "dark": (
+    "bg": #16181d,
+    "fg": #e9ecef,
+    "muted": #adb5bd,
+    "hover": #24272e,
+    "line": #343a40,
+  ),
+) !default;
 
-  > .container,
-  > .container-fluid {
-    @extend %container-flex-properties;
-  }
+$menu-icon: "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path stroke='#000' stroke-width='2' d='M4 7h16M4 12h16M4 17h16'/></svg>";
 
-  @each $breakpoint, $container-max-width in $container-max-widths {
-    > .container#{breakpoint-infix($breakpoint, $container-max-widths)} {
-      @extend %container-flex-properties;
+// ---------------------------------------------------------------------------
+// mixins
+// ---------------------------------------------------------------------------
+
+@mixin media-up($name) {
+  $min: theme.breakpoint-min($name);
+  @if $min {
+    @media (min-width: $min) {
+      @content;
     }
+  } @else {
+    @content;
   }
 }
 
-
-// Navbar brand
-//
-// Used for brand, project, or site names.
-
-.navbar-brand {
-  padding-top: var(--#{$prefix}navbar-brand-padding-y);
-  padding-bottom: var(--#{$prefix}navbar-brand-padding-y);
-  margin-right: var(--#{$prefix}navbar-brand-margin-end);
-  @include font-size(var(--#{$prefix}navbar-brand-font-size));
-  color: var(--#{$prefix}navbar-brand-color);
-  text-decoration: if($link-decoration == none, null, none);
-  white-space: nowrap;
-
-  &:hover,
-  &:focus {
-    color: var(--#{$prefix}navbar-brand-hover-color);
-    text-decoration: if($link-hover-decoration == underline, none, null);
-  }
-}
-
-
-// Navbar nav
-//
-// Custom navbar navigation (doesn't require `.nav`, but does make use of `.nav-link`).
-
-.navbar-nav {
-  // scss-docs-start navbar-nav-css-vars
-  --#{$prefix}nav-link-padding-x: 0;
-  --#{$prefix}nav-link-padding-y: #{$nav-link-padding-y};
-  @include rfs($nav-link-font-size, --#{$prefix}nav-link-font-size);
-  --#{$prefix}nav-link-font-weight: #{$nav-link-font-weight};
-  --#{$prefix}nav-link-color: var(--#{$prefix}navbar-color);
-  --#{$prefix}nav-link-hover-color: var(--#{$prefix}navbar-hover-color);
-  --#{$prefix}nav-link-disabled-color: var(--#{$prefix}navbar-disabled-color);
-  // scss-docs-end navbar-nav-css-vars
-
-  display: flex;
-  flex-direction: column; // cannot use `inherit` to get the `.navbar`s value
-  padding-left: 0;
-  margin-bottom: 0;
-  list-style: none;
-
-  .nav-link {
-    &.active,
-    &.show {
-      color: var(--#{$prefix}navbar-active-color);
+@mixin media-down($name) {
+  $max: theme.breakpoint-max($name);
+  @if $max {
+    @media (max-width: $max) {
+      @content;
     }
-  }
-
-  .dropdown-menu {
-    position: static;
+  } @else {
+    @content;
   }
 }
 
-
-// Navbar text
-//
-//
-
-.navbar-text {
-  padding-top: $nav-link-padding-y;
-  padding-bottom: $nav-link-padding-y;
-  color: var(--#{$prefix}navbar-color);
-
-  a,
-  a:hover,
-  a:focus  {
-    color: var(--#{$prefix}navbar-active-color);
+@mixin header-theme($name) {
+  $theme: map.get($header-themes, $name);
+  @each $key, $value in $theme {
+    --#{theme.$prefix}header-#{$key}: #{$value};
   }
+  --#{theme.$prefix}header-on-accent: #{theme.on(map.get(theme.$palette, "brand"))};
 }
 
+@mixin focus-ring($offset: 2px) {
+  outline: 2px solid var(--#{theme.$prefix}header-fg);
+  outline-offset: $offset;
+}
 
-// Responsive navbar
-//
-// Custom styles for responsive collapsing and toggling of navbar contents.
-// Powered by the collapse Bootstrap JavaScript plugin.
+@mixin visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+}
 
-// When collapsed, prevent the toggleable navbar contents from appearing in
-// the default flexbox row orientation. Requires the use of `flex-wrap: wrap`
-// on the `.navbar` parent.
-.navbar-collapse {
-  flex-basis: 100%;
-  flex-grow: 1;
-  // For always expanded or extra full navbars, ensure content aligns itself
-  // properly vertically. Can be easily overridden with flex utilities.
+%header-control {
+  display: inline-flex;
   align-items: center;
-}
-
-// Button for toggling the navbar when in its collapsed state
-.navbar-toggler {
-  padding: var(--#{$prefix}navbar-toggler-padding-y) var(--#{$prefix}navbar-toggler-padding-x);
-  @include font-size(var(--#{$prefix}navbar-toggler-font-size));
-  line-height: 1;
-  color: var(--#{$prefix}navbar-color);
-  background-color: transparent; // remove default button style
-  border: var(--#{$prefix}border-width) solid var(--#{$prefix}navbar-toggler-border-color); // remove default button style
-  @include border-radius(var(--#{$prefix}navbar-toggler-border-radius));
-  @include transition(var(--#{$prefix}navbar-toggler-transition));
+  gap: theme.space(2);
+  padding: theme.space(2) theme.space(3);
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 
   &:hover {
-    text-decoration: none;
+    background: var(--#{theme.$prefix}header-hover);
   }
 
-  &:focus {
-    text-decoration: none;
-    outline: 0;
-    box-shadow: 0 0 0 var(--#{$prefix}navbar-toggler-focus-width);
+  &:focus-visible {
+    @include focus-ring;
   }
 }
 
-// Keep as a separate element so folks can easily override it with another icon
-// or image file as needed.
-.navbar-toggler-icon {
-  display: inline-block;
-  width: 1.5em;
-  height: 1.5em;
-  vertical-align: middle;
-  background-image: var(--#{$prefix}navbar-toggler-icon-bg);
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: 100%;
-}
+// ---------------------------------------------------------------------------
+// header
+// ---------------------------------------------------------------------------
 
-.navbar-nav-scroll {
-  max-height: var(--#{$prefix}scroll-height, 75vh);
-  overflow-y: auto;
-}
+.site-header {
+  @include header-theme("light");
 
-// scss-docs-start navbar-expand-loop
-// Generate series of `.navbar-expand-*` responsive classes for configuring
-// where your navbar collapses.
-.navbar-expand {
-  @each $breakpoint in map-keys($grid-breakpoints) {
-    $next: breakpoint-next($breakpoint, $grid-breakpoints);
-    $infix: breakpoint-infix($next, $grid-breakpoints);
+  position: relative;
+  z-index: $header-z;
+  display: flex;
+  align-items: center;
+  gap: $header-gap;
+  min-height: $header-height;
+  padding-inline: theme.fluid(12px, 32px);
+  background: var(--#{theme.$prefix}header-bg);
+  color: var(--#{theme.$prefix}header-fg);
+  box-shadow: $header-shadow;
 
-    // stylelint-disable-next-line scss/selector-no-union-class-name
-    &#{$infix} {
-      @include media-breakpoint-up($next) {
-        flex-wrap: nowrap;
-        justify-content: flex-start;
+  @if $enable-sticky-header {
+    position: sticky;
+    top: 0;
 
-        .navbar-nav {
-          flex-direction: row;
+    &[data-scrolled="false"] {
+      box-shadow: none;
+    }
+  }
 
-          .dropdown-menu {
-            position: absolute;
-          }
+  &__logo {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: theme.space(2);
+    margin-right: auto;
+    color: inherit;
+    font-weight: 600;
+    font-size: theme.rem(18px);
+    text-decoration: none;
 
-          .nav-link {
-            padding-right: var(--#{$prefix}navbar-nav-link-padding-x);
-            padding-left: var(--#{$prefix}navbar-nav-link-padding-x);
-          }
-        }
+    img,
+    svg {
+      display: block;
+      height: math.div($header-height, 2);
+      width: auto;
+    }
 
-        .navbar-nav-scroll {
-          overflow: visible;
-        }
+    &:focus-visible {
+      @include focus-ring(4px);
+    }
+  }
 
-        .navbar-collapse {
-          display: flex !important; // stylelint-disable-line declaration-no-important
-          flex-basis: auto;
-        }
+  &__nav {
+    display: flex;
+    align-items: stretch;
+    gap: theme.space(1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
 
-        .navbar-toggler {
-          display: none;
-        }
+    @include media-down($header-collapse-at) {
+      display: none;
 
-        .offcanvas {
-          // stylelint-disable declaration-no-important
-          position: static;
-          z-index: auto;
-          flex-grow: 1;
-          width: auto !important;
-          height: auto !important;
-          visibility: visible !important;
-          background-color: transparent !important;
-          border: 0 !important;
-          transform: none !important;
-          @include box-shadow(none);
-          @include transition(none);
-          // stylelint-enable declaration-no-important
-
-          .offcanvas-header {
-            display: none;
-          }
-
-          .offcanvas-body {
-            display: flex;
-            flex-grow: 0;
-            padding: 0;
-            overflow-y: visible;
-          }
-        }
+      .site-header[data-open="true"] & {
+        position: absolute;
+        inset: 100% 0 auto;
+        display: flex;
+        flex-direction: column;
+        padding: theme.space(3);
+        background: var(--#{theme.$prefix}header-bg);
+        border-top: 1px solid var(--#{theme.$prefix}header-line);
+        box-shadow: $header-shadow;
       }
     }
   }
+
+  &__link {
+    @extend %header-control;
+    text-decoration: none;
+    white-space: nowrap;
+
+    &[aria-current="page"] {
+      font-weight: 600;
+      box-shadow: inset 0 -2px 0 map.get(theme.$palette, "brand");
+    }
+
+    &.is-disabled,
+    &[aria-disabled="true"] {
+      color: var(--#{theme.$prefix}header-muted);
+      pointer-events: none;
+    }
+
+    @include media-down($header-collapse-at) {
+      padding-block: theme.space(3);
+
+      &[aria-current="page"] {
+        box-shadow: inset 3px 0 0 map.get(theme.$palette, "brand");
+      }
+    }
+  }
+
+  &__search {
+    position: relative;
+    flex: 0 1 18rem;
+
+    input {
+      width: 100%;
+      padding: theme.space(2) theme.space(3) theme.space(2) theme.space(5);
+      border: 1px solid var(--#{theme.$prefix}header-line);
+      border-radius: 999px;
+      background: var(--#{theme.$prefix}header-hover);
+      color: inherit;
+      font: inherit;
+
+      &::placeholder {
+        color: var(--#{theme.$prefix}header-muted);
+        opacity: 1;
+      }
+
+      &:focus {
+        @include focus-ring(0);
+        background: var(--#{theme.$prefix}header-bg);
+      }
+    }
+
+    label {
+      @include visually-hidden;
+    }
+
+    @include media-down("sm") {
+      display: none;
+    }
+  }
+
+  &__toggle {
+    @extend %header-control;
+    display: none;
+
+    &::before {
+      content: "";
+      width: 1.5rem;
+      height: 1.5rem;
+      background: theme.encode-svg($menu-icon) center / contain no-repeat;
+    }
+
+    @include media-down($header-collapse-at) {
+      display: inline-flex;
+    }
+
+    .site-header[data-open="true"] &::before {
+      transform: rotate(90deg);
+      transition: transform 0.15s ease-out;
+    }
+  }
+
+  &__cta {
+    @extend %header-control;
+    background: map.get(theme.$palette, "brand");
+    color: var(--#{theme.$prefix}header-on-accent);
+
+    &:hover {
+      background: theme.shade(map.get(theme.$palette, "brand"), -15%);
+    }
+  }
 }
-// scss-docs-end navbar-expand-loop
 
-// Navbar themes
-//
-// Styles for switching between navbars with light or dark background.
+// ---------------------------------------------------------------------------
+// dropdown menus hung off a nav link
+// ---------------------------------------------------------------------------
 
-.navbar-light {
-  @include deprecate("`.navbar-light`", "v5.2.0", "v6.0.0", true);
+$dropdown-width: 16rem !default;
+$dropdown-offset: theme.space(1) !default;
+
+.site-header__dropdown {
+  position: relative;
+
+  > button {
+    @extend %header-control;
+
+    &::after {
+      content: "";
+      width: 0.4em;
+      height: 0.4em;
+      margin-left: theme.space(1);
+      border-right: 2px solid currentColor;
+      border-bottom: 2px solid currentColor;
+      transform: translateY(-25%) rotate(45deg);
+    }
+
+    &[aria-expanded="true"]::after {
+      transform: translateY(25%) rotate(-135deg);
+    }
+  }
+
+  &-panel {
+    position: absolute;
+    top: calc(100% + #{$dropdown-offset});
+    left: 0;
+    display: none;
+    min-width: $dropdown-width;
+    padding: theme.space(2);
+    border: 1px solid var(--#{theme.$prefix}header-line);
+    border-radius: 0.5rem;
+    background: var(--#{theme.$prefix}header-bg);
+    box-shadow: $header-shadow;
+
+    &.is-open,
+    :is(button[aria-expanded="true"]) + & {
+      display: grid;
+      gap: theme.space(1);
+    }
+
+    a {
+      @extend %header-control;
+      justify-content: space-between;
+      text-decoration: none;
+
+      small {
+        color: var(--#{theme.$prefix}header-muted);
+        font-size: theme.rem(12px);
+      }
+    }
+
+    @supports (backdrop-filter: blur(8px)) {
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(8px);
+
+      .site-header--dark & {
+        background: rgba(22, 24, 29, 0.85);
+      }
+    }
+
+    @include media-down($header-collapse-at) {
+      position: static;
+      min-width: 0;
+      border: 0;
+      box-shadow: none;
+      padding-left: theme.space(4);
+    }
+  }
 }
 
-.navbar-dark,
-.navbar[data-bs-theme="dark"] {
-  // scss-docs-start navbar-dark-css-vars
-  --#{$prefix}navbar-color: #{$navbar-dark-color};
-  --#{$prefix}navbar-hover-color: #{$navbar-dark-hover-color};
-  --#{$prefix}navbar-disabled-color: #{$navbar-dark-disabled-color};
-  --#{$prefix}navbar-active-color: #{$navbar-dark-active-color};
-  --#{$prefix}navbar-brand-color: #{$navbar-dark-brand-color};
-  --#{$prefix}navbar-brand-hover-color: #{$navbar-dark-brand-hover-color};
-  --#{$prefix}navbar-toggler-border-color: #{$navbar-dark-toggler-border-color};
-  --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-dark-toggler-icon-bg)};
-  // scss-docs-end navbar-dark-css-vars
+// one utility per breakpoint to hide a header item from that width up
+@each $name, $min in theme.$breakpoints {
+  .site-header__hide#{theme.breakpoint-suffix($name)} {
+    @include media-up($name) {
+      display: none !important;
+    }
+  }
 }
 
-@if $enable-dark-mode {
-  @include color-mode(dark) {
-    .navbar-toggler-icon {
-      --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-dark-toggler-icon-bg)};
+// staggered entrance for the collapsed menu items
+@for $i from 1 through 6 {
+  .site-header[data-open="true"] .site-header__nav > li:nth-child(#{$i}) {
+    animation: header-item-in 0.2s ease-out both;
+    animation-delay: #{$i * 30}ms;
+  }
+}
+
+@keyframes header-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-header * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.site-header--dark {
+  @include header-theme("dark");
+}
+
+@if $enable-dark-header {
+  @media (prefers-color-scheme: dark) {
+    .site-header:not(.site-header--light) {
+      @include header-theme("dark");
     }
   }
 }

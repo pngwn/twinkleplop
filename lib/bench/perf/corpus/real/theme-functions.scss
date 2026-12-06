@@ -1,0 +1,291 @@
+// Theme helpers: the functions every component stylesheet leans on to read
+// tokens, convert units and pick readable colours. Nothing here emits CSS on
+// its own; it is safe to @use from any file any number of times.
+
+@use "sass:math";
+@use "sass:map";
+@use "sass:list";
+@use "sass:string";
+@use "sass:color";
+@use "sass:meta";
+
+// ---------------------------------------------------------------------------
+// settings
+// ---------------------------------------------------------------------------
+
+$root-font-size: 16px !default;
+$prefix: "ui-" !default;
+$contrast-target: 4.5 !default;
+$light-text: #fff !default;
+$dark-text: #14161a !default;
+
+$breakpoints: (
+  "xs": 0,
+  "sm": 36rem,
+  "md": 48rem,
+  "lg": 64rem,
+  "xl": 80rem,
+) !default;
+
+$spacing-scale: (
+  0: 0,
+  1: 0.25rem,
+  2: 0.5rem,
+  3: 1rem,
+  4: 1.5rem,
+  5: 3rem,
+) !default;
+
+$palette: (
+  "brand": #3b5bdb,
+  "accent": #e8590c,
+  "ok": #2f9e44,
+  "warn": #f08c00,
+  "error": #e03131,
+  "ink": #212529,
+  "paper": #f8f9fa,
+) !default;
+
+// ---------------------------------------------------------------------------
+// maps
+// ---------------------------------------------------------------------------
+
+/// Read a nested key from a map, or fail loudly with the path that missed.
+/// @param {Map} $map
+/// @param {Arglist} $keys
+@function deep-get($map, $keys...) {
+  $value: $map;
+  $path: ();
+  @each $key in $keys {
+    $path: list.append($path, $key, $separator: comma);
+    @if meta.type-of($value) != "map" or not map.has-key($value, $key) {
+      @error "deep-get: no value at (#{$path}) in #{meta.inspect($map)}";
+    }
+    $value: map.get($value, $key);
+  }
+  @return $value;
+}
+
+/// Merge any number of maps left to right, recursing into nested maps.
+@function deep-merge($maps...) {
+  $out: ();
+  @each $map in $maps {
+    @each $key, $value in $map {
+      @if meta.type-of($value) == "map" and meta.type-of(map.get($out, $key)) == "map" {
+        $value: deep-merge(map.get($out, $key), $value);
+      }
+      $out: map.merge($out, ($key: $value));
+    }
+  }
+  @return $out;
+}
+
+/// Keep only the entries whose key is in $keys.
+@function pick($map, $keys...) {
+  $out: ();
+  @each $key in $keys {
+    @if map.has-key($map, $key) {
+      $out: map.merge($out, ($key: map.get($map, $key)));
+    }
+  }
+  @return $out;
+}
+
+/// Turn a flat map into a map of CSS custom property names to values.
+@function to-custom-props($map, $group) {
+  $out: ();
+  @each $key, $value in $map {
+    $out: map.merge($out, ("--#{$prefix}#{$group}-#{$key}": $value));
+  }
+  @return $out;
+}
+
+/// Check that a map's numeric values only ever grow, so `min-width` queries
+/// built from it come out in a sensible order.
+@function assert-ascending($map, $name) {
+  $previous: null;
+  @each $key, $value in $map {
+    @if $previous != null and math.compatible($previous, $value) and $value <= $previous {
+      @warn "#{$name}: `#{$key}: #{$value}` is not larger than the entry before it (#{$previous}).";
+    }
+    $previous: $value;
+  }
+  @return true;
+}
+
+$-breakpoints-ok: assert-ascending($breakpoints, "$breakpoints");
+
+// ---------------------------------------------------------------------------
+// numbers and units
+// ---------------------------------------------------------------------------
+
+/// Drop the unit from a number: 24px -> 24.
+@function strip-unit($number) {
+  @if meta.type-of($number) == "number" and not math.is-unitless($number) {
+    @return math.div($number, $number * 0 + 1);
+  }
+  @return $number;
+}
+
+/// px -> rem against the root font size. Already-rem values pass through.
+@function rem($value) {
+  @if math.unit($value) == "rem" {
+    @return $value;
+  }
+  @if math.unit($value) != "px" and not math.is-unitless($value) {
+    @error "rem() takes px or unitless numbers, got `#{$value}`.";
+  }
+  @return math.div(strip-unit($value), strip-unit($root-font-size)) * 1rem;
+}
+
+/// Round to a fixed number of decimal places.
+@function round-to($number, $places: 3) {
+  $factor: math.pow(10, $places);
+  @return math.div(math.round($number * $factor), $factor);
+}
+
+/// A fluid size that runs from $min at the $from breakpoint to $max at $to.
+@function fluid($min, $max, $from: "sm", $to: "xl") {
+  $lo: rem(map.get($breakpoints, $from));
+  $hi: rem(map.get($breakpoints, $to));
+  $slope: math.div(rem($max) - rem($min), $hi - $lo);
+  $base: rem($min) - $slope * $lo;
+  @return clamp(#{rem($min)}, #{round-to($base)} + #{round-to($slope * 100)}vw, #{rem($max)});
+}
+
+/// Look a spacing step up, with negative steps meaning negative space.
+@function space($step) {
+  $negative: $step < 0;
+  $value: map.get($spacing-scale, math.abs($step));
+  @if $value == null {
+    @error "space(#{$step}): the scale stops at #{list.length(map.keys($spacing-scale)) - 1}.";
+  }
+  @return if($negative, -$value, $value);
+}
+
+// ---------------------------------------------------------------------------
+// colour
+// ---------------------------------------------------------------------------
+
+/// Relative luminance per the WCAG definition.
+@function luminance($color) {
+  $channels: (
+    "r": color.channel($color, "red", $space: rgb),
+    "g": color.channel($color, "green", $space: rgb),
+    "b": color.channel($color, "blue", $space: rgb),
+  );
+  @each $name, $value in $channels {
+    $value: math.div($value, 255);
+    @if $value <= 0.03928 {
+      $value: math.div($value, 12.92);
+    } @else {
+      $value: math.pow(math.div($value + 0.055, 1.055), 2.4);
+    }
+    $channels: map.merge($channels, ($name: $value));
+  }
+  @return 0.2126 * map.get($channels, "r") + 0.7152 * map.get($channels, "g") + 0.0722 *
+    map.get($channels, "b");
+}
+
+@function contrast-ratio($a, $b) {
+  $la: luminance($a) + 0.05;
+  $lb: luminance($b) + 0.05;
+  @return math.div(math.max($la, $lb), math.min($la, $lb));
+}
+
+/// The text colour that reads best on $background, light preferred on a tie.
+@function on($background, $light: $light-text, $dark: $dark-text) {
+  $with-light: contrast-ratio($background, $light);
+  $with-dark: contrast-ratio($background, $dark);
+  @if $with-light < $contrast-target and $with-dark < $contrast-target {
+    @warn "Neither text colour reaches #{$contrast-target}:1 on #{$background}.";
+  }
+  @return if($with-light >= $with-dark, $light, $dark);
+}
+
+/// Mix towards white (positive $weight) or black (negative $weight).
+@function shade($color, $weight) {
+  @if $weight > 0 {
+    @return color.mix(#fff, $color, $weight);
+  }
+  @return color.mix(#000, $color, math.abs($weight));
+}
+
+/// A ten-step ramp for one palette colour, 50 through 900.
+@function ramp($name) {
+  $base: map.get($palette, $name);
+  $steps: (50: 90%, 100: 75%, 200: 55%, 300: 35%, 400: 15%, 500: 0%, 600: -15%, 700: -30%, 800: -45%, 900: -60%);
+  $out: ();
+  @each $step, $weight in $steps {
+    $out: map.merge($out, ($step: shade($base, $weight)));
+  }
+  @return $out;
+}
+
+/// A colour with an alpha, kept as a custom property reference when asked.
+@function tint($name, $alpha: 1, $as-var: false) {
+  @if $as-var {
+    @return rgba(var(--#{$prefix}#{$name}-rgb), $alpha);
+  }
+  @return color.change(map.get($palette, $name), $alpha: $alpha);
+}
+
+// ---------------------------------------------------------------------------
+// strings
+// ---------------------------------------------------------------------------
+
+/// Replace every $search in $string with $replace.
+@function str-replace($string, $search, $replace: "") {
+  $index: string.index($string, $search);
+  @while $index {
+    $string: string.slice($string, 1, $index - 1) + $replace +
+      string.slice($string, $index + string.length($search));
+    $index: string.index($string, $search);
+  }
+  @return $string;
+}
+
+/// Percent-encode the characters an inline SVG data URI cannot carry.
+@function encode-svg($svg) {
+  $chars: ("<": "%3c", ">": "%3e", "#": "%23", "(": "%28", ")": "%29");
+  @each $char, $code in $chars {
+    $svg: str-replace($svg, $char, $code);
+  }
+  @return url("data:image/svg+xml,#{$svg}");
+}
+
+/// Join a list with a separator string.
+@function join-with($list, $glue: ", ") {
+  $out: "";
+  @for $i from 1 through list.length($list) {
+    $item: list.nth($list, $i);
+    $out: if($i == 1, "#{$item}", "#{$out}#{$glue}#{$item}");
+  }
+  @return string.unquote($out);
+}
+
+// ---------------------------------------------------------------------------
+// breakpoints
+// ---------------------------------------------------------------------------
+
+@function breakpoint-min($name) {
+  $min: map.get($breakpoints, $name);
+  @return if($min != 0, $min, null);
+}
+
+@function breakpoint-max($name) {
+  $names: map.keys($breakpoints);
+  $at: list.index($names, $name);
+  @if $at == null {
+    @error "Unknown breakpoint `#{$name}`. Known: #{join-with($names)}.";
+  }
+  @if $at < list.length($names) {
+    $next: map.get($breakpoints, list.nth($names, $at + 1));
+    @return $next - 0.02;
+  }
+  @return null;
+}
+
+@function breakpoint-suffix($name) {
+  @return if(breakpoint-min($name) == null, "", "-#{$name}");
+}
