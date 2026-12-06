@@ -905,3 +905,21 @@ describe("counted work grows linearly when unclosed text fills one line", () => 
     expect(growth(name, (count) => unit.repeat(count))).toBeLessThan(2.5);
   });
 });
+
+// an introspector turns off the tokenizer's run fast path, which a probe
+// shares, so both ways must read alike
+describe("a grammar reads the same with and without its runs skipped", () => {
+  const quiet = new Proxy({}, { get: () => () => {} }) as never;
+  const flat = (input: string, grammar: CompiledGrammar, introspector: never | null) =>
+    Array.from(run_grammar(input, grammar, introspector).tokens).join();
+  test.each(Object.keys(PACKAGES))("%s", (name) => {
+    const { grammar } = PACKAGES[name];
+    fc.assert(
+      fc.property(code, fc.integer({ min: 1, max: 4 }), (text, times) => {
+        const input = text.repeat(times);
+        expect(flat(input, grammar, null)).toBe(flat(input, grammar, quiet));
+      }),
+      params,
+    );
+  });
+});
