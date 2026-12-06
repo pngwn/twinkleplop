@@ -126,6 +126,35 @@ describe("TokenizerIntrospector", () => {
     expect(introspector.state_sessions.map((s) => s.depth)).toEqual([0, 1, 2]);
   });
 
+  // a watched run stopped once more than 100 states were open, so the watcher
+  // saw the text after deep nesting as no tokens at all
+  it("sees the same tokens as a run without it past 100 nested states", () => {
+    const grammar: Grammar = {
+      name: "nested",
+      states: {
+        main: {
+          rules: [
+            { match: "(", token: "open", state: "inside" },
+            { range: ["a", "z"], token: "word" },
+          ],
+        },
+        inside: {
+          rules: [
+            { match: "(", token: "open", state: "inside" },
+            { match: ")", token: "close", exit: true },
+            { range: ["a", "z"], token: "word" },
+          ],
+        },
+      },
+    };
+    const compiled = compile(grammar);
+    const input = "(".repeat(150) + "a" + ")".repeat(150) + "b";
+    const plain = Array.from(tokenize(input, compiled).tokens);
+    const watched = Array.from(tokenize(input, compiled, new TokenizerIntrospector()).tokens);
+    expect(watched).toEqual(plain);
+    expect(plain.length / 3).toBe(4);
+  });
+
   it("should report rule index and stack depth when entering a probe", () => {
     const grammar: Grammar = {
       name: "probe",
