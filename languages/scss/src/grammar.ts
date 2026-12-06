@@ -300,6 +300,13 @@ const ENDS_IN_BLOCK = [
 // of a loud comment back to the comment, when an interpolation in it holds
 // the nest
 const GIVES_BACK = on([";", "{", "}", "*/"], leave());
+// a custom property's nest keeps its `;` and its braces, a `}` it does not
+// open gives the end of the block back
+const CUSTOM_NEST = [
+  match(";", TOKENS.punctuation),
+  match("{", TOKENS.punctuation, enter("custom_braces")),
+  on(["}", "*/"], leave()),
+];
 
 const selector_parts = (): GrammarRule[] => [
   on(SPACE),
@@ -792,11 +799,13 @@ export default define_grammar({
         ...expression(false),
       ],
     },
+    // a `;` or a brace in parens or brackets is part of the value, as dart-sass
+    // ends the value only outside every bracket
     custom_parens: {
-      rules: [match(")", TOKENS.punctuation, leave()), GIVES_BACK, ...expression(false)],
+      rules: [match(")", TOKENS.punctuation, leave()), ...CUSTOM_NEST, ...expression(false)],
     },
     custom_brackets: {
-      rules: [match("]", TOKENS.punctuation, leave()), GIVES_BACK, ...expression(false)],
+      rules: [match("]", TOKENS.punctuation, leave()), ...CUSTOM_NEST, ...expression(false)],
     },
 
     // -----------------------------------------------------------------
