@@ -70,7 +70,8 @@
  *     sign that makes it a call, and decides a declaration at that sign when
  *     a `;` comes before it
  *   - a hex escape outside a string takes every hex digit after it, not
- *     six, so a space after a seventh digit joins the name
+ *     six, so a space after a seventh digit joins the name. a url's
+ *     look-ahead reads one in a string in the url's interpolation so too
  *   - the indented syntax (.sass) is not read
  */
 import {
@@ -409,6 +410,33 @@ const STATEMENTS = [
 // its name in a block
 const HACKS = ["*", ".", "#", ":"];
 
+// a string in a url's interpolation, in the url's look-ahead: a quote closes it
+// and moves back with a push, a line end ends it as the string state ends it.
+// a hex escape takes its hex digits and one space, which may be a line end
+const url_string = (
+  name: string,
+  fallback_state: string,
+  quote: string,
+  back: string,
+): Record<string, GrammarState> => ({
+  [name]: probe(fallback_state, [
+    on("\\", enter(`${name}_escape`)),
+    on(quote, enter(back)),
+    on(LINE_END, goto(back)),
+  ]),
+  [`${name}_escape`]: probe(fallback_state, [
+    on(HEX, enter(`${name}_hex`)),
+    on("\r\n", enter(name)),
+    on(NOT_HEX, enter(name)),
+  ]),
+  [`${name}_hex`]: probe(fallback_state, [
+    on(HEX),
+    on("\r\n", enter(name)),
+    on(SPACE, enter(name)),
+    fallback(goto(name)),
+  ]),
+});
+
 // the statement look-ahead's url, as url_probe reads it: `)`, `{` and `}` end
 // a url, and a quote, `$` or `(` makes a call, as does a space before
 // anything but `)`. `call` is where the look-ahead goes at that sign
@@ -430,7 +458,11 @@ const statement_url = (name: string, call: Partial<GrammarRule>): Record<string,
   [`${name}_interpolation`]: probe("property", [
     on("}", enter(name)),
     on("url(", goto("statement_url_body_interpolation")),
+    on('"', enter(`${name}_interpolation_double`)),
+    on("'", enter(`${name}_interpolation_single`)),
   ]),
+  ...url_string(`${name}_interpolation_double`, "property", '"', `${name}_interpolation`),
+  ...url_string(`${name}_interpolation_single`, "property", "'", `${name}_interpolation`),
 });
 
 // what the statement look-ahead reads the same in a value and in a name in it
@@ -838,7 +870,11 @@ export default define_grammar({
     url_probe_interpolation: probe("url_literal", [
       on("}", enter("url_contents")),
       on("url(", enter("url_literal")),
+      on('"', enter("url_probe_interpolation_double")),
+      on("'", enter("url_probe_interpolation_single")),
     ]),
+    ...url_string("url_probe_interpolation_double", "url_literal", '"', "url_probe_interpolation"),
+    ...url_string("url_probe_interpolation_single", "url_literal", "'", "url_probe_interpolation"),
     url_gap: probe("url_literal", [
       on(SPACE),
       on(")", enter("url_literal")),
