@@ -17,13 +17,13 @@
  *     level too
  *   - `ns.$var:` sets a module variable, `$var:` a variable, and in a block
  *     `--name:` (or `--name::`) a custom property, whose value Sass does not
- *     evaluate, so it has no variables, `$` is plain text and `//` is no
- *     comment there. `--name` before anything else starts a selector
+ *     evaluate, so it has no variables, `$b` is one plain word and `//` is
+ *     no comment there. `--name` before anything else starts a selector
  *   - a declaration value followed by `{` opens nested properties
  *
  * selectors
  *   - `&` styles as selector and a suffix after it (`&-item`, `&__el`) as
- *     class, `%placeholder` as class
+ *     class, after `#{&}` too, `%placeholder` as class
  *   - `#{}` reads anywhere in a selector, a name, a property name, a value,
  *     a string, a media query, a url and a loud comment, one that starts a
  *     statement. a comment inside a statement is space to dart-sass, which
@@ -394,7 +394,11 @@ const expression = (sass: boolean, words: GrammarRule[] = []): GrammarRule[] => 
   ...(sass ? COMMENTS : [BLOCK_COMMENT]),
   ...STRINGS,
   INTERPOLATION,
-  ...(sass ? [match("$", TOKENS.variable, enter("variable_ref"))] : []),
+  match(
+    "$",
+    sass ? TOKENS.variable : TOKENS.identifier,
+    enter(sass ? "variable_ref" : "custom_word"),
+  ),
   match(["==", "!=", "<=", ">=", "..."], TOKENS.operator),
   match("!", TOKENS.keyword, enter("flag")),
   on("#", enter("hash")),
@@ -438,7 +442,7 @@ const selector_parts = (): GrammarRule[] => [
   on(SPACE),
   ...COMMENTS,
   ...STRINGS,
-  INTERPOLATION,
+  match("#{", TOKENS.punctuation, enter("parent_interpolation")),
   match("&", TOKENS.selector, enter("parent_suffix")),
   match([".", "%"], TOKENS.selector_class, enter("class_name")),
   match("#", TOKENS.selector_id, enter("id_name")),
@@ -1058,6 +1062,9 @@ export default define_grammar({
       rules: [match("}", TOKENS.punctuation, leave()), on("*/", leave()), ...expression(true)],
     },
     variable_ref: word_state(TOKENS.variable),
+    // Sass keeps `$b` in a custom property's value as written, so it reads as
+    // one plain word like the others there
+    custom_word: word_state(TOKENS.identifier),
     // spaces and comments may come between `!` and `important`, as dart-sass's
     // _importantExpression reads it
     flag: {
@@ -1232,6 +1239,22 @@ export default define_grammar({
       ],
     },
     parent_suffix: name_state(TOKENS.selector_class),
+    // `#{&}` is the parent selector too, so a suffix after it is a class as
+    // after `&`. any other interpolation reads on as one
+    parent_interpolation: {
+      rules: [
+        on(SPACE),
+        match("&", TOKENS.selector, goto("parent_interpolation_end")),
+        fallback(goto("interpolation")),
+      ],
+    },
+    parent_interpolation_end: {
+      rules: [
+        on(SPACE),
+        match("}", TOKENS.punctuation, goto("parent_suffix")),
+        fallback(goto("interpolation")),
+      ],
+    },
     class_name: name_state(TOKENS.selector_class),
     id_name: name_state(TOKENS.selector_id),
     element_name: name_state(TOKENS.selector),

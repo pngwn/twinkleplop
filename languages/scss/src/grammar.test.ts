@@ -327,13 +327,30 @@ describe("declarations and style rules", () => {
     expect(in_block("--x: $y // z;")).toEqual([
       ["css_variable", "--x"],
       ["punctuation", ":"],
-      ["identifier", "y"],
+      ["identifier", "$y"],
       ["operator", "//"],
       ["identifier", "z"],
       ["punctuation", ";"],
     ]);
     expect(of_type(".a { --x: { a: b; c: d }; e: f }", "property")).toEqual(["a", "c", "e"]);
     expect(of_type(".a { --#{$p}-x: #{$v}; }", "variable")).toEqual(["$p", "$v"]);
+  });
+
+  // `$` got no token and the name after it was an identifier, so `$b` looked half styled
+  it("reads `$` and a name in a custom property's value as one plain word", () => {
+    expect(in_block("--x: $b;")).toEqual([
+      ["css_variable", "--x"],
+      ["punctuation", ":"],
+      ["identifier", "$b"],
+      ["punctuation", ";"],
+    ]);
+    expect(of_type(".a { --x: $b-c, ($d) [$e] { $f } }", "identifier")).toEqual([
+      "$b-c",
+      "$d",
+      "$e",
+      "$f",
+    ]);
+    expect(of_type(".a { --x: $b; }", "variable")).toEqual([]);
   });
 
   // a `;` in a custom property's braces got no token
@@ -852,6 +869,20 @@ describe("at-rules", () => {
       ["punctuation", ")"],
     ]);
     expect(of_type("@at-root .a { }", "selector_class")).toEqual([".a"]);
+  });
+
+  // the suffix after `#{&}` was a plain selector, where after `&` it is a class
+  it("styles a suffix after `#{&}` as after `&`", () => {
+    expect(pairs(".a { @at-root #{&}__x { } }").slice(3, 8)).toEqual([
+      ["punctuation", "#{"],
+      ["selector", "&"],
+      ["punctuation", "}"],
+      ["selector_class", "__x"],
+      ["punctuation", "{"],
+    ]);
+    expect(of_type(".a { #{ & }-b, #{&}.c { } }", "selector_class")).toEqual([".a", "-b", ".c"]);
+    expect(of_type(".a { #{& + x}-b { } }", "selector_class")).toEqual([".a"]);
+    expect(of_type(".a { #{$p}__x { } }", "selector_class")).toEqual([".a"]);
   });
 
   it("reads CSS at-rules with Sass expressions in their preludes", () => {
