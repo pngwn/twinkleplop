@@ -244,6 +244,17 @@ describe("selectors", () => {
     ]);
   });
 
+  it("reads interpolation in the suffix after the parent selector", () => {
+    expect(pairs("&-#{$x}-y { }").slice(0, 6)).toEqual([
+      ["selector", "&"],
+      ["selector_class", "-"],
+      ["punctuation", "#{"],
+      ["variable", "$x"],
+      ["punctuation", "}"],
+      ["selector_class", "-y"],
+    ]);
+  });
+
   it("styles placeholders as classes and reads @extend's selector", () => {
     expect(pairs("@extend %ph !optional;")).toEqual([
       ["keyword", "@extend"],
@@ -367,6 +378,32 @@ describe("expressions", () => {
       ["operator", "-"],
       ["number", "2"],
     ]);
+  });
+
+  // a `-` right after a number is subtraction, as the Sass docs read `1-2`
+  it("reads a minus after a number and before a digit as an operator", () => {
+    expect(pairs("$a: 1-2 1px-.5 10%-3 1 -2;").slice(2, -1)).toEqual([
+      ["number", "1"],
+      ["operator", "-"],
+      ["number", "2"],
+      ["number", "1"],
+      ["unit", "px"],
+      ["operator", "-"],
+      ["number", ".5"],
+      ["number", "10"],
+      ["unit", "%"],
+      ["operator", "-"],
+      ["number", "3"],
+      ["number", "1"],
+      ["number", "-2"],
+    ]);
+    expect(of_type("$a: 1-b 1--c;", "operator")).toEqual([]);
+  });
+
+  // dart-sass's _unicodeRange
+  it("reads a unicode range as one number", () => {
+    expect(of_type("a { b: U+0025-00FF, u+4??; }", "number")).toEqual(["U+0025-00FF", "u+4??"]);
+    expect(of_type("a { b: au+1; }", "number")).toEqual(["1"]);
   });
 
   // dart-sass's _tryUrlContents
