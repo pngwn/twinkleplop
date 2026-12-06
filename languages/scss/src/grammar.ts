@@ -12,7 +12,7 @@
  *     `#{` follows the colon with no space, the first `{` makes a selector
  *     and the first `;` or `}` (or the end) a declaration. a name followed by
  *     anything but `:` is a selector. `*`, `.`, `#` or `:` before the name is
- *     an old property hack and decides the same way
+ *     an old property hack, decides the same way and styles as the property
  *   - every block reads as a style rule's body, an at-rule's at the top
  *     level too
  *   - `ns.$var:` sets a module variable, `$var:` a variable, and in a block
@@ -756,8 +756,25 @@ export default define_grammar({
     // -----------------------------------------------------------------
     // declarations
     // -----------------------------------------------------------------
-    // a property hack's sign styles as part of the name
+    // a property hack's sign styles as part of the name, and spaces and
+    // comments may come after it, as _lookingAtPotentialPropertyHack reads it
     property: {
+      rules: [
+        match("#{", TOKENS.punctuation, goto("property_interpolation")),
+        match(HACKS, TOKENS.property, goto("property_hack_gap")),
+        fallback(goto("property_name")),
+      ],
+    },
+    // an interpolation that starts the name, which goes on after it
+    property_interpolation: {
+      rules: [
+        match("}", TOKENS.punctuation, goto("property_name")),
+        on("*/", leave()),
+        ...expression(true),
+      ],
+    },
+    property_hack_gap: { rules: [on(SPACE), ...COMMENTS, fallback(goto("property_name"))] },
+    property_name: {
       rules: [
         match([...NAME, "*", ".", "#"], TOKENS.property),
         INTERPOLATION,
