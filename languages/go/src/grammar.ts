@@ -38,9 +38,8 @@ import {
   ALNUM,
   DIGIT,
   HEX,
-  HIGH_SURROGATE,
   LETTER,
-  LOW_SURROGATE,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -223,6 +222,8 @@ const WHITESPACE = on([" ", "\t", "\n", "\r"]);
 // grammar
 // ---------------------------------------------------------------------------
 
+const ASTRAL = astral_escape(TOKENS.string_escape);
+
 export default define_grammar({
   name: "go",
   states: {
@@ -374,17 +375,14 @@ export default define_grammar({
         // so esc_oct_d2 and esc_oct_d3 are strict (fallback leaves
         // without consuming on anything non-octal).
         match(range([["0", "7"]]), TOKENS.string_escape, goto("esc_oct_d2")),
-        match(HIGH_SURROGATE, TOKENS.string_escape, goto("esc_low_surrogate")),
+        ASTRAL.rule,
         // simple 1-char escape (\n, \t, \\, \", \', \a, \b, \f, \r,
         // \v, and unrecognized \z etc.).
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },
 
-    // an escaped astral char is one char, so its low surrogate is taken too
-    esc_low_surrogate: {
-      rules: [match(LOW_SURROGATE, TOKENS.string_escape, leave()), fallback(leave())],
-    },
+    ...ASTRAL.states,
 
     // \xNN — exactly 2 hex digits.
     esc_hex_d1: {

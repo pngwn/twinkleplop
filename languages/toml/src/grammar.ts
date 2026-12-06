@@ -77,9 +77,8 @@ import {
   ALNUM,
   DIGIT,
   HEX,
-  HIGH_SURROGATE,
   LETTER,
-  LOW_SURROGATE,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -405,6 +404,8 @@ const all_datetime_states = {
   ...datetime_probe_inline,
 };
 
+const ASTRAL = astral_escape(TOKENS.string_escape);
+
 export default define_grammar({
   name: "toml",
   states: {
@@ -619,16 +620,10 @@ export default define_grammar({
     // `string` / `property` — enough for themeable contrast.
     // -----------------------------------------------------------------
     esc_simple: {
-      rules: [
-        match(HIGH_SURROGATE, TOKENS.string_escape, goto("esc_low_surrogate")),
-        fallback({ token: TOKENS.string_escape, exit: true }),
-      ],
+      rules: [ASTRAL.rule, fallback({ token: TOKENS.string_escape, exit: true })],
     },
 
-    // an escaped astral char is one char, so its low surrogate is taken too
-    esc_low_surrogate: {
-      rules: [match(LOW_SURROGATE, TOKENS.string_escape, leave()), fallback(leave())],
-    },
+    ...ASTRAL.states,
 
     esc_u4_d1: {
       rules: [match(HEX, TOKENS.string_escape, goto("esc_u4_d2")), fallback(leave())],

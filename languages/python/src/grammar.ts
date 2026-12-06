@@ -68,11 +68,10 @@ import {
   ALNUM,
   DIGIT,
   HEX,
-  HIGH_SURROGATE,
   LETTER,
-  LOW_SURROGATE,
   LOWER,
   UPPER,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -339,6 +338,8 @@ const identifier_entry = match(
 // grammar
 // ---------------------------------------------------------------------------
 
+const ASTRAL = astral_escape(TOKENS.string_escape);
+
 export default define_grammar({
   name: "python",
 
@@ -566,15 +567,12 @@ export default define_grammar({
         match("U", TOKENS.string_escape, goto("esc_u8_d1")),
         match("N", TOKENS.string_escape, goto("esc_named_open")),
         match(range([["0", "7"]]), TOKENS.string_escape, goto("esc_oct_d2")),
-        match(HIGH_SURROGATE, TOKENS.string_escape, goto("esc_low_surrogate")),
+        ASTRAL.rule,
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },
 
-    // an escaped astral char is one char, so its low surrogate is taken too
-    esc_low_surrogate: {
-      rules: [match(LOW_SURROGATE, TOKENS.string_escape, leave()), fallback(leave())],
-    },
+    ...ASTRAL.states,
 
     // \xNN — hex byte escape, up to 2 hex digits.
     esc_hex_d1: {

@@ -3,9 +3,12 @@ import {
   ALNUM,
   DIGIT,
   HEX,
+  HIGH_SURROGATE,
   LETTER,
+  LOW_SURROGATE,
   LOWER,
   UPPER,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -253,5 +256,23 @@ describe("fallback helper", () => {
 
   test("fallback with leave()", () => {
     expect(fallback(leave())).toEqual({ any: true, exit: true });
+  });
+});
+
+describe("astral_escape", () => {
+  test("the rule takes a high half to the state, which takes the low half and leaves", () => {
+    const astral = astral_escape("string_escape");
+    expect(astral.rule).toEqual(match(HIGH_SURROGATE, "string_escape", goto("esc_low_surrogate")));
+    expect(astral.states).toEqual({
+      esc_low_surrogate: {
+        rules: [match(LOW_SURROGATE, "string_escape", leave()), fallback(leave())],
+      },
+    });
+  });
+
+  test("the state can be named, for a grammar with more than one escape family", () => {
+    const astral = astral_escape("string_escape", "ansi_esc_low_surrogate");
+    expect(astral.rule.state).toBe("ansi_esc_low_surrogate");
+    expect(Object.keys(astral.states)).toEqual(["ansi_esc_low_surrogate"]);
   });
 });

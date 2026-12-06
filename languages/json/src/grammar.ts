@@ -16,8 +16,7 @@
 import {
   DIGIT,
   HEX,
-  HIGH_SURROGATE,
-  LOW_SURROGATE,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -36,6 +35,8 @@ import { define_grammar } from "@twinkleplop/core/compile";
 // JSON allows whitespace between any two tokens.
 // ---------------------------------------------------------------------------
 const WHITESPACE = on([" ", "\t", "\n", "\r"]);
+
+const ASTRAL = astral_escape(TOKENS.string_escape);
 
 export default define_grammar({
   name: "json",
@@ -182,15 +183,12 @@ export default define_grammar({
     string_escape_start: {
       rules: [
         match("u", TOKENS.string_escape, goto("esc_u4_d1")),
-        match(HIGH_SURROGATE, TOKENS.string_escape, goto("esc_low_surrogate")),
+        ASTRAL.rule,
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },
 
-    // an escaped astral char is one char, so its low surrogate is taken too
-    esc_low_surrogate: {
-      rules: [match(LOW_SURROGATE, TOKENS.string_escape, leave()), fallback(leave())],
-    },
+    ...ASTRAL.states,
 
     // \uNNNN — exactly 4 hex digits. fallback(leave()) unwinds on a
     // shorter sequence without consuming so the parent body re-processes
