@@ -67,10 +67,8 @@ describe("every grammar pops each state it pushes", () => {
       }
     });
 
-    test(`${name}: no fixture leaves more states with each copy`, () => {
-      const sources = corpus
-        .filter((entry) => entry.family === "fixtures")
-        .map((entry) => join(corpus_dir, entry.family, entry.file));
+    test(`${name}: no file leaves more states with each copy`, () => {
+      const sources = corpus.map((entry) => join(corpus_dir, entry.family, entry.file));
       let fixtures: string[] = [];
       try {
         fixtures = readdirSync(test_dir, { withFileTypes: true })
