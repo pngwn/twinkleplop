@@ -1,5 +1,5 @@
 {
-  "corpus_hash": "91258e76680ec197",
+  "corpus_hash": "7a6b4aa1c6c388a3",
   "generated_from": "bin/build-corpus.mjs",
   "entries": [
     {
@@ -1151,23 +1151,23 @@
     {
       "family": "real",
       "lang": "scss",
-      "file": "bootstrap-functions.scss",
-      "bytes": 10670,
-      "lines": 305,
-      "hash": "a730f368e72d54bd",
+      "file": "site-header.scss",
+      "bytes": 8767,
+      "lines": 388,
+      "hash": "0e2dae3fa56661f7",
       "sources": [
-        "corpus/seed/scss/bootstrap-functions.scss"
+        "corpus/seed/scss/site-header.scss"
       ]
     },
     {
       "family": "real",
       "lang": "scss",
-      "file": "bootstrap-navbar.scss",
-      "bytes": 9268,
+      "file": "theme-functions.scss",
+      "bytes": 8943,
       "lines": 292,
-      "hash": "9bab4801ab603bd9",
+      "hash": "94c720b35a8ee7a4",
       "sources": [
-        "corpus/seed/scss/bootstrap-navbar.scss"
+        "corpus/seed/scss/theme-functions.scss"
       ]
     },
     {
@@ -1521,9 +1521,9 @@
       "family": "scale",
       "lang": "scss",
       "file": "scss.scss",
-      "bytes": 209077,
-      "lines": 7149,
-      "hash": "2118da706619722b",
+      "bytes": 202614,
+      "lines": 8417,
+      "hash": "0eb8b007bb0dec53",
       "sources": [
         "3 distinct sources cycled to ~200k"
       ]
@@ -2313,20 +2313,20 @@
       "family": "sized",
       "lang": "scss",
       "file": "scss.large.scss",
-      "bytes": 101341,
-      "lines": 3575,
-      "hash": "85d63d61adbc9767",
+      "bytes": 97783,
+      "lines": 4200,
+      "hash": "3660010040cd86b9",
       "sources": [
-        "large tier, target ~100KB, 16 unit(s) cycled from 4 distinct source(s)"
+        "large tier, target ~100KB, 18 unit(s) cycled from 4 distinct source(s)"
       ]
     },
     {
       "family": "sized",
       "lang": "scss",
       "file": "scss.medium.scss",
-      "bytes": 14640,
-      "lines": 586,
-      "hash": "cdba11ab3a3f1849",
+      "bytes": 14139,
+      "lines": 682,
+      "hash": "c7af5f4a20ab7793",
       "sources": [
         "medium tier, target ~10KB, 3 unit(s) cycled from 4 distinct source(s)"
       ]
