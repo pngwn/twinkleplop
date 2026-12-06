@@ -266,6 +266,24 @@ describe("declarations and style rules", () => {
     expect(of_type(".a { --x: { a: b; c: d }; e: f }", "property")).toEqual(["a", "c", "e"]);
     expect(of_type(".a { --#{$p}-x: #{$v}; }", "variable")).toEqual(["$p", "$v"]);
   });
+
+  // dart-sass ends a custom property's value at a `;` outside every bracket,
+  // a `;` in parens or brackets ended it and read the rest as a selector
+  it("keeps a `;` in a custom property's parens or brackets in its value", () => {
+    for (const value of ["(b; c)", "[b; c]", "({b; c})", "(b {c}; d)", "[(b; c); d]"]) {
+      expect([value, of_type(`x{--a: ${value}; d: e}`, "property")]).toEqual([value, ["d"]]);
+      expect([value, of_type(`x{--a: ${value}; d: e}`, "selector")]).toEqual([value, ["x"]]);
+    }
+    expect(in_block("--a: (b; c);")).toEqual([
+      ["css_variable", "--a"],
+      ["punctuation", ":"],
+      ["punctuation", "("],
+      ["identifier", "b"],
+      ["punctuation", ";"],
+      ["identifier", "c"],
+      ["punctuation", ");"],
+    ]);
+  });
 });
 
 describe("selectors", () => {
