@@ -1413,3 +1413,65 @@ describe("TypeScript as and satisfies after a line break", () => {
     );
   });
 });
+
+describe("TypeScript keywords only match whole names", () => {
+  const regexes = (src) => {
+    const result = language(src);
+    const out = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (result.token_types[result.tokens[i]] === "regex")
+        out.push(src.slice(result.tokens[i + 1], result.tokens[i + 2]));
+    }
+    return out;
+  };
+  // the types of every token reading exactly `word`
+  const kinds = (src, word) => {
+    const result = language(src);
+    const out = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (src.slice(result.tokens[i + 1], result.tokens[i + 2]) === word)
+        out.push(result.token_types[result.tokens[i]]);
+    }
+    return out;
+  };
+  const NAMES = [
+    "elapsed_min",
+    "main",
+    "xreturn",
+    "atypeof",
+    "renew",
+    "$return",
+    "_typeof",
+    "éreturn",
+    "returné",
+    "ϰin",
+  ];
+  const forms = (n) => [
+    `x = ${n} / 2 / b;`,
+    `f(${n} / 2 / b);`,
+    `f((${n} / 2 / b));`,
+    `f((a, ${n} / 2 / b));`,
+    `f((a + ${n} / 2 / b));`,
+    `if ((${n} / 2 / b)) c;`,
+    `x = [(${n} / 2 / b)];`,
+  ];
+
+  it("a name holding a keyword's letters is one name, and a slash after it divides", () => {
+    const read = (n) => forms(n).map((src) => [src, regexes(src), kinds(src, n)]);
+    const want = (n) => forms(n).map((src) => [src, [], ["identifier"]]);
+    expect(NAMES.map(read)).toEqual(NAMES.map(want));
+  });
+
+  it("the code after a grouped division keeps its colours", () => {
+    const src = "h = Math.round((elapsed_min / 60) * 10) / 10;\nfoo(x);\nfunction bar() {}";
+    expect(regexes(src)).toEqual([]);
+    expect(kinds(src, "foo")).toEqual(["function"]);
+    expect(kinds(src, "bar")).toEqual(["function"]);
+  });
+
+  it("300 grouped divisions leave the regex after them a regex", () => {
+    const src =
+      "h = Math.round((elapsed_min / 60) * 10) / 10;\n".repeat(300) + "if (a) /re/.test(s);";
+    expect(regexes(src)).toEqual(["/re/"]);
+  });
+});

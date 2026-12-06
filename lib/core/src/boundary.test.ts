@@ -293,3 +293,64 @@ describe("Boundary flag", () => {
     ]);
   });
 });
+
+describe("a boundary rule matches a whole word", () => {
+  // a state that reads names one char at a time beside its keywords, so a
+  // keyword rule is tried at every char of a name
+  const compiled = compile({
+    name: "test",
+    states: {
+      main: {
+        rules: [
+          { match: ["in", "return", "x"], boundary: true, token: "keyword" },
+          {
+            range: [
+              ["a", "z"],
+              ["A", "Z"],
+              ["0", "9"],
+            ],
+            token: "identifier",
+          },
+          { match: ["_", "$"], token: "identifier" },
+          { match: " " },
+          { any: true, token: "identifier" },
+        ],
+      },
+    },
+  });
+
+  const keywords = (input: string) => {
+    const result = tokenize(input, compiled);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length / 3; i++) {
+      if (result.token_types[result.tokens[i * 3]] !== "keyword") continue;
+      out.push(input.slice(result.tokens[i * 3 + 1], result.tokens[i * 3 + 2]));
+    }
+    return out;
+  };
+
+  it.each([
+    ["elapsed_min", []],
+    ["main", []],
+    ["xreturn", []],
+    ["$return", []],
+    ["_in", []],
+    ["9in", []],
+    ["éreturn", []],
+    ["returné", []],
+    ["ϰin", []],
+    ["in𝑥", []],
+    ["𝑥in", []],
+    ["a‍x", []],
+    ["a in b", ["in"]],
+    ["(return)", ["return"]],
+    ["-in-", ["in"]],
+    ["x", ["x"]],
+    ["ax", []],
+    ["xé", []],
+    ["éx", []],
+    ["x+x", ["x", "x"]],
+  ])("%j reads keywords %j", (input, expected) => {
+    expect(keywords(input)).toEqual(expected);
+  });
+});
