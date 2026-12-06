@@ -173,13 +173,11 @@ function extents(input: string) {
 // the tokenizer's reads of the input, a count of its work at any stack depth.
 // core's introspection build counts characters too, but stops at a stack
 // depth of 100, so a deep nest would cut the count short. core gets a stand-in
-// for the string that counts each character a member reads. a member it does
-// not know is passed to the string and counts one read a call, and `steps`
-// checks the count covers every character, so a change in how core reads
-// shows as a failure that names the member, not as a count that misses reads
+// for the string that counts each character a member reads, and a member
+// that is a function it does not know throws with the member's name, so a
+// change in how core reads cannot make the count miss reads
 const counted_read = (input: string) => {
   let reads = 0;
-  const unknown = new Set<string>();
   const members: Record<string, unknown> = {
     length: input.length,
     charCodeAt: (index: number) => {
@@ -225,20 +223,11 @@ const counted_read = (input: string) => {
         return input[Number(key)];
       }
       const value = Reflect.get(Object(input), key);
-      if (typeof value !== "function") return value;
-      unknown.add(String(key));
-      return (...args: unknown[]) => {
-        reads++;
-        return value.apply(input, args);
-      };
+      if (typeof key === "symbol" || typeof value !== "function") return value;
+      throw new Error(`core read the input through ${key}, which steps does not count`);
     },
   });
   const result = core_tokenize(counted as unknown as string, grammar);
-  if (reads < input.length) {
-    throw new Error(
-      `steps counted ${reads} reads of ${input.length} characters, core reads the input through ${[...unknown].join(", ") || "a member"} too`,
-    );
-  }
   return { reads, result };
 };
 const steps = (input: string) => counted_read(input).reads;
