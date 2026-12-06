@@ -38,7 +38,9 @@
  *   - `&` styles as selector and a suffix after it (`&-item`, `&__el`) as
  *     class, `%placeholder` as class
  *   - `#{}` reads anywhere in a selector, a name, a property name, a value,
- *     a string, a media query, a url and a loud comment
+ *     a string, a media query, a url and a loud comment, one that starts a
+ *     line. a comment inside a statement is space to dart-sass, which reads
+ *     no `#{}` in it
  *
  * expressions
  *   - a name before `(` styles as function, a name before `.` and a name or
@@ -1364,13 +1366,9 @@ export default define_grammar({
     // comments and strings
     // -----------------------------------------------------------------
     line_comment: { rules: [on(LINE_END, leave()), fallback({ token: TOKENS.comment })] },
-    // a loud comment inside a line ends at `*/`, past line ends
+    // a `/*` comment inside a statement ends at `*/`, past line ends
     block_comment: {
-      rules: [
-        match("*/", TOKENS.comment, leave()),
-        match("#{", TOKENS.punctuation, enter("interpolation")),
-        fallback({ token: TOKENS.comment }),
-      ],
+      rules: [match("*/", TOKENS.comment, leave()), fallback({ token: TOKENS.comment })],
     },
     string_double: string_body('"'),
     string_single: string_body("'"),
