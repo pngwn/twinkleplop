@@ -296,3 +296,15 @@ describe("a lone dollar in double quotes", () => {
     ]);
   });
 });
+
+describe("backslash escapes in double quotes", () => {
+  it("a backslash before the line break is an escape, in crlf too", () => {
+    for (const eol of ["\n", "\r\n"]) {
+      const input = `echo "a \\${eol}b"`;
+      const escapes = get_tokens(input)
+        .filter((t) => t.type === "string_escape")
+        .map((t) => input.slice(t.start, t.end));
+      expect(escapes).toEqual([`\\${eol}`]);
+    }
+  });
+});
