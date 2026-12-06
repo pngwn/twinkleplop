@@ -219,8 +219,8 @@ const IF_HEAD =
 const IF_HEAD_DASHED =
   /^@(?:if|elseif|else(?:\s|\/\*[^]*?\*\/|\/\/[^\n\r\f]*[\n\r\f])*if)[\-\u0080-\uffff\\]/;
 
-// whether `@else` follows the spaces and comments from `at`, as a whole word,
-// as scanElse reads them
+// whether `@else` or `@elseif` follows the spaces and comments from `at`, as
+// a whole word, as scanElse reads them
 function else_follows(input: string, at: number) {
   let k = at;
   for (;;) {
@@ -233,7 +233,7 @@ function else_follows(input: string, at: number) {
       while (k < input.length && !at_line_end(input, k)) k++;
     } else break;
   }
-  return input.startsWith("@else", k) && !/[\w\-\u0080-\uffff\\]/.test(input[k + 5] ?? "");
+  return /^@else(?:if)?(?![\w\-\u0080-\uffff\\])/.test(input.slice(k));
 }
 
 // comments, strings, interpolations and urls as dart-sass reads them, or null
