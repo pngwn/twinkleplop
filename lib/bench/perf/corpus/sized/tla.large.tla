@@ -41,15 +41,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 2 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -217,6 +208,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 3 ----
@@ -262,15 +262,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 4 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -438,6 +429,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 5 ----
@@ -483,15 +483,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 6 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -659,6 +650,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 7 ----
@@ -704,15 +704,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 8 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -880,6 +871,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 9 ----
@@ -925,15 +925,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 10 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -1101,6 +1092,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 11 ----
@@ -1146,15 +1146,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 12 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -1322,6 +1313,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 13 ----
@@ -1367,15 +1367,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 14 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -1543,6 +1534,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 15 ----
@@ -1588,15 +1588,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 16 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -1764,6 +1755,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 17 ----
@@ -1809,15 +1809,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 18 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -1985,6 +1976,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 19 ----
@@ -2030,15 +2030,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 20 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -2206,6 +2197,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 21 ----
@@ -2251,15 +2251,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 22 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -2427,6 +2418,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 23 ----
@@ -2472,15 +2472,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 24 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -2648,6 +2639,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 25 ----
@@ -2693,15 +2693,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 26 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -2869,6 +2860,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 27 ----
@@ -2914,15 +2914,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 28 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -3090,6 +3081,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 29 ----
@@ -3135,15 +3135,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 30 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -3311,6 +3302,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 31 ----
@@ -3356,15 +3356,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 32 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -3532,6 +3523,15 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1
 
 
 \* ---- unit 33 ----
@@ -3577,15 +3577,6 @@ THEOREM Safety == Spec => []TypeOK
 
 
 \* ---- unit 34 ----
-\* ---- fragment.tla ----
-\* A part of a spec with no module header still highlights.
-Init == x = 0 /\ y = "start"
-Next == x' = x + 1 /\ UNCHANGED y
-Spec == Init /\ [][Next]_<<x, y>>
-====
-Tail == 1
-
-
 \* ---- literals.tla ----
 ---- MODULE Literals ----
 Ints == {0, 42, 007, 1..10}
@@ -3753,3 +3744,12 @@ COROLLARY \A n \in Nat : Double(n) >= n
 <+> HAVE n >= 0
 <*> QED BY SMT
 ====
+
+
+\* ---- fragment.tla ----
+\* A part of a spec with no module header still highlights.
+Init == x = 0 /\ y = "start"
+Next == x' = x + 1 /\ UNCHANGED y
+Spec == Init /\ [][Next]_<<x, y>>
+====
+Tail == 1

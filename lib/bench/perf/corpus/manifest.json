@@ -1,5 +1,5 @@
 {
-  "corpus_hash": "35df752101dc2e6a",
+  "corpus_hash": "e80b65927069fc4d",
   "generated_from": "bin/build-corpus.mjs",
   "entries": [
     {
@@ -452,13 +452,13 @@
       "file": "tla.tla",
       "bytes": 4838,
       "lines": 177,
-      "hash": "d627e45b33636d91",
+      "hash": "74eee1a2073be625",
       "sources": [
-        "fragment.tla",
         "literals.tla",
         "module.tla",
         "pluscal.tla",
-        "proofs.tla"
+        "proofs.tla",
+        "fragment.tla"
       ]
     },
     {
@@ -1497,7 +1497,7 @@
       "file": "tla.tla",
       "bytes": 203278,
       "lines": 7475,
-      "hash": "93322255cf8d19d4",
+      "hash": "0a82c3d33ab109d2",
       "sources": [
         "1 distinct sources cycled to ~200k"
       ]
@@ -2333,7 +2333,7 @@
       "file": "tla.large.tla",
       "bytes": 101938,
       "lines": 3756,
-      "hash": "eb8cb151b7c01e27",
+      "hash": "fbc514a5f92becf9",
       "sources": [
         "large tier, target ~100KB, 34 unit(s) cycled from 2 distinct source(s)"
       ]
@@ -2344,7 +2344,7 @@
       "file": "tla.medium.tla",
       "bytes": 11988,
       "lines": 441,
-      "hash": "e2232040b3e01802",
+      "hash": "730638eb93e3cae4",
       "sources": [
         "medium tier, target ~10KB, 4 unit(s) cycled from 2 distinct source(s)"
       ]
