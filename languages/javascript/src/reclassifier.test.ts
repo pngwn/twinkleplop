@@ -968,22 +968,23 @@ describe("JavaScript reclassifier — const binding promotion", () => {
     );
   });
 
-  // the passes read tokens through a TokenView, so its calls count their
-  // work. doubling the lines adds about twice the work of the last doubling
-  // when linear, about four times when quadratic
+  // every pass reads tokens through a TokenView, so its calls count the
+  // whole pipeline's work, not just the const pass. doubling the lines adds
+  // about twice the work of the last doubling when linear, about four times
+  // when quadratic
   it.each([["const a = 'x'\n"], ["const a = 1\n"], ["const a = 'x\n"]])(
-    "work grows linearly with lines of %j and no `;`",
+    "pipeline work grows linearly with lines of %j and no `;`",
     (line) => {
       const run = make_language();
       const [w400, w800, w1600] = [400, 800, 1600].map((n) =>
-        view_calls(() => run(line.repeat(n))),
+        pipeline_view_calls(() => run(line.repeat(n))),
       );
       expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
     },
   );
 });
 
-function view_calls(work) {
+function pipeline_view_calls(work) {
   const proto = Object.getPrototypeOf(make_token_view("", new Uint32Array(0), []));
   const names = Object.getOwnPropertyNames(proto).filter((name) => name !== "constructor");
   const saved = names.map((name) => proto[name]);
