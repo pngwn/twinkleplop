@@ -1044,6 +1044,64 @@ describe("plus cal", () => {
     }
   });
 
+  it("closes the comment at the *) after ^ and after what would be a proof step, as PlusCal has no step names", () => {
+    for (const head of ["(* --algorithm A {\n", "(* --algorithm A\nbegin "]) {
+      for (const place of ["x := 1^", "x := R ^", "x := <1>", "x := <1>2", "x := <*>", "x := <+>"]) {
+        const input = `${head}${place}*)\n====`;
+        expect([input, of_type(input, "comment").slice(-2)]).toEqual([input, ["*)", "===="]]);
+      }
+    }
+    expect(of_type("(* --algorithm A { x := R^* + <1>2 } *)", "operator")).toEqual([
+      ":=",
+      "^*",
+      "+",
+      "<",
+      ">",
+    ]);
+  });
+
+  it("closes the comment at *) in every state an algorithm reaches that reads a *", () => {
+    // a state that only follows a look-ahead reads text that look-ahead read,
+    // and every look-ahead in an algorithm stops at the comment's close
+    const after_look_ahead = new Set(["pluscal_infix_definition", "pluscal_postfix_definition"]);
+    const states = raw_grammar.states;
+    const reached = new Set<string>();
+    const queue = ["pluscal_head", "pluscal_fair"];
+    while (queue.length) {
+      const name = queue.pop()!;
+      // past the algorithm, the comment reads as any other
+      if (reached.has(name) || name === "block_comment") continue;
+      reached.add(name);
+      const state = states[name];
+      if (state.fallback) queue.push(state.fallback);
+      for (const rule of state.rules) if (rule.state) queue.push(rule.state);
+    }
+    const patterns = (rule: { match?: unknown }) =>
+      typeof rule.match === "string" ? [rule.match] : Array.isArray(rule.match) ? rule.match : [];
+    const misses = [];
+    for (const name of reached) {
+      const state = states[name];
+      if (state.mode === "probe" || after_look_ahead.has(name)) continue;
+      const all = new Set(state.rules.flatMap(patterns));
+      for (const rule of state.rules) {
+        for (const pattern of patterns(rule)) {
+          if (pattern === "*)" || pattern === "\\*)") continue;
+          // `(*)` opens a comment, as SANY reads it
+          if (pattern.includes("*)")) misses.push([name, pattern]);
+          else if (pattern.endsWith("*") && pattern !== "(*" && !all.has(`${pattern})`)) {
+            misses.push([name, pattern]);
+          }
+        }
+        // a rule that reads any character needs the close before it
+        if (!rule.match && !rule.range && rule.token && !rule.state && !rule.exit && !all.has("*)")) {
+          misses.push([name, "any"]);
+        }
+      }
+    }
+    expect(reached.size).toBeGreaterThan(100);
+    expect(misses).toEqual([]);
+  });
+
   it("nests a comment opened inside a string or a line comment", () => {
     const s = '(* --algorithm A {\n { l: print "(* "; skip; *) more\n} } *)\nInit == 1';
     expect(of_type(s, "function")).toEqual(["Init"]);
