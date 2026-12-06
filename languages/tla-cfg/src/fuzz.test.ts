@@ -219,10 +219,11 @@ describe("linear time", () => {
   }
 });
 
-// core's state stack holds 256 states, and a pop past them lands in no state,
-// which core reads with state 0's character table and none of its
-// multi-character patterns, so the tail after a deeper nest must still read
-// in linear time, and styles as it does on its own where it nests no comment
+// a fixed state stack of 256 states drops the states of a deeper nest, and a
+// pop past them lands in no state, which core reads with state 0's character
+// table and none of its multi-character patterns. a stack that grows keeps
+// every state. either way the tail after a deep nest reads in linear time,
+// and styles as it does on its own where the nest has closed
 describe("past the state stack", () => {
   const tokens_of = (input: string, from = 0) => {
     const { tokens, token_types } = core_tokenize(input, grammar);
@@ -246,12 +247,19 @@ describe("past the state stack", () => {
     strings: '"a\\"b" ',
   };
   const ends: Record<string, string> = { long_path: "b = 1", long_chain: "" };
-  // a nest the stack holds closes as it opened, one past it closes at its
-  // first `*)`, so the open shape reaches the tail only past the stack
+  // whether the first `*)` after `depth` open `(*` ends the comment, as it
+  // does past a fixed stack, read from the core these tests run on
+  const closes_early = (depth: number) =>
+    tokens_of("(*".repeat(depth) + "*)x").at(-1)?.[0] !== "comment";
+  // a nest the stack holds closes as it opened, one past a fixed stack closes
+  // at its first `*)`, so the open shape reaches the tail only there
   const shapes: Record<string, [(depth: number) => string, number[]]> = {
     open_comments: [(d) => "(*".repeat(d) + "*)\n", [257, 300]],
     closed_comments: [(d) => "(*".repeat(d) + "*)".repeat(d) + "\n", [256, 257, 300]],
   };
+  it("keeps a nest of 256 open comments open past its first *)", () => {
+    expect(closes_early(256)).toBe(false);
+  });
   for (const [tail_name, unit] of Object.entries(tails)) {
     for (const [name, [shape, depths]] of Object.entries(shapes)) {
       for (const depth of depths) {
@@ -261,9 +269,17 @@ describe("past the state stack", () => {
           const one = counted_read(shape(depth) + tail(250)).reads;
           expect(counted_read(shape(depth) + tail(1000)).reads / one).toBeLessThan(4.4);
         });
-        it(`styles a tail of ${label} as it does on its own`, () => {
+        it(`styles a tail of ${label} as it does on its own once the nest closes`, () => {
           const head = shape(depth);
-          expect(tokens_of(head + tail(3), head.length)).toEqual(tokens_of(tail(3)));
+          const read = tokens_of(head + tail(3), head.length);
+          if (name === "closed_comments" || closes_early(depth)) {
+            expect(read).toEqual(tokens_of(tail(3)));
+          } else {
+            // the nest is still open, so the whole tail is comment
+            const reaching = tokens_of(head + tail(3)).filter(([, , end]) => end > head.length);
+            expect(reaching.every(([type]) => type === "comment")).toBe(true);
+            expect(reaching.at(-1)?.[2]).toBe(head.length + tail(3).length);
+          }
         });
       }
     }

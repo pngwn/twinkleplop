@@ -17,11 +17,12 @@
  *   - strings end at their quote or at the line end
  *   - a left side passes comments one deep, so `a` in `a (* (* c *) *) = 1`
  *     stays plain
- *   - core's state stack holds 256 states, so a block comment keeps its
- *     depth up to 256 open `(*`. past that its first `*)` ends it, and so
+ *   - while core's state stack is fixed at 256 states, a block comment keeps
+ *     its depth up to 256 open `(*`. past that its first `*)` ends it, and so
  *     does the first `*)` of every later nest, the pop lands in no defined
  *     state, which hands on to main, so the rest styles as it would on its
- *     own, in linear time, but for comments nested two deep or more
+ *     own, in linear time, but for comments nested two deep or more. a core
+ *     whose stack grows keeps a comment's depth at any depth
  */
 import {
   ALNUM,
@@ -172,7 +173,7 @@ const left_side = (name: string, set: string, unset: string): Record<string, Gra
 export default define_grammar({
   name: "tla-cfg",
   states: {
-    // a pop past core's state stack lands in no state, which core reads with
+    // a pop past a fixed state stack lands in no state, which core reads with
     // state 0's character table and none of its multi-character patterns, so
     // state 0 hands every character to main
     start: { rules: [fallback(goto("main"))] },

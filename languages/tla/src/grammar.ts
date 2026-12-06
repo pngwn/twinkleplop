@@ -80,13 +80,14 @@
  *     its tokens with `(*` and `*)` in strings and the rest of a line after
  *     `\*` left out, so inside `x := "(*"; \* *)` or a `\* (* old` closed by
  *     a later `\* *)` the styling differs from what the translator compiles
- *   - core's state stack holds 256 states, so a block comment keeps its
- *     depth up to 256 open `(*` in a fragment (255 inside an algorithm, 254
- *     braces), one fewer for each enclosing module. past that its first `*)`
- *     ends it: the pop lands in no defined state, which core reads with the
- *     start state's character table and none of its multi-character
+ *   - while core's state stack is fixed at 256 states, a block comment keeps
+ *     its depth up to 256 open `(*` in a fragment (255 inside an algorithm,
+ *     254 braces), one fewer for each enclosing module. past that its first
+ *     `*)` ends it: the pop lands in no defined state, which core reads with
+ *     the start state's character table and none of its multi-character
  *     patterns, so the next ASCII character that is not a space goes to the
- *     fragment state and the rest reads as code, still in linear time
+ *     fragment state and the rest reads as code, still in linear time. a core
+ *     whose stack grows keeps a comment's depth at any depth
  *   - the compiled grammar alone reads text before a header as code
  *   - a look-ahead passes comments one deep, as a deeper nest is rare and
  *     each level costs every comment-passing look-ahead its own states, so
@@ -473,8 +474,8 @@ const COMMENT_DEPTH = 1;
 // a look-ahead passes comments as SANY does between any two tokens. each
 // state that reads past them has its own comment states, one per depth, that
 // go back to it, a comment nested deeper ends the look-ahead with `resolve`.
-// they never pop, as past the 256 states the stack holds a pop would land in
-// no state, which core reads with state 0's character table, so the same
+// they never pop, as past a fixed stack of 256 states a pop would land in no
+// state, which core reads with state 0's character table, so the same
 // look-ahead could start again at the same place. in an algorithm (`p`) the
 // first `*)` that closes no comment the look-ahead opened ends the comment
 // that holds the algorithm, also in a `\*` comment, so it ends the look-ahead
@@ -763,9 +764,9 @@ export default define_grammar({
   states: {
     // tokenize hands over the input from its first module header on
     // (module_start in index.ts), so the start reads one dash group at most.
-    // a pop past core's 256 states lands in no defined state, which core reads
-    // with this state's character table but none of its multi-character
-    // patterns, so it reads on as code
+    // a pop past a fixed stack of 256 states lands in no defined state, which
+    // core reads with this state's character table but none of its
+    // multi-character patterns, so it reads on as code
     start: { rules: [on(SPACE), on("----", goto("start_probe")), fallback(goto("fragment"))] },
     // BEGIN_MODULE allows only spaces between the dashes and MODULE, and ends there
     start_probe: probe("fragment", [

@@ -360,7 +360,8 @@ describe("names", () => {
       expect(of_type(input, "namespace").at(-1)).toBe("M");
       expect(of_type(input, "function").at(-1)).toBe("B");
     }
-    // past the state stack the first `*)` ends the comment (see the limitations)
+    // past a fixed state stack the first `*)` ends the comment (see the
+    // limitations), a stack that grows closes it as it opened, either way B reads
     expect(of_type(`A == ${nest(300)} INSTANCE M\nB == 1`, "function").at(-1)).toBe("B");
   });
 
