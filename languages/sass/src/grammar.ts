@@ -84,8 +84,9 @@
  *   - a word before a line end inside brackets is not taken for a map key
  *   - a `//` comment line between `!` and `important` ends the statement,
  *     where Sass reads on to `important`
- *   - a `--name:` inside a top-level `@if` or `@supports` reads as a
- *     declaration, which dart-sass reads as a style rule
+ *   - a `--name:` inside a top-level control rule, `@media`, `@supports` or
+ *     `@at-root` reads as a declaration, which dart-sass reads as a style
+ *     rule
  *   - a hex escape outside a string takes every hex digit after it, not six
  */
 import {
