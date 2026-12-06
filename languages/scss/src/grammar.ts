@@ -3,15 +3,18 @@
  * spec where they decide a case
  *
  * statements
- *   - the top level reads as a style rule body, so a snippet of declarations
- *     highlights. valid Sass has no declarations there, and every valid top
- *     level statement reads as dart-sass reads it
+ *   - the top level holds style rules, not declarations, as dart-sass reads
+ *     it (_variableDeclarationOrStyleRule), so `color: red;` there is a
+ *     selector
  *   - in a block, a name followed by `:` is a declaration, as dart-sass's
  *     _declarationOrBuffer decides it: `::` makes a selector, space or a
  *     comment after the colon makes a declaration, and when an identifier or
  *     `#{` follows the colon with no space, the first `{` makes a selector
  *     and the first `;` or `}` (or the end) a declaration. a name followed by
- *     anything but `:` is a selector
+ *     anything but `:` is a selector. `*`, `.`, `#` or `:` before the name is
+ *     an old property hack and decides the same way
+ *   - every block reads as a style rule's body, an at-rule's at the top
+ *     level too
  *   - `ns.$var:` sets a module variable, `$var:` a variable, `--name:` a
  *     custom property, whose value Sass does not evaluate, so it has no
  *     variables and `//` is no comment there
@@ -22,6 +25,8 @@
  *     class, `%placeholder` as class
  *   - `#{}` reads anywhere in a selector, a name, a property name, a value,
  *     a string, a media query, a url and a loud comment
+ *   - `url(` where a name may start reads as in a value, as dart-sass reads
+ *     the selector's text
  *
  * expressions
  *   - a name before `(` styles as function, a name before `.` and a name or
@@ -51,6 +56,8 @@
  *     each character is read at most twice. a probe moves on one character
  *     with a push, as a sideways move on one character does not consume it,
  *     and never pops: core resets the stack when the probe decides
+ *   - the statement look-ahead reads strings, interpolation, escapes and urls
+ *     as the states it picks read them, so it ends where they end
  *
  * limitations
  *   - the statement look-ahead passes one level of `#{}` and the strings in
