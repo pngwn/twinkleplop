@@ -12,10 +12,11 @@
  *     ruleset when the value does not end there. a name followed by anything
  *     else, and `&`, `:`, a combinator, an escape or a name past ASCII
  *     starts a selector, as less.js reads no such declaration. a name may
- *     start with a digit, as a map key does
- *   - `.` or `#` starts a mixin call or a style rule (a mixin definition too)
- *     by the same test: the first `{` outside brackets makes a rule, the
- *     first `;` or `}` a call
+ *     start with a digit, as a map key does. a name right before `(` is a
+ *     call, as `each(@list, {...});`
+ *   - `.` or `#` starts a mixin call while what follows reads as one: names
+ *     joined by `.`, `#`, `>` or spaces, then arguments in brackets, decided
+ *     by the same test. anything else, as `:` or `,`, makes a style rule
  *   - `@name:` sets a variable, whose value may be a detached ruleset, and
  *     an at-rule when a `{` ends it before a `;` (as `@page :first {}`).
  *     `@name()` and `@name[` call a detached ruleset, `@import` and
@@ -54,16 +55,25 @@
  *     in the state it goes to, or past one character in a state that reads
  *     it in a loop (then), so its stack stays as deep as where it started.
  *     a probe never pops: core resets the stack when the probe decides
- *   - the statement look-ahead counts brackets with a state for each depth.
- *     a run of the same bracket reads as one pattern, and a lone bracket in
- *     a loop that stops at the next character, so it reads no character
- *     twice in a row and stays linear. it reads strings, comments, urls,
- *     backticks, interpolations and escapes as the states it picks read them
+ *   - the statement look-ahead counts `(` with a state for each depth. a run
+ *     of the same bracket reads as one pattern, and a lone bracket in a loop
+ *     that stops at the next character, so it reads no character twice in a
+ *     row. it reads strings, comments, urls, backticks, interpolations and
+ *     escapes as the states it picks read them, and stops where they end the
+ *     statement or open a block: a brace inside `(` decides there, as the
+ *     states give a `}` back to the statement and read a `{` as a detached
+ *     ruleset, and `[` counts nothing, as a lookup gives `;` and braces back.
+ *     so it reads no further than the states it picks, which the fuzz tests
+ *     check on random input
  *
  * limitations
- *   - the statement look-ahead counts four levels of brackets, a deeper nest
- *     counts as the fourth. it counts `(`, `[` and `{` alike, so a bracket
- *     closed by the wrong kind closes it, where the states give a `}` back
+ *   - the statement look-ahead counts eight levels of `(`, a deeper nest
+ *     counts as the eighth, so it may decide before the states end the
+ *     statement, never after. a `)` in a lookup closes a `(` for it
+ *   - a quote, `(` or `{` in a url the statement look-ahead reads decides
+ *     the statement there, as a declaration or a call
+ *   - a mixin definition with a detached ruleset as a default, as
+ *     `.m(@r: { a: b }) {}`, reads as a call
  *   - a `}` ends a url, so an unclosed one ends with its block, less.js reads
  *     it as part of the url. a quote or `(` in a url reads as in a value,
  *     less.js rejects them
@@ -253,15 +263,18 @@ const whole = (
 // -------------------------------------------------------------------------
 // the statement look-ahead
 // -------------------------------------------------------------------------
-// a state for each depth of brackets: at depth 0 `{` decides a block and `;`
-// or `}` a statement that ends there, at the end of the input too
-const DEPTH = 4;
+// a state for each depth of `(`: at depth 0 `{` decides a block and `;` or
+// `}` a statement that ends there, at the end of the input too. inside `(` a
+// `;` separates arguments, `)` closes it and a brace decides a statement
+// that ends with its own `;` or `}`: the states give a `}` back to the
+// statement and read a `{` there as a detached ruleset, whose statements
+// have look-aheads of their own. `[` and `]` count nothing, as the states
+// give `;` and braces in a lookup back to what holds it
+const DEPTH = 8;
 const SCAN = "scan";
 const scan_at = (d: number) => `${SCAN}_${Math.max(0, Math.min(d, DEPTH))}`;
 const BLOCK_STATEMENT = enter("block_statement");
 const PLAIN_STATEMENT = enter("plain_statement");
-// a `}` read at depth d, where depth 0 ends the statement
-const close_brace = (d: number) => (d === 0 ? PLAIN_STATEMENT : goto(scan_at(d - 1)));
 
 // a name, a variable, a flag, a hash or a mixin call in a value, which holds
 // a `url(` after it. an escape starts a name too
@@ -294,7 +307,7 @@ const scan_states = (): Record<string, GrammarState> => {
     const ends =
       d === 0
         ? [on("{", BLOCK_STATEMENT), on([";", "}"], PLAIN_STATEMENT)]
-        : [on("{", goto(`${at}_open{`)), on("}", goto(`${at}_close}`))];
+        : [on(["{", "}"], PLAIN_STATEMENT), on(")", goto(`${at}_close)`))];
     states[at] = probe("plain_statement", [
       on("\\", goto(`${at}_word`)),
       on("/*", goto(`${at}_comment`)),
@@ -306,13 +319,15 @@ const scan_states = (): Record<string, GrammarState> => {
       on("`", goto(`${at}_js_open`)),
       ...ends,
       on("(", goto(`${at}_open(`)),
-      on("[", goto(`${at}_open[`)),
-      ...(d === 0 ? [] : [on(")", goto(`${at}_close)`)), on("]", goto(`${at}_close]`))]),
       on(WORD_STARTS, goto(`${at}_word`)),
     ]);
     Object.assign(
       states,
-      escaping(`${at}_word`, "plain_statement", [on(WORD_STARTS), fallback(goto(at))]),
+      escaping(`${at}_word`, "plain_statement", [
+        on(INTERPOLATIONS, goto(`${at}_interpolation`)),
+        on(WORD_STARTS),
+        fallback(goto(at)),
+      ]),
     );
     states[`${at}_comment`] = probe("plain_statement", [on("*/", goto(at))]);
     states[`${at}_line`] = probe("plain_statement", [on("\n", goto(at))]);
@@ -323,7 +338,7 @@ const scan_states = (): Record<string, GrammarState> => {
       on("}", goto(`${at}_interpolation_end`)),
       fallback(goto(at)),
     ]);
-    states[`${at}_interpolation_end`] = then("plain_statement", "}", at, close_brace(d));
+    states[`${at}_interpolation_end`] = then("plain_statement", "}", at, PLAIN_STATEMENT);
     Object.assign(
       states,
       scan_string(`${at}_double`, '"', at),
@@ -332,29 +347,17 @@ const scan_states = (): Record<string, GrammarState> => {
     states[`${at}_js_open`] = then("plain_statement", "`", `${at}_js`, goto(at));
     states[`${at}_js`] = probe("plain_statement", [on("`", goto(`${at}_js_close`))]);
     states[`${at}_js_close`] = then("plain_statement", "`", at, goto(`${at}_js`));
-    for (const c of ["(", "[", ...(d === 0 ? [] : ["{"])]) {
-      states[`${at}_open${c}`] = runs(c, (k) => goto(scan_at(d + k)), inner);
-    }
+    states[`${at}_open(`] = runs("(", (k) => goto(scan_at(d + k)), inner);
     if (d > 0) {
-      for (const c of [")", "]"]) {
-        states[`${at}_close${c}`] = runs(c, (k) => goto(scan_at(d - k)), scan_at(d - 1));
-      }
-      states[`${at}_close}`] = runs(
-        "}",
-        (k) => (k > d ? PLAIN_STATEMENT : goto(scan_at(d - k))),
-        scan_at(d - 1),
-      );
+      states[`${at}_close)`] = runs(")", (k) => goto(scan_at(d - k)), scan_at(d - 1));
       // a url one depth in from where `url(` stands, as the url state reads
-      // it: `)` closes it, a quote or `(` reads as in brackets, `}` ends it
-      // and reads where the url stands
+      // it: `)` closes it, `}` ends the statement, a quote, `(` or `{` in it
+      // decide there, as the states read them as a value or a selector does
       states[`${at}_url`] = probe("plain_statement", [
         on(["\\(", "\\)", "\\'", '\\"', "\\\\"]),
         on(INTERPOLATIONS, goto(`${at}_url_interpolation`)),
         on(")", goto(`${at}_close)`)),
-        on("(", goto(`${at}_open(`)),
-        on('"', goto(`${at}_double_open`)),
-        on("'", goto(`${at}_single_open`)),
-        on("}", goto(scan_at(d - 1))),
+        on(["(", '"', "'", "{", "}"], PLAIN_STATEMENT),
       ]);
       states[`${at}_url_interpolation`] = probe("plain_statement", [
         on(WORD),
@@ -365,12 +368,23 @@ const scan_states = (): Record<string, GrammarState> => {
         "plain_statement",
         "}",
         `${at}_url`,
-        close_brace(d - 1),
+        PLAIN_STATEMENT,
       );
     }
   }
   return states;
 };
+
+// a statement that starts with `.` or `#` is a mixin call while it reads as
+// one: names joined by `.`, `#`, `>` or spaces, then `(` and its arguments.
+// anything else, as `:`, `,` or `[`, makes a selector, and `{` a rule
+const CALL_ENDS = [
+  on("(", goto(`${scan_at(0)}_open(`)),
+  on("!", goto(scan_at(0))),
+  on([";", "}"], PLAIN_STATEMENT),
+  on("{", BLOCK_STATEMENT),
+  fallback(BLOCK_STATEMENT),
+];
 
 // -------------------------------------------------------------------------
 // shared rules
@@ -384,6 +398,7 @@ const STRINGS = [
 ];
 const INTERPOLATION = match(INTERPOLATIONS, TOKENS.punctuation, enter("interpolation"));
 const URL = on("url(", enter("url_probe"));
+const JAVASCRIPT = match("`", TOKENS.string, enter("javascript"));
 const NUMBERS = [
   match(DIGIT, TOKENS.number, enter("number")),
   match(DECIMALS, TOKENS.number, enter("fraction")),
@@ -394,7 +409,7 @@ const expression = (words = true): GrammarRule[] => [
   on(SPACE),
   ...COMMENTS,
   ...STRINGS,
-  match("`", TOKENS.string, enter("javascript")),
+  JAVASCRIPT,
   INTERPOLATION,
   match(["@@", "@", "$"], TOKENS.variable, enter("variable_ref")),
   match(["==", "!=", "<=", ">=", "=<", "=>", "..."], TOKENS.operator),
@@ -404,6 +419,7 @@ const expression = (words = true): GrammarRule[] => [
   match("U+", TOKENS.number, enter("unicode_range")),
   ...(words
     ? [
+        on("progid:", enter("progid_probe")),
         on(["and", "or", "not"], enter("keyword_end")),
         on(["true", "false"], enter("boolean_end")),
         on(START, enter("word_probe")),
@@ -453,6 +469,7 @@ const selector_parts = (): GrammarRule[] => [
   on(SPACE),
   ...COMMENTS,
   ...STRINGS,
+  JAVASCRIPT,
   INTERPOLATION,
   match("&", TOKENS.selector, enter("parent_suffix")),
   on([".", "#"], enter("class_probe")),
@@ -464,7 +481,7 @@ const selector_parts = (): GrammarRule[] => [
   match(DIGIT, TOKENS.number, enter("number")),
   match(["-", ...START], TOKENS.selector, enter("element_name")),
   match("\\", TOKENS.selector, enter("escape_element")),
-  match("(", TOKENS.punctuation, enter("parens")),
+  match("(", TOKENS.punctuation, enter("selector_parens")),
   match(")", TOKENS.punctuation),
 ];
 
@@ -499,14 +516,11 @@ const STATEMENTS: GrammarRule[] = [
   ...STRINGS,
   on(INTERPOLATIONS, enter("name_interpolation")),
   on("@", enter("at_probe")),
-  on([".", "#"], enter(scan_at(0))),
+  on([".", "#"], enter("call_scan")),
   on("*", enter("star_probe")),
   on("--", enter("custom_probe")),
   on(["-", "_", LETTER, DIGIT], enter("name_probe")),
-  on(
-    ["&", ":", "[", ">", "+", "~", ",", "|", "%", "\\", NON_ASCII],
-    enter("selector_probe"),
-  ),
+  on(["&", ":", "[", ">", "+", "~", ",", "|", "%", "\\", NON_ASCII], enter("selector_probe")),
 ];
 
 export default define_grammar({
@@ -526,6 +540,22 @@ export default define_grammar({
     // the statement look-ahead
     // -----------------------------------------------------------------
     ...scan_states(),
+    ...escaping("call_scan", "plain_statement", [
+      on([".", "#", ...NAME]),
+      on([...SPACE, ">"], goto("call_scan_gap")),
+      on("/*", goto("call_scan_comment")),
+      on("//", goto("call_scan_line")),
+      ...CALL_ENDS,
+    ]),
+    call_scan_gap: probe("plain_statement", [
+      on([...SPACE, ">"]),
+      on("/*", goto("call_scan_comment")),
+      on("//", goto("call_scan_line")),
+      on([".", "#"], goto("call_scan")),
+      ...CALL_ENDS,
+    ]),
+    call_scan_comment: probe("plain_statement", [on("*/", goto("call_scan_gap"))]),
+    call_scan_line: probe("plain_statement", [on("\n", goto("call_scan_gap"))]),
     // what a statement the look-ahead ends at `{` is, by its first character
     block_statement: { rules: [on("@", goto("at_rule")), fallback(goto("selector"))] },
     // and one it ends at `;`, `}` or the end
@@ -543,6 +573,7 @@ export default define_grammar({
     // reads \w and interpolations and no escape
     name_probe: probe("selector", [
       on(WORD),
+      on("(", enter("mixin_call")),
       on(INTERPOLATIONS, goto("name_interpolation")),
       on(["+:", "+_:"], goto(scan_at(0))),
       on(SPACE, goto("name_gap")),
@@ -741,9 +772,7 @@ export default define_grammar({
         ...COMMENTS,
         on([".", "#"], enter("call_part")),
         match(">", TOKENS.operator),
-        match("(", TOKENS.punctuation, enter("parens")),
-        match("[", TOKENS.punctuation, enter("lookup")),
-        match("!", TOKENS.keyword, enter("flag")),
+        ...EXPRESSION,
       ],
     },
     // a part before `>`, `.` or `#` is a namespace, the last the mixin
@@ -873,6 +902,13 @@ export default define_grammar({
       fallback(enter("word_plain")),
     ]),
     word_function: word_state(TOKENS.function),
+    // an old IE filter, `progid:` and a dotted name before `(`, is one call
+    progid_probe: probe("word_probe", [
+      on([...WORD, ".", ":"]),
+      on("(", enter("progid")),
+      fallback(enter("word_probe")),
+    ]),
+    progid: { rules: [match([...WORD, ".", ":"], TOKENS.function), fallback(leave())] },
     word_key: word_state(TOKENS.property),
     word_plain: word_state(TOKENS.identifier),
     // a name that starts with an escape
@@ -954,6 +990,28 @@ export default define_grammar({
         match("{", TOKENS.punctuation, goto("block")),
         match(";", TOKENS.punctuation, leave()),
         on("}", leave()),
+        match("(", TOKENS.punctuation, enter("selector_parens")),
+        ...EXPRESSION,
+      ],
+    },
+    // brackets in a selector, a guard or an at-rule's prelude: a `;` in them
+    // separates a mixin's params, a brace gives the block back
+    selector_parens: {
+      rules: [
+        match(")", TOKENS.punctuation, leave()),
+        match("(", TOKENS.punctuation, enter("selector_parens")),
+        on(["{", "}"], leave()),
+        ...EXPRESSION,
+      ],
+    },
+    // and in an at-rule's prelude a `.` starts a class, as in `@scope (.a)`
+    prelude_parens: {
+      rules: [
+        match(")", TOKENS.punctuation, leave()),
+        match("(", TOKENS.punctuation, enter("prelude_parens")),
+        on(["{", "}"], leave()),
+        ...NUMBERS,
+        on(".", enter("class_probe")),
         ...EXPRESSION,
       ],
     },
@@ -1000,7 +1058,8 @@ export default define_grammar({
       rules: [
         match(")", TOKENS.punctuation, leave()),
         match("(", TOKENS.punctuation, enter("pseudo_args")),
-        on([";", "{", "}"], leave()),
+        on(["{", "}"], leave()),
+        match(";", TOKENS.punctuation),
         on("all", enter("all_end")),
         ...selector_parts(),
       ],
@@ -1013,8 +1072,11 @@ export default define_grammar({
         on(SPACE),
         ...COMMENTS,
         ...STRINGS,
+        JAVASCRIPT,
         INTERPOLATION,
+        match("(", TOKENS.punctuation, enter("selector_parens")),
         match(["~=", "|=", "^=", "$=", "*=", "="], TOKENS.operator),
+        match("~", TOKENS.operator),
         match([...NAME, "*", "|"], TOKENS.attribute),
         escape(TOKENS.attribute),
       ],
@@ -1040,7 +1102,7 @@ export default define_grammar({
     at_name: {
       rules: [match(NAME, TOKENS.keyword), escape(TOKENS.keyword), fallback(goto("prelude"))],
     },
-    prelude: prelude("parens"),
+    prelude: prelude("prelude_parens"),
     prelude_word: name_state(TOKENS.keyword),
     import_rule: { rules: [match("@", TOKENS.keyword, goto("import_name"))] },
     import_name: { rules: [match(LETTER, TOKENS.keyword), fallback(goto("import_prelude"))] },
