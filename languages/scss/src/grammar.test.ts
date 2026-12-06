@@ -441,6 +441,31 @@ describe("expressions", () => {
     expect(of_type("$a: 1-b 1--c;", "operator")).toEqual([]);
   });
 
+  // dart-sass reads a `-` with no space before it after an operand as
+  // subtraction, `(2)-1` as `1`
+  it("reads a minus after a closing paren or bracket and before a digit as an operator", () => {
+    expect(pairs("$a: (2)-1 [2]-.5 (a)-b (2) -1;").slice(2, -1)).toEqual([
+      ["punctuation", "("],
+      ["number", "2"],
+      ["punctuation", ")"],
+      ["operator", "-"],
+      ["number", "1"],
+      ["punctuation", "["],
+      ["number", "2"],
+      ["punctuation", "]"],
+      ["operator", "-"],
+      ["number", ".5"],
+      ["punctuation", "("],
+      ["identifier", "a"],
+      ["punctuation", ")"],
+      ["identifier", "-b"],
+      ["punctuation", "("],
+      ["number", "2"],
+      ["punctuation", ")"],
+      ["number", "-1"],
+    ]);
+  });
+
   // dart-sass's _number reads a name after a number as its unit, a `-` too
   // when a name follows it, and a unit's `-` before a digit or `.` ends it
   it("reads a name after a number as its unit", () => {
