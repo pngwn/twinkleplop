@@ -195,15 +195,45 @@ function string_end(input: string, at: number, out: string[]) {
   return i;
 }
 
+// where `important` follows the `!` at `at` past spaces, line ends and
+// comments, as dart-sass's _importantExpression reads them, when a line end
+// comes before it, else -1
+function important_after(input: string, at: number) {
+  let k = at + 1;
+  let lines = false;
+  for (;;) {
+    if (blank(input[k])) k++;
+    else if (at_line_end(input, k)) {
+      lines = true;
+      k++;
+    } else if (input.startsWith("/*", k)) {
+      const end = input.indexOf("*/", k + 2);
+      if (end < 0) return -1;
+      k = end + 2;
+    } else if (input.startsWith("//", k)) {
+      while (k < input.length && !at_line_end(input, k)) k++;
+    } else break;
+  }
+  return lines && input.startsWith("important", k) ? k : -1;
+}
+
+// `#{` and a plain name and `}`, the one interpolation the reference reads,
+// in a loud comment
+const PLAIN_INTERPOLATION = /^#\{[^"'#{}*/\\\n\r\f]*\}/;
+
 // comments and strings as dart-sass reads them, or null for input that
 // holds what may carry a statement over a line end (brackets,
-// interpolation, a trailing comma or operator, a variable or an at-rule) or
-// reads raw (`--`, `url(`). a comment that starts a line goes on over the
-// lines indented deeper than it, past blank lines; one inside a statement
-// ends at its line end or at `*/`. `\` before a statement makes it a style
-// rule and escapes nothing, inside one it escapes the character after it
+// interpolation outside a comment, a trailing comma or operator, a variable,
+// an at-rule or `!` other than before line ends and `important`) or reads raw
+// (`--`, `url(`). a comment that starts a line
+// goes on over the lines indented deeper than it, past blank lines, and
+// reads `#{}`; one inside a statement ends at its line end or at `*/`, and
+// reads none. `!` before line ends, comments and `important` carries a
+// declaration over the line ends, and the comments are inside it. `\` before
+// a statement makes it a style rule and escapes nothing, inside one it
+// escapes the character after it
 function reference_extents(input: string) {
-  if (/[([$@;!]|#\{|url\(|--/.test(input)) return null;
+  if (/[([$@;]|url\(|--/.test(input)) return null;
   for (const line of input.split(/\r\n|\r|\n|\f/)) {
     if (/([,+\-*/%<>=:]|\band|\bor|\bnot)\s*(?:\/\/.*)?$/.test(line)) return null;
     // a stray bracket or `/` leaves a statement unstarted, which Sass refuses
@@ -238,6 +268,14 @@ function reference_extents(input: string) {
             closed = end + 2;
             break;
           }
+          if (loud && input.startsWith("#{", end)) {
+            const interpolation = PLAIN_INTERPOLATION.exec(input.slice(end));
+            if (interpolation === null) return null;
+            for (let n = from; n < end; n++) out[n] = "comment";
+            end += interpolation[0].length;
+            from = end;
+            continue;
+          }
           end++;
         }
         for (let n = from; n < (closed >= 0 ? closed : end); n++) out[n] = "comment";
@@ -270,6 +308,29 @@ function reference_extents(input: string) {
     if (at_line_end(input, i)) {
       i = past_line_end(input, i);
       line_start = true;
+    } else if (input.startsWith("#{", i)) {
+      return null;
+    } else if (c === "!" && important_after(input, i) < 0) {
+      // a `!` the reference does not know, one with no line end before
+      // `important` or outside a declaration
+      return null;
+    } else if (c === "!") {
+      // only a declaration's value reads `!important`, so the reference
+      // knows a `!` carried over a line end in an indented `name: value` line
+      const line = input.lastIndexOf("\n", i) + 1;
+      if (!/^[ \t]+[a-z][a-z-]*[ \t]*:[ \t]/.test(input.slice(line, i))) return null;
+      if (/[\r\f]/.test(input.slice(line, i))) return null;
+      const to = important_after(input, i);
+      if (/[\w-]/.test(input[to + 9] ?? "")) return null;
+      for (let k = i + 1; k < to; ) {
+        if (input.startsWith("/*", k)) {
+          const end = input.indexOf("*/", k + 2) + 2;
+          while (k < end) out[k++] = "comment";
+        } else if (input.startsWith("//", k)) {
+          while (k < input.length && !at_line_end(input, k)) out[k++] = "comment";
+        } else k++;
+      }
+      i = to + 9;
     } else if (input.startsWith("//", i)) {
       while (i < input.length && !at_line_end(input, i)) out[i++] = "comment";
     } else if (input.startsWith("/*", i)) {
@@ -277,7 +338,9 @@ function reference_extents(input: string) {
       const stop = end < 0 ? input.length : end + 2;
       while (i < stop) out[i++] = "comment";
     } else if (c === '"' || c === "'") {
+      const from = i;
       i = string_end(input, i, out);
+      if (input.slice(from, i).includes("#{")) return null;
     } else if (c === "\\") {
       i += i + 1 < input.length && !at_line_end(input, i + 1) ? 2 : 1;
     } else i++;
@@ -409,24 +472,53 @@ describe("fuzz", () => {
     }
   });
 
-  it("ends comments and strings where Sass ends them, by indentation too", () => {
-    let checked = 0;
-    for (let seed = 1; checked < 600; seed++) {
-      const input = generate(random(seed), 1 + (seed % 80));
-      const want = reference_extents(input);
-      if (want === null) continue;
-      checked++;
-      const got = extents(input);
-      for (let k = 0; k < input.length; k++) {
-        if (/\s/.test(input[k])) continue;
-        if (got[k] !== want[k]) {
-          throw new Error(
-            `seed ${seed}: offset ${k} is ${got[k]}, Sass reads ${want[k]} in ${JSON.stringify(input)}`,
-          );
+  // rules whose declarations end in `!` with comments, some with `#{` in
+  // them, and line ends before `important` or the next line
+  const pick = (rand: () => number, from: string[]) => from[Math.floor(rand() * from.length)];
+  const flags = (rand: () => number) => {
+    let out = ".a\n";
+    for (let n = 1 + Math.floor(rand() * 4); n > 0; n--) {
+      out += pick(rand, ["  b: c", "  b: c !", "  b: c ! ", "  /* #{x} */", "  // #{x"]);
+      for (let m = Math.floor(rand() * 5); m > 0; m--) {
+        out += pick(rand, [
+          " ",
+          "\n",
+          "\n  ",
+          "\n    ",
+          "/* #{x} */",
+          '/* #{"x */',
+          "// #{x",
+          "/* a\n  */",
+          "/* #{x}",
+        ]);
+      }
+      out += pick(rand, ["important", "importanta", "e: f", "IMPORTANT", ""]) + "\n";
+    }
+    return out;
+  };
+  for (const [name, generated] of [
+    ["", (rand: () => number, size: number) => generate(rand, size)],
+    [", between `!` and `important` too", (rand: () => number) => flags(rand)],
+  ] as const) {
+    it(`ends comments and strings where Sass ends them, by indentation too${name}`, () => {
+      let checked = 0;
+      for (let seed = 1; checked < 600; seed++) {
+        const input = generated(random(seed), 1 + (seed % 80));
+        const want = reference_extents(input);
+        if (want === null) continue;
+        checked++;
+        const got = extents(input);
+        for (let k = 0; k < input.length; k++) {
+          if (/\s/.test(input[k])) continue;
+          if (got[k] !== want[k]) {
+            throw new Error(
+              `seed ${seed}: offset ${k} is ${got[k]}, Sass reads ${want[k]} in ${JSON.stringify(input)}`,
+            );
+          }
         }
       }
-    }
-  });
+    });
+  }
 
   it("never lets an unclosed string or line comment color the next line", () => {
     for (let seed = 1; seed <= 300; seed++) {
