@@ -30,7 +30,8 @@
  *     them as tokens. `Op!1` selects a subexpression and keeps `Op` plain
  *   - `Name ::` and `Name(x) ::` style the name as label, a TLA+2 label, as
  *     `::` follows nothing else
- *   - `WF_` and `SF_` are keywords and the subscript after them a plain name
+ *   - `WF_` and `SF_` are keywords and the subscript after them a plain name,
+ *     also after an instance prefix, as `v` in `WF_M!v(A)`
  *   - `BOOLEAN` and `STRING` are built-in constants, `TRUE` and `FALSE` boolean
  *   - an operator definition is `a op b ==`, `-. a ==` or `a op ==`, with an
  *     operator a module may define (SANY's operator table less its built-ins),
@@ -82,7 +83,9 @@
  *   - the compiled grammar alone reads text before a header as code
  *   - a look-ahead passes comments one deep, as a deeper nest is rare and
  *     each level costs every comment-passing look-ahead its own states, so
- *     `A` in `A == (* (* c *) *) INSTANCE M` styles as function. it passes
+ *     `A` in `A == (* (* c *) *) INSTANCE M` styles as function, and `M` in
+ *     `M (* (* c *) *) ! Op` stays plain while the `!`, which looks ahead
+ *     only to the name after it, styles as namespace. it passes
  *     parameters nested one level, so `I` in `I(F(G(_))) == INSTANCE M` does too
  */
 import {
@@ -1032,7 +1035,34 @@ export default define_grammar({
         ],
         p,
       ),
-      ...bang_probes(`${p}fairness_namespace_probe`, goto, "fairness_word", "word_namespace", p),
+      ...bang_probes(
+        `${p}fairness_namespace_probe`,
+        goto,
+        "fairness_word",
+        `${p}fairness_namespace`,
+        p,
+      ),
+      // SANY's FairnessExpr reads `M!v(A)` as the subscript `M!v` and the
+      // action `A`, so the name after the prefix is the subscript's again
+      [`${p}fairness_namespace`]: {
+        rules: [match(WORD, TOKENS.namespace), fallback(goto(`${p}fairness_bang`))],
+      },
+      [`${p}fairness_bang`]: {
+        rules: [
+          on(SPACE),
+          ...comments(p),
+          match("!", TOKENS.namespace, goto(`${p}fairness_name`)),
+          fallback(leave()),
+        ],
+      },
+      [`${p}fairness_name`]: {
+        rules: [
+          on(SPACE),
+          ...comments(p),
+          on(START, goto(`${p}fairness_probe`)),
+          fallback(leave()),
+        ],
+      },
       // `!` ends an instance prefix when a name follows it
       ...bang_probes(`${p}bang_probe`, enter, "bang_punctuation", "bang_namespace", p),
       [`${p}number_probe`]: probe("number", [
