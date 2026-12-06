@@ -1,5 +1,5 @@
 {
-  "corpus_hash": "f9625dd9651b15a8",
+  "corpus_hash": "93b304363c1c66dc",
   "generated_from": "bin/build-corpus.mjs",
   "entries": [
     {
@@ -375,6 +375,22 @@
         "numbers.rs",
         "operators.rs",
         "strings.rs"
+      ]
+    },
+    {
+      "family": "fixtures",
+      "lang": "sass",
+      "file": "sass.sass",
+      "bytes": 2759,
+      "lines": 152,
+      "hash": "47bf32555452d5d9",
+      "sources": [
+        "comments.sass",
+        "control.sass",
+        "css.sass",
+        "modules.sass",
+        "nesting.sass",
+        "old.sass"
       ]
     },
     {
@@ -777,6 +793,17 @@
     },
     {
       "family": "micro",
+      "lang": "sass",
+      "file": "sass.sass",
+      "bytes": 924,
+      "lines": 47,
+      "hash": "b6f29cd54a111c0a",
+      "sources": [
+        "lib/_site/src/lib/explore/demos/sass.sass"
+      ]
+    },
+    {
+      "family": "micro",
       "lang": "scss",
       "file": "scss.scss",
       "bytes": 991,
@@ -1097,6 +1124,28 @@
       "hash": "ca30b92dd1b52c56",
       "sources": [
         "corpus/seed/rust/pipeline.rs"
+      ]
+    },
+    {
+      "family": "real",
+      "lang": "sass",
+      "file": "side-nav.sass",
+      "bytes": 10029,
+      "lines": 415,
+      "hash": "87f97d0d3a5baf2c",
+      "sources": [
+        "corpus/seed/sass/side-nav.sass"
+      ]
+    },
+    {
+      "family": "real",
+      "lang": "sass",
+      "file": "tab-strip.sass",
+      "bytes": 5824,
+      "lines": 257,
+      "hash": "625ecf628f2a14db",
+      "sources": [
+        "corpus/seed/sass/tab-strip.sass"
       ]
     },
     {
@@ -1455,6 +1504,17 @@
       "hash": "8cd5f4b04ff68607",
       "sources": [
         "2 distinct sources cycled to ~200k"
+      ]
+    },
+    {
+      "family": "scale",
+      "lang": "sass",
+      "file": "sass.sass",
+      "bytes": 204796,
+      "lines": 9096,
+      "hash": "864738b12930fa5b",
+      "sources": [
+        "3 distinct sources cycled to ~200k"
       ]
     },
     {
@@ -2218,6 +2278,39 @@
     },
     {
       "family": "sized",
+      "lang": "sass",
+      "file": "sass.large.sass",
+      "bytes": 99076,
+      "lines": 4443,
+      "hash": "03555b0d214de4c7",
+      "sources": [
+        "large tier, target ~100KB, 21 unit(s) cycled from 4 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "sass",
+      "file": "sass.medium.sass",
+      "bytes": 10517,
+      "lines": 510,
+      "hash": "d47e500670c95239",
+      "sources": [
+        "medium tier, target ~10KB, 4 unit(s) cycled from 4 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "sass",
+      "file": "sass.small.sass",
+      "bytes": 944,
+      "lines": 48,
+      "hash": "2bd4266ca4e949cb",
+      "sources": [
+        "small tier, target ~1KB, 1 unit(s) cycled from 4 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
       "lang": "scss",
       "file": "scss.large.scss",
       "bytes": 97783,
@@ -2720,6 +2813,17 @@
       "hash": "1a4505ab4bee9995",
       "sources": [
         "https://github.com/shikijs/textmate-grammars-themes@45e292ef67d3 samples/rust.sample"
+      ]
+    },
+    {
+      "family": "upstream",
+      "lang": "sass",
+      "file": "sass.sass",
+      "bytes": 495,
+      "lines": 28,
+      "hash": "756d8ca1265b86a1",
+      "sources": [
+        "https://github.com/shikijs/textmate-grammars-themes@45e292ef67d3 samples/sass.sample"
       ]
     },
     {

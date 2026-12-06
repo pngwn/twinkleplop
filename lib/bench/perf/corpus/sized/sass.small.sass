@@ -1,0 +1,47 @@
+// ---- unit 1 ----
+@use "sass:math"
+@use "config" as cfg with ($radius: 4px)
+
+// tokens for the card component,
+  read by every theme
+$spacer: 1rem !default
+$sizes: (sm: 576px, "md": 768px,
+  lg: 992px)
+
+@function rem($px, $base: 16px)
+  @return math.div($px, $base) * 1rem
+
+=respond($name)
+  @media (min-width: map-get($sizes, $name))
+    @content
+
+%surface
+  border-radius: cfg.$radius
+  background: url(/img/noise.png) repeat
+
+.card
+  @extend %surface
+  padding: rem(24px) $spacer * 2
+
+  &__title
+    font:
+      weight: 600
+      size: 1.25em
+  &:hover,
+  &.is-active
+    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5)
+  a:not(.plain):hover
+    text-decoration: underline
+
+  @each $name, $width in $sizes
+    +respond($name)
+      max-width: if($width > 700px, 80%, 100%)
+      --card-#{$name}: #{$width}
+
+  @if $spacer == null
+    @warn "no spacer"
+  @else
+    margin-block: -$spacer
+
+/* built at #{math.floor(1.5)}
+   with the indented syntax

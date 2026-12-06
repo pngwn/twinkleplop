@@ -1,0 +1,151 @@
+// ---- comments.sass ----
+// a silent comment
+   goes on over deeper lines
+// and a new one at the same depth
+.a
+  // inside a rule
+    still the comment
+
+    after a blank line too
+  color: red // after a value
+  /* a loud comment
+     on two lines
+  margin: 0 /* inline */ auto
+  /* closed */
+  padding: 0
+/* top #{$version}
+ * more
+.b
+  c: d /* spans
+    lines */ e
+
+
+// ---- control.sass ----
+=respond($name)
+  @media (min-width: map-get($sizes, $name))
+    @content
+
+@mixin theme($color: blue, $args...)
+  color: $color
+
+@function rem($px, $base: 16px)
+  @return math.div($px, $base) * 1rem
+
+.button
+  +respond(md)
+    padding: 0
+  @include theme($color: red)
+  + .sibling
+    margin-left: 1px
+  @each $name, $glyph in $icons
+    .icon-#{$name}:before
+      content: $glyph
+  @for $i from 1 through 3
+    .item-#{$i}
+      width: 2em * $i
+  @if $a == 1 and not $b
+    x: y
+  @else if $a > 2
+    x: z
+  @else
+    x: w
+  @while $i > 0
+    $i: $i - 1 !global
+  @debug "value: #{$i}"
+  @warn 'careful'
+  @at-root .root
+    a: b
+
+
+// ---- css.sass ----
+@charset "UTF-8"
+@font-face
+  font-family: "My Font"
+  src: url(font.woff2) format("woff2")
+
+@media screen and (max-width: $tablet - 1px)
+  .nav
+    display: none
+
+@supports (display: grid) and (not (display: inline))
+  .grid
+    display: grid
+
+#{$sel}-x,
+.y-#{$name}
+  #{$prop}-left: 1px
+  --custom-#{$k}: #{$v}
+
+
+// ---- modules.sass ----
+@use "sass:math"
+@use "config" as cfg with ($radius: 4px, $gap: 8px)
+@use "theme" with
+  ($primary: blue)
+@forward "src/list" as list-* hide list-reset, $horizontal-list-gap
+@import "a", "b"
+
+$spacer: 1rem !default
+$sizes: (sm: 576px, "md": 768px,
+  lg: 992px,
+  xl: 1200px)
+$total: $spacer +
+  2px
+cfg.$radius: 2px
+
+.grid
+  width: math.div(100%, 3)
+  gap: cfg.$gap
+  background: url(/img/noise.png) repeat, url("a.png")
+  color: #fff #abcd #ab
+  margin: -$spacer 1px-2px 10%
+  transition: opacity .3s ease-in-out !important
+
+
+// ---- nesting.sass ----
+// selectors, the parent selector and declarations
+.card
+  padding: 1rem 2rem
+  border: 1px solid #ddd
+
+  &__title
+    font-weight: 600
+  &:hover,
+  &.is-active
+    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5)
+  a:not(.plain):hover
+    text-decoration: underline
+  > .body + .footer ~ p
+    margin: 0
+  [data-state="open"] &
+    display: block
+  a:b
+    c: d
+
+%surface
+  border-radius: 4px
+
+.list
+  @extend %surface
+  font:
+    family: $font-stack
+    size: 1.25em
+  margin: auto
+    top: -1px
+  *zoom: 1
+  --gap: { a; b }
+  \:root-like
+    color: red
+
+
+// ---- old.sass ----
+// the old property syntax, which dart-sass reads as a selector, and `:` as
+// a property hack before a declaration's name
+.old
+  :color red
+  :-webkit-autofill a
+    color: blue
+  :hover: red
+  : margin: 0 auto
+  \:hover
+    color: green

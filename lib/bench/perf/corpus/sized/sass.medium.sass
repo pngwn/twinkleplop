@@ -1,0 +1,509 @@
+// ---- unit 1 ----
+@use "sass:math"
+@use "config" as cfg with ($radius: 4px)
+
+// tokens for the card component,
+  read by every theme
+$spacer: 1rem !default
+$sizes: (sm: 576px, "md": 768px,
+  lg: 992px)
+
+@function rem($px, $base: 16px)
+  @return math.div($px, $base) * 1rem
+
+=respond($name)
+  @media (min-width: map-get($sizes, $name))
+    @content
+
+%surface
+  border-radius: cfg.$radius
+  background: url(/img/noise.png) repeat
+
+.card
+  @extend %surface
+  padding: rem(24px) $spacer * 2
+
+  &__title
+    font:
+      weight: 600
+      size: 1.25em
+  &:hover,
+  &.is-active
+    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5)
+  a:not(.plain):hover
+    text-decoration: underline
+
+  @each $name, $width in $sizes
+    +respond($name)
+      max-width: if($width > 700px, 80%, 100%)
+      --card-#{$name}: #{$width}
+
+  @if $spacer == null
+    @warn "no spacer"
+  @else
+    margin-block: -$spacer
+
+/* built at #{math.floor(1.5)}
+   with the indented syntax
+
+
+// ---- unit 2 ----
+// ---- comments.sass ----
+// a silent comment
+   goes on over deeper lines
+// and a new one at the same depth
+.a
+  // inside a rule
+    still the comment
+
+    after a blank line too
+  color: red // after a value
+  /* a loud comment
+     on two lines
+  margin: 0 /* inline */ auto
+  /* closed */
+  padding: 0
+/* top #{$version}
+ * more
+.b
+  c: d /* spans
+    lines */ e
+
+
+// ---- control.sass ----
+=respond($name)
+  @media (min-width: map-get($sizes, $name))
+    @content
+
+@mixin theme($color: blue, $args...)
+  color: $color
+
+@function rem($px, $base: 16px)
+  @return math.div($px, $base) * 1rem
+
+.button
+  +respond(md)
+    padding: 0
+  @include theme($color: red)
+  + .sibling
+    margin-left: 1px
+  @each $name, $glyph in $icons
+    .icon-#{$name}:before
+      content: $glyph
+  @for $i from 1 through 3
+    .item-#{$i}
+      width: 2em * $i
+  @if $a == 1 and not $b
+    x: y
+  @else if $a > 2
+    x: z
+  @else
+    x: w
+  @while $i > 0
+    $i: $i - 1 !global
+  @debug "value: #{$i}"
+  @warn 'careful'
+  @at-root .root
+    a: b
+
+
+// ---- css.sass ----
+@charset "UTF-8"
+@font-face
+  font-family: "My Font"
+  src: url(font.woff2) format("woff2")
+
+@media screen and (max-width: $tablet - 1px)
+  .nav
+    display: none
+
+@supports (display: grid) and (not (display: inline))
+  .grid
+    display: grid
+
+#{$sel}-x,
+.y-#{$name}
+  #{$prop}-left: 1px
+  --custom-#{$k}: #{$v}
+
+
+// ---- modules.sass ----
+@use "sass:math"
+@use "config" as cfg with ($radius: 4px, $gap: 8px)
+@use "theme" with
+  ($primary: blue)
+@forward "src/list" as list-* hide list-reset, $horizontal-list-gap
+@import "a", "b"
+
+$spacer: 1rem !default
+$sizes: (sm: 576px, "md": 768px,
+  lg: 992px,
+  xl: 1200px)
+$total: $spacer +
+  2px
+cfg.$radius: 2px
+
+.grid
+  width: math.div(100%, 3)
+  gap: cfg.$gap
+  background: url(/img/noise.png) repeat, url("a.png")
+  color: #fff #abcd #ab
+  margin: -$spacer 1px-2px 10%
+  transition: opacity .3s ease-in-out !important
+
+
+// ---- nesting.sass ----
+// selectors, the parent selector and declarations
+.card
+  padding: 1rem 2rem
+  border: 1px solid #ddd
+
+  &__title
+    font-weight: 600
+  &:hover,
+  &.is-active
+    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5)
+  a:not(.plain):hover
+    text-decoration: underline
+  > .body + .footer ~ p
+    margin: 0
+  [data-state="open"] &
+    display: block
+  a:b
+    c: d
+
+%surface
+  border-radius: 4px
+
+.list
+  @extend %surface
+  font:
+    family: $font-stack
+    size: 1.25em
+  margin: auto
+    top: -1px
+  *zoom: 1
+  --gap: { a; b }
+  \:root-like
+    color: red
+
+
+// ---- old.sass ----
+// the old property syntax, which dart-sass reads as a selector, and `:` as
+// a property hack before a declaration's name
+.old
+  :color red
+  :-webkit-autofill a
+    color: blue
+  :hover: red
+  : margin: 0 auto
+  \:hover
+    color: green
+
+
+// ---- unit 3 ----
+// Tab strip: a row of tabs in three styles (underline, boxed, pill), with
+// sizes, alignment and a scrolling overflow on narrow screens.
+
+@use "sass:map"
+@use "sass:list"
+@use "theme" as t
+
+$tabs-gap: t.space(1) !default
+$tabs-line: 2px !default
+$tabs-line-color: #dee2e6 !default
+$tabs-active-color: #3b5bdb !default
+$tabs-hover-color: #212529 !default
+$tabs-muted-color: #6c757d !default
+$tabs-radius: 0.375rem !default
+$tabs-pill-radius: 999px !default
+$tabs-padding: 0.5em 1em !default
+
+$tabs-sizes: (small: 0.8125rem, normal: 1rem, medium: 1.125rem, large: 1.375rem)
+$tabs-alignments: (left: flex-start, centered: center, right: flex-end)
+$tabs-styles: underline boxed pill
+
+=ltr
+  &:not([dir="rtl"] *)
+    @content
+
+=rtl
+  [dir="rtl"] &
+    @content
+
+=tab-focus
+  &:focus-visible
+    outline: 2px solid $tabs-active-color
+    outline-offset: 2px
+    z-index: 1
+
+.tabs
+  display: flex
+  align-items: stretch
+  gap: $tabs-gap
+  overflow-x: auto
+  overflow-y: hidden
+  scroll-snap-type: x proximity
+  -webkit-overflow-scrolling: touch
+  font-size: map.get($tabs-sizes, normal)
+  white-space: nowrap
+  user-select: none
+
+  &::-webkit-scrollbar
+    display: none
+
+  ul
+    display: flex
+    flex-grow: 1
+    flex-shrink: 0
+    align-items: center
+    margin: 0
+    padding: 0
+    list-style: none
+    border-bottom: $tabs-line solid $tabs-line-color
+
+  li
+    display: block
+    scroll-snap-align: start
+
+  a,
+  button
+    display: flex
+    align-items: center
+    justify-content: center
+    gap: 0.5em
+    margin-bottom: -$tabs-line
+    padding: $tabs-padding
+    border: 0
+    border-bottom: $tabs-line solid transparent
+    background: none
+    color: $tabs-muted-color
+    font: inherit
+    text-decoration: none
+    cursor: pointer
+    transition: color 0.15s, border-color 0.15s
+    +tab-focus
+
+    &:hover
+      color: $tabs-hover-color
+      border-bottom-color: $tabs-hover-color
+
+  li.is-active a,
+  [aria-selected="true"]
+    color: $tabs-active-color
+    border-bottom-color: currentColor
+
+  .icon
+    &:first-child
+      +ltr
+        margin-right: 0.25em
+      +rtl
+        margin-left: 0.25em
+    &:last-child
+      +ltr
+        margin-left: 0.25em
+      +rtl
+        margin-right: 0.25em
+
+  // alignment
+  @each $name, $value in $tabs-alignments
+    &.is-#{$name} ul
+      justify-content: $value
+      @if $name != left
+        flex: none
+
+  &.is-fullwidth li
+    flex: 1 0 auto
+
+  // styles
+  &.is-boxed
+    a,
+    button
+      border: 1px solid transparent
+      border-radius: $tabs-radius $tabs-radius 0 0
+
+      &:hover
+        background: rgba($tabs-line-color, 0.5)
+        border-bottom-color: $tabs-line-color
+
+    li.is-active a,
+    [aria-selected="true"]
+      background: #fff
+      border-color: $tabs-line-color
+      border-bottom-color: transparent !important
+
+  &.is-pill
+    ul
+      gap: t.space(1)
+      border-bottom: 0
+
+    a,
+    button
+      margin-bottom: 0
+      border: 0
+      border-radius: $tabs-pill-radius
+
+      &:hover
+        background: rgba($tabs-line-color, 0.6)
+
+    li.is-active a,
+    [aria-selected="true"]
+      background: $tabs-active-color
+      color: t.on($tabs-active-color)
+
+    li:first-child a
+      +ltr
+        padding-left: 1.25em
+      +rtl
+        padding-right: 1.25em
+
+  // sizes
+  @each $size, $font in $tabs-sizes
+    @if $size != normal
+      &.is-#{$size}
+        font-size: $font
+
+@debug "tab styles: #{list.length($tabs-styles)}"
+
+.tab-panel
+  padding: t.space(3) 0
+
+  &[hidden]
+    display: none
+  &:focus-visible
+    outline: 2px dashed $tabs-active-color
+    outline-offset: t.space(1)
+
+// ---------------------------------------------------------------------------
+// vertical tabs: the strip stands on its side next to the panel
+// ---------------------------------------------------------------------------
+
+$tabs-vertical-width: 12rem !default
+
+.tabs--vertical
+  display: grid
+  grid-template-columns: $tabs-vertical-width 1fr
+  gap: t.space(4)
+  overflow: visible
+  white-space: normal
+
+  ul
+    flex-direction: column
+    align-items: stretch
+    border-bottom: 0
+    +ltr
+      border-right: $tabs-line solid $tabs-line-color
+    +rtl
+      border-left: $tabs-line solid $tabs-line-color
+
+  a,
+  button
+    justify-content: flex-start
+    margin-bottom: 0
+    border-bottom: 0
+    text-align: start
+    +ltr
+      margin-right: -$tabs-line
+      border-right: $tabs-line solid transparent
+    +rtl
+      margin-left: -$tabs-line
+      border-left: $tabs-line solid transparent
+
+  li.is-active a,
+  [aria-selected="true"]
+    border-color: currentColor
+
+  @media (max-width: t.breakpoint-max("sm"))
+    grid-template-columns: 1fr
+
+    ul
+      flex-direction: row
+      overflow-x: auto
+      border: 0
+      border-bottom: $tabs-line solid $tabs-line-color
+
+// ---------------------------------------------------------------------------
+// counts shown after a tab's label
+// ---------------------------------------------------------------------------
+
+.tabs__count
+  min-width: 1.5em
+  padding: 0 0.4em
+  border-radius: $tabs-pill-radius
+  background: rgba($tabs-muted-color, 0.15)
+  color: $tabs-muted-color
+  font-size: 0.75em
+  font-variant-numeric: tabular-nums
+  line-height: 1.5
+  text-align: center
+
+  .is-active &,
+  [aria-selected="true"] &
+    background: $tabs-active-color
+    color: t.on($tabs-active-color)
+
+  &[data-count="0"]
+    display: none
+
+/* the loading tab keeps its width while its count is fetched,
+   so the strip does not jump when the number lands
+.tabs__count.is-loading
+  color: transparent
+  background: linear-gradient(90deg, rgba($tabs-muted-color, 0.1), rgba($tabs-muted-color, 0.25), rgba($tabs-muted-color, 0.1))
+  background-size: 200% 100%
+  animation: tabs-shimmer 1.2s linear infinite
+
+@keyframes tabs-shimmer
+  from
+    background-position: 100% 0
+  to
+    background-position: -100% 0
+
+
+// ---- unit 4 ----
+@use "sass:math"
+@use "config" as cfg with ($radius: 4px)
+
+// tokens for the card component,
+  read by every theme
+$spacer: 1rem !default
+$sizes: (sm: 576px, "md": 768px,
+  lg: 992px)
+
+@function rem($px, $base: 16px)
+  @return math.div($px, $base) * 1rem
+
+=respond($name)
+  @media (min-width: map-get($sizes, $name))
+    @content
+
+%surface
+  border-radius: cfg.$radius
+  background: url(/img/noise.png) repeat
+
+.card
+  @extend %surface
+  padding: rem(24px) $spacer * 2
+
+  &__title
+    font:
+      weight: 600
+      size: 1.25em
+  &:hover,
+  &.is-active
+    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5)
+  a:not(.plain):hover
+    text-decoration: underline
+
+  @each $name, $width in $sizes
+    +respond($name)
+      max-width: if($width > 700px, 80%, 100%)
+      --card-#{$name}: #{$width}
+
+  @if $spacer == null
+    @warn "no spacer"
+  @else
+    margin-block: -$spacer
+
+/* built at #{math.floor(1.5)}
+   with the indented syntax

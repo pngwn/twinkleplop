@@ -1,0 +1,22 @@
+@use "sass:math"
+@use "config" as cfg with ($radius: 4px, $gap: 8px)
+@use "theme" with
+  ($primary: blue)
+@forward "src/list" as list-* hide list-reset, $horizontal-list-gap
+@import "a", "b"
+
+$spacer: 1rem !default
+$sizes: (sm: 576px, "md": 768px,
+  lg: 992px,
+  xl: 1200px)
+$total: $spacer +
+  2px
+cfg.$radius: 2px
+
+.grid
+  width: math.div(100%, 3)
+  gap: cfg.$gap
+  background: url(/img/noise.png) repeat, url("a.png")
+  color: #fff #abcd #ab
+  margin: -$spacer 1px-2px 10%
+  transition: opacity .3s ease-in-out !important

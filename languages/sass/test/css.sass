@@ -1,0 +1,17 @@
+@charset "UTF-8"
+@font-face
+  font-family: "My Font"
+  src: url(font.woff2) format("woff2")
+
+@media screen and (max-width: $tablet - 1px)
+  .nav
+    display: none
+
+@supports (display: grid) and (not (display: inline))
+  .grid
+    display: grid
+
+#{$sel}-x,
+.y-#{$name}
+  #{$prop}-left: 1px
+  --custom-#{$k}: #{$v}

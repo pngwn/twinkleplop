@@ -1,0 +1,414 @@
+// Side navigation: a collapsible column of grouped links with badges,
+// nested sections and a compact rail mode. Written in the indented syntax;
+// the helpers come from the shared theme module.
+
+@use "sass:map"
+@use "sass:math"
+@use "sass:list"
+@use "sass:color"
+@use "theme" as t with ($prefix: "ui-", $root-font-size: 16px)
+
+// ---------------------------------------------------------------------------
+// settings
+// ---------------------------------------------------------------------------
+
+$side-nav-width: 16rem !default
+$side-nav-rail-width: 4rem !default
+$side-nav-padding: t.space(3) !default
+$side-nav-item-height: 2.5rem !default
+$side-nav-radius: 0.5rem !default
+$side-nav-indent: 1rem !default
+$side-nav-max-depth: 4 !default
+$side-nav-transition: 0.18s cubic-bezier(0.2, 0, 0, 1) !default
+$side-nav-collapse-below: "lg" !default
+
+$side-nav-colors: (
+  "bg": #fbfbfc,
+  "fg": #343a40,
+  "muted": #868e96,
+  "hover": #f1f3f5,
+  "active-bg": color.adjust(#3b5bdb, $lightness: 42%),
+  "active-fg": #3b5bdb,
+  "line": #e9ecef,
+  "badge": #e8590c) !default
+
+$side-nav-dark-colors: (
+  "bg": #121418,
+  "fg": #dee2e6,
+  "muted": #868e96,
+  "hover": #1c1f25,
+  "active-bg": color.adjust(#3b5bdb, $lightness: -18%),
+  "active-fg": #dbe4ff,
+  "line": #25282e,
+  "badge": #ff922b) !default
+
+$side-nav-icon-sizes: (sm: 1rem, md: 1.25rem, lg: 1.5rem)
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+
+@function side-nav-var($name)
+  @return var(--#{t.$prefix}side-nav-#{$name})
+
+@function indent-for($depth)
+  @if $depth > $side-nav-max-depth
+    @warn "side nav depth #{$depth} is past the max of #{$side-nav-max-depth}; capping it."
+    $depth: $side-nav-max-depth
+  @return $side-nav-padding + $side-nav-indent * ($depth - 1)
+
+=side-nav-colors($colors)
+  @each $key, $value in $colors
+    --#{t.$prefix}side-nav-#{$key}: #{$value}
+
+=side-nav-collapsed
+  @media (max-width: t.breakpoint-max($side-nav-collapse-below))
+    @content
+
+=side-nav-hover
+  @media (hover: hover)
+    &:hover
+      @content
+
+=truncate($lines: 1)
+  @if $lines == 1
+    overflow: hidden
+    white-space: nowrap
+    text-overflow: ellipsis
+  @else
+    display: -webkit-box
+    overflow: hidden
+    -webkit-box-orient: vertical
+    -webkit-line-clamp: $lines
+
+%side-nav-row
+  display: flex
+  align-items: center
+  gap: t.space(2)
+  min-height: $side-nav-item-height
+  padding: 0 $side-nav-padding
+  border-radius: $side-nav-radius
+  color: inherit
+  text-decoration: none
+  transition: background-color $side-nav-transition, color $side-nav-transition
+
+// ---------------------------------------------------------------------------
+// the column
+// ---------------------------------------------------------------------------
+
+.side-nav
+  +side-nav-colors($side-nav-colors)
+  position: sticky
+  top: 0
+  display: flex
+  flex-direction: column
+  width: $side-nav-width
+  height: 100vh
+  padding: $side-nav-padding 0
+  overflow-y: auto
+  overscroll-behavior: contain
+  background: side-nav-var(bg)
+  color: side-nav-var(fg)
+  border-right: 1px solid side-nav-var(line)
+  transition: width $side-nav-transition
+  scrollbar-width: thin
+
+  &::-webkit-scrollbar
+    width: 6px
+  &::-webkit-scrollbar-thumb
+    background: side-nav-var(line)
+    border-radius: 3px
+
+  &__header
+    display: flex
+    align-items: center
+    justify-content: space-between
+    padding: 0 $side-nav-padding t.space(3)
+    margin-bottom: t.space(2)
+    border-bottom: 1px solid side-nav-var(line)
+
+  &__title
+    +truncate
+    font-size: t.rem(14px)
+    font-weight: 600
+    letter-spacing: 0.02em
+    text-transform: uppercase
+
+  &__group
+    margin: 0
+    padding: 0 t.space(2)
+    list-style: none
+
+    & + &
+      margin-top: t.space(3)
+      padding-top: t.space(3)
+      border-top: 1px dashed side-nav-var(line)
+
+  &__label
+    padding: t.space(1) $side-nav-padding
+    color: side-nav-var(muted)
+    font-size: t.rem(12px)
+    font-weight: 600
+
+  &__item
+    @extend %side-nav-row
+    position: relative
+
+    +side-nav-hover
+      background: side-nav-var(hover)
+
+    &:focus-visible
+      outline: 2px solid side-nav-var(active-fg)
+      outline-offset: -2px
+
+    &.is-active,
+    &[aria-current="page"]
+      background: side-nav-var(active-bg)
+      color: side-nav-var(active-fg)
+      font-weight: 600
+
+      &::before
+        content: ""
+        position: absolute
+        top: 25%
+        bottom: 25%
+        left: 0
+        width: 3px
+        border-radius: 0 3px 3px 0
+        background: currentColor
+
+    &.is-disabled
+      color: side-nav-var(muted)
+      cursor: not-allowed
+      pointer-events: none
+
+  &__text
+    +truncate
+    flex: 1 1 auto
+    min-width: 0
+
+  &__icon
+    flex: 0 0 auto
+    width: map.get($side-nav-icon-sizes, md)
+    height: map.get($side-nav-icon-sizes, md)
+    color: side-nav-var(muted)
+
+    .is-active > &
+      color: inherit
+
+  &__badge
+    flex: 0 0 auto
+    min-width: 1.25rem
+    padding: 0 t.space(1)
+    border-radius: 999px
+    background: side-nav-var(badge)
+    color: t.on(map.get($side-nav-colors, "badge"))
+    font-size: t.rem(11px)
+    font-weight: 700
+    line-height: 1.25rem
+    text-align: center
+
+    &:empty
+      min-width: 0.5rem
+      height: 0.5rem
+      padding: 0
+
+// ---------------------------------------------------------------------------
+// nested sections
+// ---------------------------------------------------------------------------
+
+.side-nav__section
+  > summary
+    @extend %side-nav-row
+    cursor: pointer
+    list-style: none
+
+    &::-webkit-details-marker
+      display: none
+
+    &::after
+      content: ""
+      width: 0.45em
+      height: 0.45em
+      margin-left: auto
+      border-right: 1.5px solid currentColor
+      border-bottom: 1.5px solid currentColor
+      transform: rotate(-45deg)
+      transition: transform $side-nav-transition
+
+  &[open] > summary::after
+    transform: rotate(45deg)
+
+  > ul
+    margin: 0
+    padding: 0
+    list-style: none
+
+@for $depth from 2 through $side-nav-max-depth
+  .side-nav__section .side-nav__section[data-depth="#{$depth}"] > ul > li > .side-nav__item,
+  .side-nav [data-depth="#{$depth}"] > .side-nav__item
+    padding-left: indent-for($depth)
+    font-size: t.rem(15px - $depth)
+
+// ---------------------------------------------------------------------------
+// rail mode: icons only, labels show as tooltips
+// ---------------------------------------------------------------------------
+
+.side-nav--rail
+  width: $side-nav-rail-width
+
+  .side-nav__title,
+  .side-nav__label,
+  .side-nav__text,
+  .side-nav__section > summary::after
+    display: none
+
+  .side-nav__item
+    justify-content: center
+    padding: 0
+
+    &[data-tooltip]
+      +side-nav-hover
+        &::after
+          content: attr(data-tooltip)
+          position: absolute
+          left: calc(100% + #{t.space(2)})
+          z-index: 10
+          padding: t.space(1) t.space(2)
+          border-radius: 0.25rem
+          background: side-nav-var(fg)
+          color: side-nav-var(bg)
+          font-size: t.rem(12px)
+          white-space: nowrap
+
+  .side-nav__badge
+    position: absolute
+    top: 0.25rem
+    right: 0.5rem
+    min-width: 0.5rem
+    height: 0.5rem
+    padding: 0
+    font-size: 0
+
++side-nav-collapsed
+  .side-nav
+    position: fixed
+    inset: 0 auto 0 0
+    z-index: 200
+    transform: translateX(-100%)
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0)
+    transition: transform $side-nav-transition, box-shadow $side-nav-transition
+
+    &.is-open
+      transform: none
+      box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.35)
+
+// ---------------------------------------------------------------------------
+// themes
+// ---------------------------------------------------------------------------
+
+.side-nav--dark
+  +side-nav-colors($side-nav-dark-colors)
+
+@media (prefers-color-scheme: dark)
+  .side-nav:not(.side-nav--light)
+    +side-nav-colors($side-nav-dark-colors)
+
+@media (prefers-reduced-motion: reduce)
+  .side-nav,
+  .side-nav *
+    transition: none !important
+
+// the main column moves over by the nav's width, rail or not
+.has-side-nav
+  margin-left: $side-nav-width
+  transition: margin-left $side-nav-transition
+
+  &.has-rail
+    margin-left: $side-nav-rail-width
+
+  +side-nav-collapsed
+    margin-left: 0
+
+// ---------------------------------------------------------------------------
+// search box and footer
+// ---------------------------------------------------------------------------
+
+.side-nav__search
+  position: relative
+  margin: 0 t.space(2) t.space(3)
+
+  input
+    width: 100%
+    height: 2.25rem
+    padding: 0 t.space(2) 0 2rem
+    border: 1px solid side-nav-var(line)
+    border-radius: $side-nav-radius
+    background: side-nav-var(bg)
+    color: inherit
+    font: inherit
+    font-size: t.rem(14px)
+
+    &::placeholder
+      color: side-nav-var(muted)
+
+    &:focus
+      outline: 2px solid side-nav-var(active-fg)
+      outline-offset: -1px
+
+  kbd
+    position: absolute
+    top: 50%
+    right: t.space(2)
+    padding: 0 0.3em
+    border: 1px solid side-nav-var(line)
+    border-radius: 0.25rem
+    color: side-nav-var(muted)
+    font-size: t.rem(11px)
+    transform: translateY(-50%)
+
+  .side-nav--rail &
+    display: none
+
+.side-nav__footer
+  display: flex
+  align-items: center
+  gap: t.space(2)
+  margin-top: auto
+  padding: t.space(3) $side-nav-padding 0
+  border-top: 1px solid side-nav-var(line)
+
+  img
+    width: 2rem
+    height: 2rem
+    border-radius: 50%
+    object-fit: cover
+
+  .side-nav__who
+    min-width: 0
+
+    strong,
+    small
+      +truncate
+      display: block
+
+    small
+      color: side-nav-var(muted)
+      font-size: t.rem(12px)
+
+  .side-nav--rail &
+    justify-content: center
+    padding-inline: 0
+
+    .side-nav__who
+      display: none
+
+// a highlighted match in the filtered list
+.side-nav mark
+  padding: 0
+  background: none
+  color: side-nav-var(active-fg)
+  font-weight: 700
+  text-decoration: underline
+  text-decoration-thickness: 1px
+  text-underline-offset: 2px

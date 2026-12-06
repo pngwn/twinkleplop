@@ -2,7 +2,7 @@
   "repo": "https://github.com/shikijs/textmate-grammars-themes",
   "commit": "45e292ef67d3a55911dfd02a5039dc238a07040c",
   "license": "MIT",
-  "fetched_at": "2026-12-06T21:44:44.068Z",
+  "fetched_at": "2026-12-06T21:51:30.051Z",
   "note": "vendored verbatim. these are the sample files shiki's own benchmark uses, included so our numbers can be checked against inputs we did not choose.",
   "uncovered": [
     "diff-basic",
@@ -160,6 +160,14 @@
       "bytes": 1011,
       "lines": 40,
       "hash": "1a4505ab4bee9995"
+    },
+    {
+      "lang": "sass",
+      "upstream": "samples/sass.sample",
+      "file": "sass.sass",
+      "bytes": 495,
+      "lines": 28,
+      "hash": "756d8ca1265b86a1"
     },
     {
       "lang": "scss",
