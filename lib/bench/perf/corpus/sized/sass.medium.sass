@@ -202,184 +202,262 @@ cfg.$radius: 2px
 
 
 // ---- unit 3 ----
-// From jgthms/bulma 0.9.4, sass/components/tabs.sass.
-// Copyright (c) 2022 Jeremy Thomas. MIT License.
-@import "../utilities/mixins"
+// Tab strip: a row of tabs in three styles (underline, boxed, pill), with
+// sizes, alignment and a scrolling overflow on narrow screens.
 
-$tabs-border-bottom-color: $border !default
-$tabs-border-bottom-style: solid !default
-$tabs-border-bottom-width: 1px !default
-$tabs-link-color: $text !default
-$tabs-link-hover-border-bottom-color: $text-strong !default
-$tabs-link-hover-color: $text-strong !default
-$tabs-link-active-border-bottom-color: $link !default
-$tabs-link-active-color: $link !default
-$tabs-link-padding: 0.5em 1em !default
+@use "sass:map"
+@use "sass:list"
+@use "theme" as t
 
-$tabs-boxed-link-radius: $radius !default
-$tabs-boxed-link-hover-background-color: $background !default
-$tabs-boxed-link-hover-border-bottom-color: $border !default
+$tabs-gap: t.space(1) !default
+$tabs-line: 2px !default
+$tabs-line-color: #dee2e6 !default
+$tabs-active-color: #3b5bdb !default
+$tabs-hover-color: #212529 !default
+$tabs-muted-color: #6c757d !default
+$tabs-radius: 0.375rem !default
+$tabs-pill-radius: 999px !default
+$tabs-padding: 0.5em 1em !default
 
-$tabs-boxed-link-active-background-color: $scheme-main !default
-$tabs-boxed-link-active-border-color: $border !default
-$tabs-boxed-link-active-border-bottom-color: transparent !default
+$tabs-sizes: (small: 0.8125rem, normal: 1rem, medium: 1.125rem, large: 1.375rem)
+$tabs-alignments: (left: flex-start, centered: center, right: flex-end)
+$tabs-styles: underline boxed pill
 
-$tabs-toggle-link-border-color: $border !default
-$tabs-toggle-link-border-style: solid !default
-$tabs-toggle-link-border-width: 1px !default
-$tabs-toggle-link-hover-background-color: $background !default
-$tabs-toggle-link-hover-border-color: $border-hover !default
-$tabs-toggle-link-radius: $radius !default
-$tabs-toggle-link-active-background-color: $link !default
-$tabs-toggle-link-active-border-color: $link !default
-$tabs-toggle-link-active-color: $link-invert !default
+=ltr
+  &:not([dir="rtl"] *)
+    @content
+
+=rtl
+  [dir="rtl"] &
+    @content
+
+=tab-focus
+  &:focus-visible
+    outline: 2px solid $tabs-active-color
+    outline-offset: 2px
+    z-index: 1
 
 .tabs
-  @extend %block
-  +overflow-touch
-  @extend %unselectable
-  align-items: stretch
   display: flex
-  font-size: $size-normal
-  justify-content: space-between
-  overflow: hidden
+  align-items: stretch
+  gap: $tabs-gap
   overflow-x: auto
+  overflow-y: hidden
+  scroll-snap-type: x proximity
+  -webkit-overflow-scrolling: touch
+  font-size: map.get($tabs-sizes, normal)
   white-space: nowrap
-  a
-    align-items: center
-    border-bottom-color: $tabs-border-bottom-color
-    border-bottom-style: $tabs-border-bottom-style
-    border-bottom-width: $tabs-border-bottom-width
-    color: $tabs-link-color
-    display: flex
-    justify-content: center
-    margin-bottom: -#{$tabs-border-bottom-width}
-    padding: $tabs-link-padding
-    vertical-align: top
-    &:hover
-      border-bottom-color: $tabs-link-hover-border-bottom-color
-      color: $tabs-link-hover-color
-  li
-    display: block
-    &.is-active
-      a
-        border-bottom-color: $tabs-link-active-border-bottom-color
-        color: $tabs-link-active-color
+  user-select: none
+
+  &::-webkit-scrollbar
+    display: none
+
   ul
-    align-items: center
-    border-bottom-color: $tabs-border-bottom-color
-    border-bottom-style: $tabs-border-bottom-style
-    border-bottom-width: $tabs-border-bottom-width
     display: flex
     flex-grow: 1
     flex-shrink: 0
-    justify-content: flex-start
-    &.is-left
-      padding-right: 0.75em
-    &.is-center
-      flex: none
-      justify-content: center
-      padding-left: 0.75em
-      padding-right: 0.75em
-    &.is-right
-      justify-content: flex-end
-      padding-left: 0.75em
+    align-items: center
+    margin: 0
+    padding: 0
+    list-style: none
+    border-bottom: $tabs-line solid $tabs-line-color
+
+  li
+    display: block
+    scroll-snap-align: start
+
+  a,
+  button
+    display: flex
+    align-items: center
+    justify-content: center
+    gap: 0.5em
+    margin-bottom: -$tabs-line
+    padding: $tabs-padding
+    border: 0
+    border-bottom: $tabs-line solid transparent
+    background: none
+    color: $tabs-muted-color
+    font: inherit
+    text-decoration: none
+    cursor: pointer
+    transition: color 0.15s, border-color 0.15s
+    +tab-focus
+
+    &:hover
+      color: $tabs-hover-color
+      border-bottom-color: $tabs-hover-color
+
+  li.is-active a,
+  [aria-selected="true"]
+    color: $tabs-active-color
+    border-bottom-color: currentColor
+
   .icon
     &:first-child
-      +ltr-property("margin", 0.5em)
-    &:last-child
-      +ltr-property("margin", 0.5em, false)
-  // Alignment
-  &.is-centered
-    ul
-      justify-content: center
-  &.is-right
-    ul
-      justify-content: flex-end
-  // Styles
-  &.is-boxed
-    a
-      border: 1px solid transparent
       +ltr
-        border-radius: $tabs-boxed-link-radius $tabs-boxed-link-radius 0 0
+        margin-right: 0.25em
       +rtl
-        border-radius: 0 0 $tabs-boxed-link-radius $tabs-boxed-link-radius
+        margin-left: 0.25em
+    &:last-child
+      +ltr
+        margin-left: 0.25em
+      +rtl
+        margin-right: 0.25em
+
+  // alignment
+  @each $name, $value in $tabs-alignments
+    &.is-#{$name} ul
+      justify-content: $value
+      @if $name != left
+        flex: none
+
+  &.is-fullwidth li
+    flex: 1 0 auto
+
+  // styles
+  &.is-boxed
+    a,
+    button
+      border: 1px solid transparent
+      border-radius: $tabs-radius $tabs-radius 0 0
+
       &:hover
-        background-color: $tabs-boxed-link-hover-background-color
-        border-bottom-color: $tabs-boxed-link-hover-border-bottom-color
-    li
-      &.is-active
-        a
-          background-color: $tabs-boxed-link-active-background-color
-          border-color: $tabs-boxed-link-active-border-color
-          border-bottom-color: $tabs-boxed-link-active-border-bottom-color !important
-  &.is-fullwidth
-    li
-      flex-grow: 1
-      flex-shrink: 0
-  &.is-toggle
-    a
-      border-color: $tabs-toggle-link-border-color
-      border-style: $tabs-toggle-link-border-style
-      border-width: $tabs-toggle-link-border-width
-      margin-bottom: 0
-      position: relative
-      &:hover
-        background-color: $tabs-toggle-link-hover-background-color
-        border-color: $tabs-toggle-link-hover-border-color
-        z-index: 2
-    li
-      & + li
-        +ltr-property("margin", -#{$tabs-toggle-link-border-width}, false)
-      &:first-child a
-        +ltr
-          border-top-left-radius: $tabs-toggle-link-radius
-          border-bottom-left-radius: $tabs-toggle-link-radius
-        +rtl
-          border-top-right-radius: $tabs-toggle-link-radius
-          border-bottom-right-radius: $tabs-toggle-link-radius
-      &:last-child a
-        +ltr
-          border-top-right-radius: $tabs-toggle-link-radius
-          border-bottom-right-radius: $tabs-toggle-link-radius
-        +rtl
-          border-top-left-radius: $tabs-toggle-link-radius
-          border-bottom-left-radius: $tabs-toggle-link-radius
-      &.is-active
-        a
-          background-color: $tabs-toggle-link-active-background-color
-          border-color: $tabs-toggle-link-active-border-color
-          color: $tabs-toggle-link-active-color
-          z-index: 1
+        background: rgba($tabs-line-color, 0.5)
+        border-bottom-color: $tabs-line-color
+
+    li.is-active a,
+    [aria-selected="true"]
+      background: #fff
+      border-color: $tabs-line-color
+      border-bottom-color: transparent !important
+
+  &.is-pill
     ul
-      border-bottom: none
-    &.is-toggle-rounded
-      li
-        &:first-child a
-          +ltr
-            border-bottom-left-radius: $radius-rounded
-            border-top-left-radius: $radius-rounded
-            padding-left: 1.25em
-          +rtl
-            border-bottom-right-radius: $radius-rounded
-            border-top-right-radius: $radius-rounded
-            padding-right: 1.25em
-        &:last-child a
-          +ltr
-            border-bottom-right-radius: $radius-rounded
-            border-top-right-radius: $radius-rounded
-            padding-right: 1.25em
-          +rtl
-            border-bottom-left-radius: $radius-rounded
-            border-top-left-radius: $radius-rounded
-            padding-left: 1.25em
-  // Sizes
-  &.is-small
-    font-size: $size-small
-  &.is-medium
-    font-size: $size-medium
-  &.is-large
-    font-size: $size-large
+      gap: t.space(1)
+      border-bottom: 0
+
+    a,
+    button
+      margin-bottom: 0
+      border: 0
+      border-radius: $tabs-pill-radius
+
+      &:hover
+        background: rgba($tabs-line-color, 0.6)
+
+    li.is-active a,
+    [aria-selected="true"]
+      background: $tabs-active-color
+      color: t.on($tabs-active-color)
+
+    li:first-child a
+      +ltr
+        padding-left: 1.25em
+      +rtl
+        padding-right: 1.25em
+
+  // sizes
+  @each $size, $font in $tabs-sizes
+    @if $size != normal
+      &.is-#{$size}
+        font-size: $font
+
+@debug "tab styles: #{list.length($tabs-styles)}"
+
+.tab-panel
+  padding: t.space(3) 0
+
+  &[hidden]
+    display: none
+  &:focus-visible
+    outline: 2px dashed $tabs-active-color
+    outline-offset: t.space(1)
+
+// ---------------------------------------------------------------------------
+// vertical tabs: the strip stands on its side next to the panel
+// ---------------------------------------------------------------------------
+
+$tabs-vertical-width: 12rem !default
+
+.tabs--vertical
+  display: grid
+  grid-template-columns: $tabs-vertical-width 1fr
+  gap: t.space(4)
+  overflow: visible
+  white-space: normal
+
+  ul
+    flex-direction: column
+    align-items: stretch
+    border-bottom: 0
+    +ltr
+      border-right: $tabs-line solid $tabs-line-color
+    +rtl
+      border-left: $tabs-line solid $tabs-line-color
+
+  a,
+  button
+    justify-content: flex-start
+    margin-bottom: 0
+    border-bottom: 0
+    text-align: start
+    +ltr
+      margin-right: -$tabs-line
+      border-right: $tabs-line solid transparent
+    +rtl
+      margin-left: -$tabs-line
+      border-left: $tabs-line solid transparent
+
+  li.is-active a,
+  [aria-selected="true"]
+    border-color: currentColor
+
+  @media (max-width: t.breakpoint-max("sm"))
+    grid-template-columns: 1fr
+
+    ul
+      flex-direction: row
+      overflow-x: auto
+      border: 0
+      border-bottom: $tabs-line solid $tabs-line-color
+
+// ---------------------------------------------------------------------------
+// counts shown after a tab's label
+// ---------------------------------------------------------------------------
+
+.tabs__count
+  min-width: 1.5em
+  padding: 0 0.4em
+  border-radius: $tabs-pill-radius
+  background: rgba($tabs-muted-color, 0.15)
+  color: $tabs-muted-color
+  font-size: 0.75em
+  font-variant-numeric: tabular-nums
+  line-height: 1.5
+  text-align: center
+
+  .is-active &,
+  [aria-selected="true"] &
+    background: $tabs-active-color
+    color: t.on($tabs-active-color)
+
+  &[data-count="0"]
+    display: none
+
+/* the loading tab keeps its width while its count is fetched,
+   so the strip does not jump when the number lands
+.tabs__count.is-loading
+  color: transparent
+  background: linear-gradient(90deg, rgba($tabs-muted-color, 0.1), rgba($tabs-muted-color, 0.25), rgba($tabs-muted-color, 0.1))
+  background-size: 200% 100%
+  animation: tabs-shimmer 1.2s linear infinite
+
+@keyframes tabs-shimmer
+  from
+    background-position: 100% 0
+  to
+    background-position: -100% 0
 
 
 // ---- unit 4 ----

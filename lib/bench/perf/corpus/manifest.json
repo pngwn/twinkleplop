@@ -1,5 +1,5 @@
 {
-  "corpus_hash": "7a6b4aa1c6c388a3",
+  "corpus_hash": "93b304363c1c66dc",
   "generated_from": "bin/build-corpus.mjs",
   "entries": [
     {
@@ -1129,23 +1129,23 @@
     {
       "family": "real",
       "lang": "sass",
-      "file": "bulma-navbar.sass",
-      "bytes": 12304,
-      "lines": 449,
-      "hash": "2a20e82c32a11c4b",
+      "file": "side-nav.sass",
+      "bytes": 10029,
+      "lines": 415,
+      "hash": "87f97d0d3a5baf2c",
       "sources": [
-        "corpus/seed/sass/bulma-navbar.sass"
+        "corpus/seed/sass/side-nav.sass"
       ]
     },
     {
       "family": "real",
       "lang": "sass",
-      "file": "bulma-tabs.sass",
-      "bytes": 5822,
-      "lines": 179,
-      "hash": "16e4c7ff0ce6b9ef",
+      "file": "tab-strip.sass",
+      "bytes": 5824,
+      "lines": 257,
+      "hash": "625ecf628f2a14db",
       "sources": [
-        "corpus/seed/sass/bulma-tabs.sass"
+        "corpus/seed/sass/tab-strip.sass"
       ]
     },
     {
@@ -1510,9 +1510,9 @@
       "family": "scale",
       "lang": "sass",
       "file": "sass.sass",
-      "bytes": 203084,
-      "lines": 7649,
-      "hash": "437c8f9e1cadf86e",
+      "bytes": 204796,
+      "lines": 9096,
+      "hash": "864738b12930fa5b",
       "sources": [
         "3 distinct sources cycled to ~200k"
       ]
@@ -2280,20 +2280,20 @@
       "family": "sized",
       "lang": "sass",
       "file": "sass.large.sass",
-      "bytes": 97167,
-      "lines": 3723,
-      "hash": "4ce9905ab309ee70",
+      "bytes": 99076,
+      "lines": 4443,
+      "hash": "03555b0d214de4c7",
       "sources": [
-        "large tier, target ~100KB, 19 unit(s) cycled from 4 distinct source(s)"
+        "large tier, target ~100KB, 21 unit(s) cycled from 4 distinct source(s)"
       ]
     },
     {
       "family": "sized",
       "lang": "sass",
       "file": "sass.medium.sass",
-      "bytes": 10515,
-      "lines": 432,
-      "hash": "db745632586f0dbd",
+      "bytes": 10517,
+      "lines": 510,
+      "hash": "d47e500670c95239",
       "sources": [
         "medium tier, target ~10KB, 4 unit(s) cycled from 4 distinct source(s)"
       ]
