@@ -53,8 +53,12 @@
  *
  * look-ahead
  *   - probe states read on from where they start and decide at the first
- *     character that can, the state they pick reads the same text again, so
- *     each character is read at most twice. a probe moves on one character
+ *     character that can, and the state they pick reads the same text again.
+ *     a look-ahead starts once a statement, a word, a url, a number or a
+ *     sign, so few read any one character: the statement's, one in the value
+ *     and one for a sign after it. a character is read once more for each
+ *     state that ends at it, which a character before it opened, so the
+ *     reads grow linearly with the input. a probe moves on one character
  *     with a push, as a sideways move on one character does not consume it,
  *     and never pops: core resets the stack when the probe decides
  *   - the statement look-ahead reads strings, interpolation, escapes and urls
