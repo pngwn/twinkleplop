@@ -174,3 +174,38 @@ test.skipIf(!process.env.STABILITY_REPORT)("report: full fidelity drift per lang
     "\ncuts where a token before stable_end later changed\n" + rows.join("\n") + "\n",
   );
 });
+
+// emphasis of one kind nests only when its pairs check looks ahead to the
+// close, so every prefix must agree with the whole at full fidelity too
+const PAIR_SHAPES = [
+  '_a *b [l](u "t\nx") ccccccccccccccc* d_\nnext\n',
+  '*a _b [l](u "t\nx") ccccccccccccccc_ d*\nnext\n',
+  '**a __b [l](u "t\nx") cccccccccc__ d**\nnext\n',
+  "_a *b [l](u 't\nx') ccccccccccccccc* d_\nnext\n",
+  "_a *b\nc* d_ and _e *f* g_\nnext\n",
+  '> _a *b [l](u "t\n> x") cccccccccccc* d_\nnext\n',
+  "- _a *b [l](u (t)) c* d_\n  _e *f\n  g* h_\n",
+];
+
+describe("emphasis pairs hold through every prefix at full fidelity", () => {
+  for (const name of ["markdown", "mdsvex"]) {
+    const entry = languages.find((language) => language.name === name);
+    const module =
+      entry?.module ?? modules[Object.keys(modules).find((path) => path.includes(`/${name}/`))!];
+    const language = module.tokenize!();
+    test(name, () => {
+      const sources = PAIR_SHAPES.slice();
+      if (entry !== undefined) sources.push(read(entry.file!));
+      for (const source of sources) {
+        const full = language(source);
+        for (let cut = 1; cut < source.length; cut++) {
+          const open = language(source.slice(0, cut), { open: true });
+          const end = open.stable_end!;
+          expect(settled(open, end), `${JSON.stringify(source)} cut at ${cut}`).toEqual(
+            settled(full, end),
+          );
+        }
+      }
+    });
+  }
+});
