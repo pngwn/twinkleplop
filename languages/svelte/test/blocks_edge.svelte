@@ -1,6 +1,7 @@
-<!-- block heads share the same brace-tracking as `{expression}`: strings, -->
-<!-- `//…\n` / `/*…*/` comments, regex literals and nested `{...}` are -->
-<!-- handled, so a `}` in a regex does not close the head. -->
+<!-- block heads are read as `{expression}` is: strings, template literals, -->
+<!-- regex literals and comments are skipped, so a `}` in a regex does not -->
+<!-- close the head. this holds only for a head with no nested `{`, no `${` -->
+<!-- hole and no `/` after a `}`, a `)`, a `>` after a value, or `of`. -->
 
 <!-- 1. regex literal containing `}` inside an `#if` head. -->
 {#if /}/.test(s)}
