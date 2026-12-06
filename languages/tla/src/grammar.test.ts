@@ -219,7 +219,7 @@ describe("names", () => {
     ]);
     const input = "Op!2!1 /\\ Op !1 /\\ M!1st /\\ WF_v!1(A) /\\ WF_N!x(A)";
     expect(of_type(input, "namespace")).toEqual(["M!", "N!"]);
-    expect(of_type(input, "identifier")).toEqual(["Op", "Op", "1st", "v", "A", "A"]);
+    expect(of_type(input, "identifier")).toEqual(["Op", "Op", "1st", "v", "A", "x", "A"]);
   });
 
   // SANY's IdPrefixElement is a name, its arguments, then `!`, so `I(x)!Op`
@@ -651,6 +651,25 @@ describe("names", () => {
       ["identifier", "A"],
       ["punctuation", ")"],
     ]);
+  });
+
+  // SANY's FairnessExpr reads `M!v(A)` as the subscript `M!v`, an instance's
+  // name, and the action `A`, so `v` is a plain name as in `WF_v(A)`
+  it("keeps the name after an instance prefix in the subscript of WF_ a plain name", () => {
+    const shapes = [
+      "WF_M!v(A)",
+      "SF_M!N!v(A)",
+      "WF_M ! v(A)",
+      "WF_M\n!\nv(A)",
+      "WF_M (* c *) ! (* d *) v (A)",
+      "WF_M \\* c\n! v(A)",
+      "(* --algorithm a {\nx := WF_M ! v(A);\n} *)",
+    ];
+    for (const input of shapes) {
+      expect([input, of_type(input, "function")]).toEqual([input, []]);
+      expect([input, of_type(input, "identifier").slice(-2)]).toEqual([input, ["v", "A"]]);
+    }
+    expect(of_type("SF_M!N!v(A)", "namespace").join("")).toBe("M!N!");
   });
 
   it("styles BOOLEAN and STRING as built-in constants", () => {
