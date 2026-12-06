@@ -548,6 +548,7 @@ export default define_grammar({
         on('"', enter("expression_probe_quick_double")),
         on("'", enter("expression_probe_quick_single")),
         on(["/", "`"], goto("expression_body_full")),
+        fallback({}),
       ],
       expression_probe_quick_double: [
         on(STRING_ESCAPES),
