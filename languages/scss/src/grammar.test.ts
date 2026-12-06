@@ -91,6 +91,16 @@ describe("declarations and style rules", () => {
     expect(of_type('.a { a:b #{"}"} { d: e } }', "selector")).toEqual(["a"]);
   });
 
+  it("decides a statement that starts with an escape as one that starts with a name", () => {
+    expect(in_block("\\31 a: b;")).toEqual([
+      ["property", "\\31 a"],
+      ["punctuation", ":"],
+      ["identifier", "b"],
+      ["punctuation", ";"],
+    ]);
+    expect(of_type(".x { \\31 a { b: c } \\31 a:hover { d: e } }", "property")).toEqual(["b", "d"]);
+  });
+
   // dart-sass reads a url in the value whole (_tryUrlContents), so `//` and
   // `/*` in it decide nothing
   it("decides past a url after the colon", () => {
