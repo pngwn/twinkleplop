@@ -202,13 +202,14 @@ const selector_parts = (): GrammarRule[] => [
   match("&", TOKENS.selector, enter("parent_suffix")),
   match([".", "%"], TOKENS.selector_class, enter("class_name")),
   match("#", TOKENS.selector_id, enter("id_name")),
-  match(["::", ":"], TOKENS.selector_pseudo, enter("pseudo_name")),
+  match(["::", ":"], TOKENS.selector_pseudo, enter("pseudo_start")),
   match("[", TOKENS.punctuation, enter("attribute")),
   match([">", "+", "~", "|"], TOKENS.operator),
   match(",", TOKENS.punctuation),
   match("*", TOKENS.selector),
   match("!", TOKENS.keyword, enter("flag")),
   match(DIGIT, TOKENS.number, enter("number")),
+  URL,
   match(["-", ...START], TOKENS.selector, enter("element_name")),
   escape(TOKENS.selector),
 ];
@@ -343,6 +344,43 @@ const STATEMENTS = [
   ),
 ];
 
+// the statement look-ahead's url, as url_probe reads it: `)`, `{` and `}` end
+// a url, and a quote, `$`, `(` or `#` makes a call, as does a space before
+// anything but `)`. `call` is where the look-ahead goes at that sign
+const statement_url = (name: string, call: Partial<GrammarRule>): Record<string, GrammarState> => ({
+  [name]: probe("property", [
+    on(ESCAPE_PAIRS),
+    on(";", enter("statement_url_semicolon")),
+    on(SPACE, goto(`${name}_gap`)),
+    on(")", enter("statement_value")),
+    on(["{", "}"], goto("statement_value")),
+    on("#{", goto(`${name}_interpolation`)),
+    on(['"', "'", "$", "(", "#"], call),
+  ]),
+  [`${name}_gap`]: probe("property", [
+    on(SPACE),
+    on(")", enter("statement_value")),
+    fallback(call),
+  ]),
+  // a url in the interpolation makes the url one
+  [`${name}_interpolation`]: probe("property", [
+    on("}", enter(name)),
+    on("url(", goto("statement_url_body_interpolation")),
+  ]),
+});
+
+// what the statement look-ahead reads the same in a value and in a name in it
+const VALUE_LOOK_AHEAD = [
+  on(ESCAPE_PAIRS),
+  on("{", enter("selector")),
+  on([";", "}"], enter("property")),
+  on('"', enter("statement_value_double")),
+  on("'", enter("statement_value_single")),
+  on("/*", goto("statement_value_comment")),
+  on("//", goto("statement_value_line")),
+  on("#{", goto("statement_value_interpolation")),
+];
+
 export default define_grammar({
   name: "scss",
   states: {
@@ -424,15 +462,33 @@ export default define_grammar({
       fallback(enter("property")),
     ]),
     statement_value: probe("property", [
-      on(ESCAPE_PAIRS),
-      on("{", enter("selector")),
-      on([";", "}"], enter("property")),
-      on('"', enter("statement_value_double")),
-      on("'", enter("statement_value_single")),
-      on("/*", goto("statement_value_comment")),
-      on("//", goto("statement_value_line")),
-      on("#{", goto("statement_value_interpolation")),
+      ...VALUE_LOOK_AHEAD,
+      on("url(", goto("statement_url")),
+      on("#", enter("statement_value_hex")),
+      on(["$", "!", ...NAME], enter("statement_value_word")),
     ]),
+    // a name, variable, flag or hex color holds a `url(` after it, as the value
+    // state reads them
+    statement_value_word: probe("property", [
+      ...VALUE_LOOK_AHEAD,
+      on(["$", "!", ...NAME]),
+      on("#", enter("statement_value_hex")),
+      on(SPACE, enter("statement_value")),
+      fallback(goto("statement_value")),
+    ]),
+    statement_value_hex: probe("property", [on(HEX), fallback(goto("statement_value"))]),
+    // a url as url_probe decides it, read whole, and a call read on as the
+    // value from the sign that makes it one. a `;` in a call ends the
+    // statement, so a call after one is a declaration
+    ...statement_url("statement_url", goto("statement_value")),
+    ...statement_url("statement_url_semicolon", enter("property")),
+    statement_url_body: probe("property", [
+      on(ESCAPE_PAIRS),
+      on(")", enter("statement_value")),
+      on(["{", "}"], goto("statement_value")),
+      on("#{", goto("statement_url_body_interpolation")),
+    ]),
+    statement_url_body_interpolation: probe("property", [on("}", enter("statement_url_body"))]),
     ...probe_string(
       "statement_value_double",
       "property",
@@ -628,6 +684,8 @@ export default define_grammar({
     class_name: name_state(TOKENS.selector_class),
     id_name: name_state(TOKENS.selector_id),
     element_name: name_state(TOKENS.selector),
+    // dart-sass reads a url wherever a name may start in a selector
+    pseudo_start: { rules: [URL, fallback(goto("pseudo_name"))] },
     pseudo_name: {
       rules: [
         match(NAME, TOKENS.selector_pseudo),

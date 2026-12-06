@@ -116,7 +116,7 @@ describe("declarations and style rules", () => {
     }
     // a url's `{` and `}` end it, as the url state ends it
     expect(of_type(".a { b:url(x{ c: d } }", "selector")).toEqual(["b"]);
-    expect(of_type(".a { b:url(x} c: d; }", "property")).toEqual(["b", "c"]);
+    expect(of_type(".a { b:url(x}\n.c { d: e }", "property")).toEqual(["b", "d"]);
   });
 
   it("reads `url(` in a value as a url only where a name does not hold it", () => {
