@@ -417,6 +417,8 @@ export function tokenize(
               if (state_buckets !== undefined && state_buckets[next] !== null) break;
               pos++;
             }
+            // each char of the run is a step of one char
+            if (track_tails && is_in_probe_state) tail_steps += pos - start_pos - 1;
             continue;
           }
           const token_type = transitions[trans_base3 + char_class * 3 + 1];

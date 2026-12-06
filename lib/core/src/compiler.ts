@@ -631,7 +631,8 @@ export function compile(grammar: Grammar): CompiledGrammar {
   const run_kinds = new Uint8Array(state_names.length * max_rules);
   for (const name of state_names) {
     const state_id = state_map.get(name)!;
-    if (probe_mask[state_id] === 1) continue;
+    // a probe emits nothing, so its self loop rules all skip their run
+    const probe = probe_mask[state_id] === 1;
     const rule_count = processed_grammar.states[name].rules?.length ?? 0;
     for (let rule_idx = 0; rule_idx < rule_count; rule_idx++) {
       const key = state_id * max_rules + rule_idx;
@@ -639,7 +640,7 @@ export function compile(grammar: Grammar): CompiledGrammar {
       if (transitions[t_base] !== 65535 || transitions[t_base + 2] !== 0) continue;
       if (boundary_flags?.[key] === 1) continue;
       // a tokenless rule has nothing to seal
-      if (transitions[t_base + 1] === 65535) run_kinds[key] = RUN_TOKENLESS;
+      if (probe || transitions[t_base + 1] === 65535) run_kinds[key] = RUN_TOKENLESS;
       else if (seal_flags[key] !== 1) run_kinds[key] = RUN_EMITTING;
     }
   }
