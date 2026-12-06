@@ -133,9 +133,11 @@ describe("declarations and style rules", () => {
     // a name before `url(` holds it, so `//` in the call is a comment
     expect(of_type(".a { b:c xurl(//x) { f: g }\n; }", "property")).toEqual(["b"]);
     expect(of_type(".a { b:c $url(//x) { f: g }\n; }", "property")).toEqual(["b"]);
-    // a hex color ends at the first letter past `f`
-    expect(of_type(".a { b:c #abcurl(//x) d; }", "comment")).toEqual([]);
-    expect(of_type(".a { b:c #abcurl(//x) d; }", "property")).toEqual(["b"]);
+    // a name after `#` holds a `url(` after it, a hex color after a digit does not
+    expect(of_type(".a { b:c #abcurl(x) d; }", "string")).toEqual([]);
+    expect(of_type(".a { b:c #abcurl(x) d; }", "property")).toEqual(["b"]);
+    expect(of_type(".a { b:c #123url(//x) d; }", "comment")).toEqual([]);
+    expect(of_type(".a { b:c #123url(//x) d; }", "string")).toEqual(["//x"]);
     // a quote makes a call, so the string in it decides nothing
     expect(of_type('.a { b:c url(d"{") { f: g } }', "property")).toEqual(["f"]);
   });
@@ -511,6 +513,30 @@ describe("expressions", () => {
       ["number", "1"],
       ["operator", "-"],
       ["number", "2"],
+    ]);
+  });
+
+  // dart-sass's _hashExpression reads a digit after `#` as a hex color, and a
+  // name after it as a color when it is three, four, six or eight hex digits
+  // and as an unquoted string else
+  it("reads `#` and a name that is no hex color as one name", () => {
+    expect(
+      pairs("$a: #abcdefx #fffz #ab #fff-x #fffé #a#{b} #fff #abcd #a1b2c3d4 #123x;").slice(2, -1),
+    ).toEqual([
+      ["identifier", "#abcdefx"],
+      ["identifier", "#fffz"],
+      ["identifier", "#ab"],
+      ["identifier", "#fff-x"],
+      ["identifier", "#fffé"],
+      ["identifier", "#a"],
+      ["punctuation", "#{"],
+      ["identifier", "b"],
+      ["punctuation", "}"],
+      ["number", "#fff"],
+      ["number", "#abcd"],
+      ["number", "#a1b2c3d4"],
+      ["number", "#123"],
+      ["identifier", "x"],
     ]);
   });
 
