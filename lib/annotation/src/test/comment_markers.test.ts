@@ -43,6 +43,11 @@ describe("a marker inside a // comment", () => {
     ["a(); // café[!add]ünd", "a(); // café ünd"],
     ["a(); // 😀[!add]x", "a(); // 😀x"],
     ["a(); // keep,[!add]this", "a(); // keep,this"],
+    ["a(); // snake_[!add]case", "a(); // snake_ case"],
+    ["a(); // snake[!add]_case", "a(); // snake _case"],
+    ["a(); // $[!add]x", "a(); // $ x"],
+    ["a(); // x[!add]$y", "a(); // x $y"],
+    ["a(); // ❤️[!add]x", "a(); // ❤️x"],
   ])("%j shows %j", (input, expected) => {
     expect(shown(input)).toBe(expected);
   });
