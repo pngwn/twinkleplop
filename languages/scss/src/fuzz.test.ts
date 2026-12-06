@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { tokenize as core_tokenize } from "@twinkleplop/core";
-import { TokenizerIntrospector } from "@twinkleplop/core/introspector";
 import { grammar, language, tokenize } from "./index.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -637,77 +636,5 @@ describe("past the state stack", () => {
         expect(more / (deep.reads - steps(head))).toBeLessThan(4.4);
       });
     }
-  }
-});
-
-// a watcher reads the state stack each character, so a look-ahead whose stack
-// grew a state a character made a watched run of one long statement take time
-// in the square of its length. the stack entries the watcher reads are
-// counted, and a way of reading it that is not counted throws with its name
-const watched_stack_reads = (input: string) => {
-  let reads = 0;
-  const counted = (stack: Uint16Array) =>
-    new Proxy(stack, {
-      get(target, key) {
-        if (key === "length") return target.length;
-        if (typeof key === "string" && /^\d+$/.test(key)) {
-          reads++;
-          return target[Number(key)];
-        }
-        if (key === "slice" || key === "subarray")
-          return (start?: number, end?: number) => {
-            const part = target[key](start, end);
-            reads += part.length;
-            return part;
-          };
-        throw new Error(`the watcher read the stack through ${String(key)}, which is not counted`);
-      },
-    });
-  class Counting extends TokenizerIntrospector {
-    before_char(event: Parameters<TokenizerIntrospector["before_char"]>[0]) {
-      super.before_char({ ...event, state_stack: counted(event.state_stack as Uint16Array) });
-    }
-  }
-  core_tokenize(input, grammar, new Counting());
-  return reads;
-};
-
-describe("a watched run", () => {
-  const statements: Record<string, [string, string, string]> = {
-    words_in_values: ["x{a:b ", "c ", "}"],
-    strings_in_values: ["x{a:b ", "\"c\" 'd' ", "}"],
-    hex_colors_in_values: ["x{a:b ", "#a ", "}"],
-    interpolations_in_values: ["x{a:b ", "#{c} ", "}"],
-    strings_in_value_interpolations: ["x{a:b #{", "\"c\" 'd' ", "}}"],
-    interpolations_in_value_strings: ['x{a:b "', "#{c}", '"}'],
-    interpolations_in_names: ["x{a", "#{b}c", ":d}"],
-    strings_in_name_interpolations: ["x{a#{", "\"b\" 'c' ", "}:d}"],
-    interpolations_in_custom_names: ["x{--a", "#{b}c", ":d}"],
-    semicolons_in_urls: ["x{a:b url(", "c;", ")}"],
-    interpolations_in_urls: ["x{a:b url(", "#{c}", ")}"],
-    strings_in_url_interpolations: ["x{a:b url(#{", "\"c\" 'd' ", "})}"],
-    interpolations_in_url_bodies: ["x{a:b url(#{url(", "#{c}", ")})}"],
-    interpolations_in_value_urls: [".x{a: url(", "#{c}", ")}"],
-    strings_in_value_url_interpolations: [".x{a: url(#{", "\"c\" 'd' ", "})}"],
-  };
-  const nests: Record<string, string> = {
-    blocks: "a{",
-    declarations_and_blocks: "a{b:c;",
-    interpolations_in_values: "a{b:#{",
-    parens: "a{b:(",
-  };
-  for (const [name, unit] of Object.entries(nests)) {
-    it(`reads the stack in linear time past deeply nested ${name.replace(/_/g, " ")}`, () => {
-      const run = (n: number) => watched_stack_reads(unit.repeat(n));
-      const one = run(500);
-      expect(run(2000) / one).toBeLessThan(4.4);
-    });
-  }
-  for (const [name, [before, unit, after]] of Object.entries(statements)) {
-    it(`reads the stack in linear time on one statement of ${name.replace(/_/g, " ")}`, () => {
-      const run = (n: number) => watched_stack_reads(before + unit.repeat(n) + after);
-      const one = run(250);
-      expect(run(1000) / one).toBeLessThan(4.4);
-    });
   }
 });

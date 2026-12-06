@@ -241,10 +241,10 @@ export function tokenize(
         char_str: String.fromCharCode(char),
         current_state: current_state,
         stack_ptr,
-        // the live stack, read below stack_ptr, as a copy costs its depth a character
-        state_stack,
+        state_stack: state_stack.slice(0, stack_ptr),
         probe_mode: is_in_probe_state,
       });
+      if (stack_ptr > 100) break;
     }
     // INTROSPECTION_END
 

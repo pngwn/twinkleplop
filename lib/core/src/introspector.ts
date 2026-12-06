@@ -15,48 +15,6 @@ import type {
   StateSession,
 } from "./types";
 
-// an entry of the state stack a watcher saw, over the entries below it, so the
-// stack each character saw shares the entries it has with the one before it
-interface StackEntry {
-  state: number;
-  below: StackEntry | null;
-  // the states from the bottom of the stack up to this one, once asked for
-  states: number[] | null;
-}
-
-function states_of(top: StackEntry | null): number[] {
-  if (top === null) return [];
-  if (top.states !== null) return top.states;
-  const above: number[] = [];
-  let entry: StackEntry | null = top;
-  while (entry !== null && entry.states === null) {
-    above.push(entry.state);
-    entry = entry.below;
-  }
-  const states = entry === null ? [] : entry.states!.slice();
-  for (let i = above.length - 1; i >= 0; i--) states.push(above[i]);
-  top.states = states;
-  return states;
-}
-
-// a field worked out the first time it is read, then kept on the object read
-function lazy(target: object, key: string, value: () => unknown): void {
-  Object.defineProperty(target, key, {
-    enumerable: true,
-    configurable: true,
-    get() {
-      const got = value();
-      Object.defineProperty(this, key, {
-        value: got,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-      return got;
-    },
-  });
-}
-
 export class TokenizerIntrospector {
   options: IntrospectorOptions;
   history: IntrospectorEvent[] = [];
@@ -74,9 +32,6 @@ export class TokenizerIntrospector {
   state_sessions: StateSession[] = [];
   current_state_session: StateSession | null = null;
   state_session_stack: StateSession[] = [];
-
-  // the stack the last character saw, an entry for each state in it
-  private stack_entries: StackEntry[] = [];
 
   constructor(options: IntrospectorOptions = {}) {
     this.options = {
@@ -101,7 +56,6 @@ export class TokenizerIntrospector {
     this.current_state_session = null;
     this.state_session_stack = [];
     this.state_name_lookup = null;
-    this.stack_entries = [];
   }
 
   init({
@@ -117,7 +71,6 @@ export class TokenizerIntrospector {
     this.compiled_grammar = compiled_grammar;
     this.initial_state = initial_state;
     this.state_name_lookup = null;
-    this.stack_entries = [];
 
     // initialize first state session
     this.current_state_session = {
@@ -160,21 +113,12 @@ export class TokenizerIntrospector {
       this.current_state_session.characters_processed++;
     }
 
-    // between two characters the tokenizer changes its stack only at the top,
-    // no lower than one entry below the lower of the two depths, so the entries
-    // under that are the ones the last character saw, and a character costs a
-    // few entries however deep the stack is
-    const entries = this.stack_entries;
-    for (let i = Math.max(0, Math.min(entries.length, stack_ptr) - 1); i < stack_ptr; i++) {
-      const state = state_stack[i];
-      const below = i === 0 ? null : entries[i - 1];
-      const entry = entries[i];
-      if (entry === undefined || entry.state !== state || entry.below !== below) {
-        entries[i] = { state, below, states: null };
-      }
+    // build the full state path (stack + current)
+    const full_state_stack = [];
+    for (let i = 0; i < stack_ptr; i++) {
+      full_state_stack.push(state_stack[i]);
     }
-    entries.length = stack_ptr;
-    const top = stack_ptr === 0 ? null : entries[stack_ptr - 1];
+    full_state_stack.push(current_state);
 
     const event: IntrospectorEvent = {
       type: "BEFORE_CHAR",
@@ -184,15 +128,13 @@ export class TokenizerIntrospector {
       current_state: this._get_state_name(current_state),
       current_state_index: current_state,
       stack_depth: stack_ptr,
+      state_stack: Array.from(state_stack.slice(0, stack_ptr)).map((s) => this._get_state_name(s)),
+      state_stack_indices: Array.from(state_stack.slice(0, stack_ptr)),
+      full_state_path: full_state_stack.map((s) => this._get_state_name(s)),
+      full_state_indices: full_state_stack,
+      probe_mode,
+      input_context: this._get_input_context(pos),
     };
-    // the stack's states are worked out when read, from the entries it saw
-    const names = (states: number[]) => states.map((s) => this._get_state_name(s));
-    lazy(event, "state_stack", () => names(states_of(top)));
-    lazy(event, "state_stack_indices", () => states_of(top).slice());
-    lazy(event, "full_state_path", () => names([...states_of(top), current_state]));
-    lazy(event, "full_state_indices", () => [...states_of(top), current_state]);
-    event.probe_mode = probe_mode;
-    event.input_context = this._get_input_context(pos);
 
     this._add_to_history(event);
     this._log("BEFORE_CHAR", event);
@@ -1280,9 +1222,7 @@ export class TokenizerIntrospector {
         const remove_count = Math.floor(this.options.max_history_size * 0.1);
         this.history.splice(0, remove_count);
       }
-      // a copy that keeps the fields worked out when read
-      const copy = Object.defineProperties({}, Object.getOwnPropertyDescriptors(event));
-      this.history.push(Object.assign(copy, { timestamp: Date.now() }));
+      this.history.push({ ...event, timestamp: Date.now() });
     }
   }
 
