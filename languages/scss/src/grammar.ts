@@ -67,8 +67,8 @@
  *   - the statement look-ahead reads a call to `url(` as a url up to the
  *     sign that makes it a call, and decides a declaration at that sign when
  *     a `;` comes before it
- *   - a hex escape in a url ends at its digits, so a space after it makes
- *     a call
+ *   - a hex escape outside a string takes every hex digit after it, not
+ *     six, so a space after a seventh digit joins the name
  *   - the indented syntax (.sass) is not read
  */
 import {
@@ -127,12 +127,35 @@ const ESCAPED: string[] = [
   TOKENS.string,
   TOKENS.unit,
 ];
-// a line end is no escape, the `\` stands alone
-const ESCAPE_STATES: Record<string, GrammarState> = Object.fromEntries(
-  ESCAPED.map((token) => [
-    `escape_${token}`,
-    { rules: [on(LINE_END, leave()), fallback({ token, exit: true })] },
-  ]),
+// a line end is no escape, the `\` stands alone. a hex digit starts
+// css-syntax's hex escape, which takes the hex digits after it and one space,
+// so the name goes on after the space. `after` is where the escape ends
+const escape_states = (
+  name: string,
+  token: string,
+  after: Partial<GrammarRule> = leave(),
+): Record<string, GrammarState> => ({
+  [name]: {
+    rules: [
+      on(LINE_END, leave()),
+      match(HEX, token, goto(`${name}_hex`)),
+      fallback({ token, ...after }),
+    ],
+  },
+  [`${name}_hex`]: {
+    rules: [
+      match(HEX, token),
+      match("\r\n", token, after),
+      match(SPACE, token, after),
+      fallback(after),
+    ],
+  },
+});
+const ESCAPE_STATES: Record<string, GrammarState> = Object.assign(
+  {},
+  ...ESCAPED.map((token) => escape_states(`escape_${token}`, token)),
+  // an escape that starts a selector's element name goes on as the name
+  escape_states("escape_element", TOKENS.selector, goto("element_name")),
 );
 
 const probe = (fallback_state: string, rules: GrammarRule[]): GrammarState => ({
@@ -147,10 +170,28 @@ const NOT_LINE_END = range([
   [14, 65535],
 ]);
 
+// `\` and a hex digit start CSS's hex escape, and `\` and any other character
+// is one escaped character
+const NOT_HEX = range([
+  [0, 47],
+  [58, 64],
+  [71, 96],
+  [103, 65535],
+]);
+const NOT_HEX_OR_LINE_END = range([
+  [0, 9],
+  [11, 11],
+  [14, 47],
+  [58, 64],
+  [71, 96],
+  [103, 65535],
+]);
+
 // a look-ahead state that reads `\` and the character after it as one step, in
 // the state `${name}_escape`, so an escaped character decides nothing and costs
-// one dispatch whatever it is. a line end after the `\` is no escape, and
-// reads as `line_end` says
+// one dispatch whatever it is. a hex escape's digits and the space after them
+// read in `${name}_hex`, as escape_states reads them. a line end after the `\`
+// is no escape, and reads as `line_end` says
 const escaping = (
   name: string,
   fallback_state: string,
@@ -160,7 +201,14 @@ const escaping = (
   [name]: probe(fallback_state, [on("\\", enter(`${name}_escape`)), ...rules]),
   [`${name}_escape`]: probe(fallback_state, [
     on(LINE_END, line_end),
-    on(NOT_LINE_END, enter(name)),
+    on(HEX, enter(`${name}_hex`)),
+    on(NOT_HEX_OR_LINE_END, enter(name)),
+  ]),
+  [`${name}_hex`]: probe(fallback_state, [
+    on(HEX),
+    on("\r\n", enter(name)),
+    on(SPACE, enter(name)),
+    fallback(goto(name)),
   ]),
 });
 
@@ -211,7 +259,7 @@ const expression = (sass: boolean, words: GrammarRule[] = []): GrammarRule[] => 
   match([")", "]", ",", ":", "."], TOKENS.punctuation),
   match(["+", "*", "/", "%", "<", ">", "="], TOKENS.operator),
   match("&", TOKENS.selector),
-  escape(TOKENS.identifier),
+  on("\\", enter("word_probe_escape")),
 ];
 
 // the rules a block and a prelude end with
@@ -242,7 +290,7 @@ const selector_parts = (): GrammarRule[] => [
   match(DIGIT, TOKENS.number, enter("number")),
   URL,
   match(["-", ...START], TOKENS.selector, enter("element_name")),
-  escape(TOKENS.selector),
+  match("\\", TOKENS.selector, enter("escape_element")),
 ];
 
 const name_state = (token: string): GrammarState => ({
@@ -263,24 +311,6 @@ const string_body = (quote: string): GrammarState => ({
     fallback({ token: TOKENS.string }),
   ],
 });
-
-// `\` and a hex digit start CSS's hex escape in a string, and `\` and any
-// other character is one escaped character, a line end too, as the string
-// state reads them
-const NOT_HEX = range([
-  [0, 47],
-  [58, 64],
-  [71, 96],
-  [103, 65535],
-]);
-const NOT_HEX_OR_LINE_END = range([
-  [0, 9],
-  [11, 11],
-  [14, 47],
-  [58, 64],
-  [71, 96],
-  [103, 65535],
-]);
 
 // the statement look-ahead's string in an interpolation, in a string or in the
 // text after a colon: a quote closes it and moves back with a push, a line end
