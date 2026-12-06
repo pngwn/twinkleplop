@@ -160,6 +160,18 @@ export function tokenize(
   // earliest probe decided close enough to the end of an open input to decide otherwise later
   const late_from = open ? len - reach_of(compiled_grammar) : len;
   let late_probe_pos = len;
+
+  // the run of one probe in one state, one char per step with no stack change,
+  // that ends at pos tail_last. a probe whose run reaches the end of the input
+  // this way fails there, and so does any probe that is in that state at a
+  // step of that run: doomed_from holds, per state, where such a run began
+  let tail_entry: ProbeEntry | null = null;
+  let tail_state = -1;
+  let tail_sp = -1;
+  let tail_start = -1;
+  let tail_last = -2;
+  let doomed_from: Int32Array | null = null;
+
   // where an open input stops partway through a pattern that would emit a comment
   const open_comment_id = open ? token_types.indexOf("comment") : -1;
   let comment_cut = open_comment_id < 0 ? 0 : len;
@@ -181,6 +193,15 @@ export function tokenize(
     if (pos >= len) {
       if (probe_entry === null || !probe_states || !probe_states.has(current_state)) break;
       if (probe_entry.pos < late_probe_pos) late_probe_pos = probe_entry.pos;
+      if (
+        tail_entry === probe_entry &&
+        tail_last === len - 1 &&
+        tail_state === current_state &&
+        tail_sp === stack_ptr
+      ) {
+        if (doomed_from === null) doomed_from = new Int32Array(patterns_by_state.length).fill(len);
+        if (tail_start < doomed_from[current_state]) doomed_from[current_state] = tail_start;
+      }
       const fallback_state = probe_fallbacks?.get(current_state);
       if (fallback_state !== undefined) {
         pos = probe_entry.pos;
@@ -238,6 +259,26 @@ export function tokenize(
     let is_in_probe_state = probe_mask
       ? !!probe_mask[current_state]
       : !!(probe_states && probe_states.has(current_state));
+
+    if (is_in_probe_state && probe_entry !== null) {
+      if (
+        tail_entry !== probe_entry ||
+        pos !== tail_last + 1 ||
+        current_state !== tail_state ||
+        stack_ptr !== tail_sp
+      ) {
+        tail_entry = probe_entry;
+        tail_state = current_state;
+        tail_sp = stack_ptr;
+        tail_start = pos;
+      }
+      tail_last = pos;
+      // the rest reads as that run did, to the end of the input
+      if (doomed_from !== null && pos >= doomed_from[current_state]) {
+        pos = len;
+        continue;
+      }
+    }
 
     // INTROSPECTION_START
     if (INTROSPECTION && introspector) {
