@@ -225,6 +225,21 @@ describe("declarations and style rules", () => {
     expect(of_type(".a { ns.$y: 2; }", "namespace")).toEqual(["ns"]);
   });
 
+  // a module variable's namespace is a plain name, a statement with a hack,
+  // an interpolation or an escape before `.$` started no namespace, and
+  // looped when the look-ahead decided one
+  it("decides a module variable only after a plain name", () => {
+    for (const statement of [
+      "#a.$b: c;",
+      "*a.$b: c;",
+      "#{a}.$b: c;",
+      "a#{b}.$c: d;",
+      "a\\62.$c: d;",
+    ]) {
+      expect(of_type(`.x { ${statement} } .y { e: f }`, "property").at(-1)).toBe("e");
+    }
+  });
+
   // Sass keeps a custom property's value as written, but for interpolation
   it("keeps a custom property's value free of variables and silent comments", () => {
     expect(in_block("--x: $y // z;")).toEqual([
