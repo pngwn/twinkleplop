@@ -519,12 +519,24 @@ importers:
       '@twinkleplop/bash':
         specifier: workspace:*
         version: link:../../languages/bash
+      '@twinkleplop/css':
+        specifier: workspace:*
+        version: link:../../languages/css
       '@twinkleplop/go':
         specifier: workspace:*
         version: link:../../languages/go
       '@twinkleplop/javascript':
         specifier: workspace:*
         version: link:../../languages/javascript
+      '@twinkleplop/json':
+        specifier: workspace:*
+        version: link:../../languages/json
+      '@twinkleplop/markdown':
+        specifier: workspace:*
+        version: link:../../languages/markdown
+      '@twinkleplop/mdsvex':
+        specifier: workspace:*
+        version: link:../../languages/mdsvex
       '@twinkleplop/python':
         specifier: workspace:*
         version: link:../../languages/python
@@ -534,6 +546,12 @@ importers:
       '@twinkleplop/sql':
         specifier: workspace:*
         version: link:../../languages/sql
+      '@twinkleplop/svelte':
+        specifier: workspace:*
+        version: link:../../languages/svelte
+      '@twinkleplop/toml':
+        specifier: workspace:*
+        version: link:../../languages/toml
       '@twinkleplop/tsx':
         specifier: workspace:*
         version: link:../../languages/tsx
@@ -550,6 +568,9 @@ importers:
       '@twinkleplop/core':
         specifier: workspace:*
         version: link:../core
+      fast-check:
+        specifier: ^4.11.0
+        version: 4.11.0
       prismjs:
         specifier: ^1.30.0
         version: 1.30.0
@@ -2552,6 +2573,10 @@ packages:
   extendable-error@0.1.7:
     resolution: {integrity: sha512-UOiS2in6/Q0FK0R0q6UY9vYpQ21mr/Qn1KOnte7vsACuNJf514WvCCUHSRCPcgjPT2bAhNIJdlE6bVap1GKmeg==}
 
+  fast-check@4.11.0:
+    resolution: {integrity: sha512-V4Uc238rhQOdQlc+Gz7JG6SGBtrWnWL8d/6RyiBeCMcNKMhF6DZ0KkAVHJSyNV5r4lA0PmIpZ6iRpTVoz4qjoA==}
+    engines: {node: '>=12.17.0'}
+
   fast-glob@3.3.3:
     resolution: {integrity: sha512-7MptL8U0cqcFdzIzwOTHoilX9x5BrNqye7Z/LuC7kCMRio1EMSyqRK3BEAUD7sXRq4iT4AzTVuZdhgQ2TCvYLg==}
     engines: {node: '>=8.6.0'}
@@ -3033,6 +3058,9 @@ packages:
   punycode.js@2.3.1:
     resolution: {integrity: sha512-uxFIHU0YlHYhDQtV4R9J6a52SLx28BCjT+4ieh7IGbgwVJWO+km431c4yRlREUAsAmt/uMjQUyQHNEPf0M39CA==}
     engines: {node: '>=6'}
+
+  pure-rand@8.4.2:
+    resolution: {integrity: sha512-vvuOGgcuPJAirlHvuQw1TrOiw7ptaIXXmIbNuiNOY6lNGJJH49PQ1Kj4nd783nPdQhQdicgOjVI2yI/9BD6/Ng==}
 
   quansync@0.2.11:
     resolution: {integrity: sha512-AifT7QEbW9Nri4tAwR5M/uzpBuqfZf+zwaEM/QkzEjj7NBuFD2rBuy0K3dE+8wltbezDV7JMA0WfnCPYRSYbXA==}
@@ -4981,6 +5009,10 @@ snapshots:
 
   extendable-error@0.1.7: {}
 
+  fast-check@4.11.0:
+    dependencies:
+      pure-rand: 8.4.2
+
   fast-glob@3.3.3:
     dependencies:
       '@nodelib/fs.stat': 2.0.5
@@ -5554,6 +5586,8 @@ snapshots:
   property-information@7.0.0: {}
 
   punycode.js@2.3.1: {}
+
+  pure-rand@8.4.2: {}
 
   quansync@0.2.11: {}
 

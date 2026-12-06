@@ -15,7 +15,7 @@ export const test = [
 		"type": "comment",
 		"start": 77,
 		"end": 151,
-		"match": "<!-- and `'` strings plus `//…\\n` and `/*…*/` comments, and tracks nested "
+		"match": "<!-- and `'` strings, template literals, regex literals and comments only "
 	},
 	{
 		"type": "comment",
@@ -26,187 +26,199 @@ export const test = [
 	{
 		"type": "comment",
 		"start": 155,
-		"end": 226,
-		"match": "<!-- `{...}` via brace counting. regex literals are not recognized, so "
-	},
-	{
-		"type": "comment",
-		"start": 226,
-		"end": 229,
-		"match": "-->"
+		"end": 230,
+		"match": "<!-- for an expression with no nested `{`, no `${` hole and no `/` after a "
 	},
 	{
 		"type": "comment",
 		"start": 230,
-		"end": 290,
-		"match": "<!-- inputs below are captured incorrectly for that reason. "
-	},
-	{
-		"type": "comment",
-		"start": 290,
-		"end": 293,
+		"end": 233,
 		"match": "-->"
 	},
 	{
 		"type": "comment",
-		"start": 295,
-		"end": 369,
+		"start": 234,
+		"end": 309,
+		"match": "<!-- `}`, a `)`, a `>` after a value, or `of`. any other expression tracks "
+	},
+	{
+		"type": "comment",
+		"start": 309,
+		"end": 312,
+		"match": "-->"
+	},
+	{
+		"type": "comment",
+		"start": 313,
+		"end": 390,
+		"match": "<!-- nested `{...}` by counting and reads a backtick or regex as plain text. "
+	},
+	{
+		"type": "comment",
+		"start": 390,
+		"end": 393,
+		"match": "-->"
+	},
+	{
+		"type": "comment",
+		"start": 395,
+		"end": 469,
 		"match": "<!-- 1. a regex whose first `/` sits immediately after `{` is read as the "
 	},
 	{
 		"type": "comment",
-		"start": 369,
-		"end": 372,
+		"start": 469,
+		"end": 472,
 		"match": "-->"
 	},
 	{
 		"type": "comment",
-		"start": 373,
-		"end": 435,
+		"start": 473,
+		"end": 535,
 		"match": "<!-- close-block sigil (shared with `{/if}`, `{/each}`, etc). "
 	},
 	{
 		"type": "comment",
-		"start": 435,
-		"end": 438,
+		"start": 535,
+		"end": 538,
 		"match": "-->"
 	},
 	{
 		"type": "punctuation",
-		"start": 439,
-		"end": 440,
+		"start": 539,
+		"end": 540,
 		"match": "<"
 	},
 	{
 		"type": "tag_name",
-		"start": 440,
-		"end": 441,
+		"start": 540,
+		"end": 541,
 		"match": "p"
 	},
 	{
 		"type": "punctuation",
-		"start": 441,
-		"end": 442,
+		"start": 541,
+		"end": 542,
 		"match": ">"
 	},
 	{
 		"type": "expression",
-		"start": 442,
-		"end": 443,
+		"start": 542,
+		"end": 543,
 		"match": "{"
 	},
 	{
 		"type": "punctuation",
-		"start": 443,
-		"end": 444,
+		"start": 543,
+		"end": 544,
 		"match": "/"
 	},
 	{
 		"type": "raw_svelte_expression",
-		"start": 444,
-		"end": 455,
+		"start": 544,
+		"end": 555,
 		"match": "ab/.test(s)"
 	},
 	{
 		"type": "expression",
-		"start": 455,
-		"end": 456,
+		"start": 555,
+		"end": 556,
 		"match": "}"
 	},
 	{
 		"type": "punctuation",
-		"start": 456,
-		"end": 458,
+		"start": 556,
+		"end": 558,
 		"match": "</"
 	},
 	{
 		"type": "tag_name",
-		"start": 458,
-		"end": 459,
+		"start": 558,
+		"end": 559,
 		"match": "p"
 	},
 	{
 		"type": "punctuation",
-		"start": 459,
-		"end": 460,
+		"start": 559,
+		"end": 560,
 		"match": ">"
 	},
 	{
 		"type": "comment",
-		"start": 462,
-		"end": 534,
-		"match": "<!-- 2. a regex literal containing `}` closes the expression early even "
+		"start": 562,
+		"end": 637,
+		"match": "<!-- 2. a regex literal containing `}` does not close the expression early "
 	},
 	{
 		"type": "comment",
-		"start": 534,
-		"end": 537,
+		"start": 637,
+		"end": 640,
 		"match": "-->"
 	},
 	{
 		"type": "comment",
-		"start": 538,
-		"end": 589,
+		"start": 641,
+		"end": 692,
 		"match": "<!-- when the `/` is not at the start of the body. "
 	},
 	{
 		"type": "comment",
-		"start": 589,
-		"end": 592,
+		"start": 692,
+		"end": 695,
 		"match": "-->"
 	},
 	{
 		"type": "punctuation",
-		"start": 593,
-		"end": 594,
+		"start": 696,
+		"end": 697,
 		"match": "<"
 	},
 	{
 		"type": "tag_name",
-		"start": 594,
-		"end": 595,
+		"start": 697,
+		"end": 698,
 		"match": "p"
 	},
 	{
 		"type": "punctuation",
-		"start": 595,
-		"end": 596,
+		"start": 698,
+		"end": 699,
 		"match": ">"
 	},
 	{
 		"type": "expression",
-		"start": 596,
-		"end": 597,
+		"start": 699,
+		"end": 700,
 		"match": "{"
 	},
 	{
 		"type": "raw_svelte_expression",
-		"start": 597,
-		"end": 606,
-		"match": "x.match(/"
+		"start": 700,
+		"end": 712,
+		"match": "x.match(/}/)"
 	},
 	{
 		"type": "expression",
-		"start": 606,
-		"end": 607,
+		"start": 712,
+		"end": 713,
 		"match": "}"
 	},
 	{
 		"type": "punctuation",
-		"start": 610,
-		"end": 612,
+		"start": 713,
+		"end": 715,
 		"match": "</"
 	},
 	{
 		"type": "tag_name",
-		"start": 612,
-		"end": 613,
+		"start": 715,
+		"end": 716,
 		"match": "p"
 	},
 	{
 		"type": "punctuation",
-		"start": 613,
-		"end": 614,
+		"start": 716,
+		"end": 717,
 		"match": ">"
 	}
 ];

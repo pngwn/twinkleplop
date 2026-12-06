@@ -160,6 +160,22 @@ export function tokenize(
   // earliest probe decided close enough to the end of an open input to decide otherwise later
   const late_from = open ? len - reach_of(compiled_grammar) : len;
   let late_probe_pos = len;
+
+  // the run of the open probe in one state with no stack change since
+  // tail_start, over tail_steps steps. a probe whose run reaches the end of
+  // the input one char per step fails there, and so does any probe that is in
+  // that state at a step of that run: doomed_from holds, per state, where
+  // such a run began, and tail_doomed_at where the current run reaches it
+  let tail_state = -1;
+  let tail_sp = -1;
+  let tail_start = -1;
+  let tail_steps = 0;
+  let tail_doomed_at = len + 1;
+  let doomed_from: Int32Array | null = null;
+  // most inputs never fail a probe at the end, so runs are tracked only after
+  // the first one does, costing that input one more read to the end
+  let track_tails = false;
+
   // where an open input stops partway through a pattern that would emit a comment
   const open_comment_id = open ? token_types.indexOf("comment") : -1;
   let comment_cut = open_comment_id < 0 ? 0 : len;
@@ -181,6 +197,15 @@ export function tokenize(
     if (pos >= len) {
       if (probe_entry === null || !probe_states || !probe_states.has(current_state)) break;
       if (probe_entry.pos < late_probe_pos) late_probe_pos = probe_entry.pos;
+      track_tails = true;
+      if (
+        tail_state === current_state &&
+        tail_sp === stack_ptr &&
+        tail_steps === len - tail_start
+      ) {
+        if (doomed_from === null) doomed_from = new Int32Array(patterns_by_state.length).fill(len);
+        if (tail_start < doomed_from[current_state]) doomed_from[current_state] = tail_start;
+      }
       const fallback_state = probe_fallbacks?.get(current_state);
       if (fallback_state !== undefined) {
         pos = probe_entry.pos;
@@ -238,6 +263,25 @@ export function tokenize(
     let is_in_probe_state = probe_mask
       ? !!probe_mask[current_state]
       : !!(probe_states && probe_states.has(current_state));
+
+    if (track_tails && is_in_probe_state) {
+      if (current_state !== tail_state || stack_ptr !== tail_sp) {
+        tail_state = current_state;
+        tail_sp = stack_ptr;
+        tail_start = pos;
+        tail_steps = 0;
+        tail_doomed_at =
+          doomed_from === null || doomed_from[current_state] === len
+            ? len + 1
+            : Math.max(pos, doomed_from[current_state]);
+      }
+      tail_steps++;
+      // the rest reads as that run did, to the end of the input
+      if (pos >= tail_doomed_at && probe_entry !== null) {
+        pos = len;
+        continue;
+      }
+    }
 
     // INTROSPECTION_START
     if (INTROSPECTION && introspector) {
@@ -373,6 +417,8 @@ export function tokenize(
               if (state_buckets !== undefined && state_buckets[next] !== null) break;
               pos++;
             }
+            // each char of the run is a step of one char
+            if (track_tails && is_in_probe_state) tail_steps += pos - start_pos - 1;
             continue;
           }
           const token_type = transitions[trans_base3 + char_class * 3 + 1];
@@ -447,6 +493,7 @@ export function tokenize(
           // save the position where we'll be after consuming the matched text
           // this is where the probe state will be entered
           const probe_entry_pos = pos + (matched_length || 1);
+          tail_state = -1;
           probe_entry = {
             pos: pos, // keep original pos for reset
             entry_pos: probe_entry_pos, // position where probe is entered
@@ -788,6 +835,7 @@ export function tokenize(
             pos++;
             continue;
           }
+          tail_state = -1;
           probe_entry = {
             pos: pos,
             entry_pos: pos + 1,
@@ -1049,6 +1097,7 @@ export function tokenize(
             pos++;
             continue;
           }
+          tail_state = -1;
           probe_entry = {
             pos: pos,
             entry_pos: pos + 1,

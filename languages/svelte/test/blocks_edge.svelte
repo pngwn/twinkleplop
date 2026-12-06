@@ -1,16 +1,17 @@
-<!-- block heads share the same brace-tracking as `{expression}`: strings, -->
-<!-- `//…\n` / `/*…*/` comments, and nested `{...}` are handled. regex -->
-<!-- literals are not, so inputs below are captured incorrectly. -->
+<!-- block heads are read as `{expression}` is: strings, template literals, -->
+<!-- regex literals and comments are skipped, so a `}` in a regex does not -->
+<!-- close the head. this holds only for a head with no nested `{`, no `${` -->
+<!-- hole and no `/` after a `}`, a `)`, a `>` after a value, or `of`. -->
 
-<!-- 1. regex literal containing `}` inside an `#if` head closes early. -->
+<!-- 1. regex literal containing `}` inside an `#if` head. -->
 {#if /}/.test(s)}
 	<p>matched</p>
 {/if}
 
-<!-- 2. same failure mode inside an `#each` iterable. -->
+<!-- 2. the same inside an `#each` iterable. -->
 {#each items.filter((x) => /}/.test(x)) as item}
 	<li>{item}</li>
 {/each}
 
-<!-- 3. same failure mode inside an `@const` body. -->
+<!-- 3. the same inside an `@const` body. -->
 {@const marker = /}/}

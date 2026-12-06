@@ -141,6 +141,12 @@ function preprocess_grammar(grammar: Grammar): Grammar {
         // create the content state
         const content_rules: GrammarRule[] = [];
 
+        // a single-line form ends at a line break (\n, \r\n or \r) without taking
+        // it, so the parent state reads the break and the next line starts
+        // fresh. when the end delimiter is the line break itself it is taken
+        // as the end, as before
+        const single_line = multiline === false && end !== "\n";
+
         // add escape handling if specified
         if (rule.match_within.escape) {
           content_rules.push({
@@ -150,15 +156,28 @@ function preprocess_grammar(grammar: Grammar): Grammar {
           });
 
           // create escape state that consumes one character and returns
-          generated_states[`${content_state_name}_escape`] = {
-            rules: [
-              {
-                range: [0, 0xffff],
-                token: rule.token,
-                exit: true,
-              },
-            ],
-          };
+          const escape_rules: GrammarRule[] = [];
+          if (single_line) {
+            // an escaped crlf is one line break, as an escaped lf is
+            escape_rules.push({
+              match: "\r",
+              token: rule.token,
+              state: `${content_state_name}_escape_cr`,
+              exit: true,
+            });
+            generated_states[`${content_state_name}_escape_cr`] = {
+              rules: [
+                { match: "\n", token: rule.token, exit: true },
+                { any: true, exit: true },
+              ],
+            };
+          }
+          escape_rules.push({
+            range: [0, 0xffff],
+            token: rule.token,
+            exit: true,
+          });
+          generated_states[`${content_state_name}_escape`] = { rules: escape_rules };
         }
 
         // add end delimiter rule
@@ -168,17 +187,13 @@ function preprocess_grammar(grammar: Grammar): Grammar {
           exit: true,
         });
 
+        if (single_line) {
+          content_rules.push({ match: ["\n", "\r"], exit: true });
+        }
+
         // add default rule to consume any other character, 0xffff covers utf-16 surrogate halves
-        // when multiline is false, exclude \n (charCode 10) so strings don't span lines
-        const content_range: [number, number] | [number, number][] =
-          rule.match_within.multiline === false
-            ? [
-                [0, 9],
-                [11, 0xffff],
-              ]
-            : [0, 0xffff];
         content_rules.push({
-          range: content_range,
+          range: [0, 0xffff],
           token: rule.token,
         });
 
@@ -273,6 +288,8 @@ export function compile(grammar: Grammar): CompiledGrammar {
   const fallback_seal_flags = new Uint8Array(state_names.length);
 
   const keywords = new Map();
+  // the tokenizer only reads a pattern's codes, so states share them
+  const codes_of = new Map<string, Uint16Array>();
   const patterns = new Map(); // state -> char -> Array<{codes, length, rule_idx}>
   // state -> flat [start, end, rule_idx] triples covering codepoints >= 128.
   // see add_non_ascii for why these are ranges and not per-codepoint entries.
@@ -306,8 +323,8 @@ export function compile(grammar: Grammar): CompiledGrammar {
     }
 
     // build per state buckets for multi char patterns
-    const state_buckets: (PatternInfo[] | null)[] = Array(128);
-    for (let i = 0; i < 128; i++) state_buckets[i] = null;
+    // made on the first multi char pattern, most states have none
+    let state_buckets: (PatternInfo[] | null)[] | null = null;
 
     state.rules!.forEach((rule, rule_idx) => {
       let next_state = 65535;
@@ -504,9 +521,13 @@ export function compile(grammar: Grammar): CompiledGrammar {
               const first_char = match.charCodeAt(0);
               if (first_char < 128) {
                 // store pattern
-                const codes = new Uint16Array(match.length);
-                for (let i = 0; i < match.length; i++) {
-                  codes[i] = match.charCodeAt(i);
+                let codes = codes_of.get(match);
+                if (codes === undefined) {
+                  codes = new Uint16Array(match.length);
+                  for (let i = 0; i < match.length; i++) {
+                    codes[i] = match.charCodeAt(i);
+                  }
+                  codes_of.set(match, codes);
                 }
 
                 const info: PatternInfo = {
@@ -518,6 +539,10 @@ export function compile(grammar: Grammar): CompiledGrammar {
                 };
 
                 // add to the appropriate bucket
+                if (state_buckets === null) {
+                  state_buckets = Array(128);
+                  for (let i = 0; i < 128; i++) state_buckets[i] = null;
+                }
                 if (!state_buckets[first_char]) {
                   state_buckets[first_char] = [];
                 }
@@ -578,16 +603,16 @@ export function compile(grammar: Grammar): CompiledGrammar {
       }
     });
 
-    // sort each bucket by descending length to enable first fit longest match
-    let has_any = false;
-    for (let i = 0; i < 128; i++) {
-      const bucket = state_buckets[i];
-      if (bucket !== null) {
-        if (bucket.length > 1) sort_by_length_desc(bucket);
-        has_any = true;
+    // sort each bucket by descending length to enable first fit longest match.
+    // the rules callback sets the table, which narrowing does not see
+    const buckets = state_buckets as (PatternInfo[] | null)[] | null;
+    if (buckets !== null) {
+      for (let i = 0; i < 128; i++) {
+        const bucket = buckets[i];
+        if (bucket !== null && bucket.length > 1) sort_by_length_desc(bucket);
       }
+      patterns.set(state_id, buckets);
     }
-    if (has_any) patterns.set(state_id, state_buckets);
   });
 
   // build a compact probe mask for hot path lookup
@@ -608,7 +633,8 @@ export function compile(grammar: Grammar): CompiledGrammar {
   const run_kinds = new Uint8Array(state_names.length * max_rules);
   for (const name of state_names) {
     const state_id = state_map.get(name)!;
-    if (probe_mask[state_id] === 1) continue;
+    // a probe emits nothing, so its self loop rules all skip their run
+    const probe = probe_mask[state_id] === 1;
     const rule_count = processed_grammar.states[name].rules?.length ?? 0;
     for (let rule_idx = 0; rule_idx < rule_count; rule_idx++) {
       const key = state_id * max_rules + rule_idx;
@@ -616,7 +642,7 @@ export function compile(grammar: Grammar): CompiledGrammar {
       if (transitions[t_base] !== 65535 || transitions[t_base + 2] !== 0) continue;
       if (boundary_flags?.[key] === 1) continue;
       // a tokenless rule has nothing to seal
-      if (transitions[t_base + 1] === 65535) run_kinds[key] = RUN_TOKENLESS;
+      if (probe || transitions[t_base + 1] === 65535) run_kinds[key] = RUN_TOKENLESS;
       else if (seal_flags[key] !== 1) run_kinds[key] = RUN_EMITTING;
     }
   }

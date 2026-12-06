@@ -12,7 +12,8 @@
 //   - Datetime: offset datetime, local datetime, local date, local time.
 //   - Table headers: [key] and [[key]] (array of tables).
 //   - Arrays: [...] with trailing comma, newlines, and comments allowed.
-//   - Inline tables: { key = value, ... } — no newlines in v1.0.0.
+//   - Inline tables: { key = value, ... } — no newlines in v1.0.0, so an
+//     unclosed one ends at the line break, as does an unclosed table header.
 //   - Comments: # through end of line.
 //
 // Architecture:
@@ -77,7 +78,9 @@ import {
   ALNUM,
   DIGIT,
   HEX,
+  HIGH_SURROGATE,
   LETTER,
+  LOW_SURROGATE,
   enter,
   fallback,
   goto,
@@ -116,13 +119,17 @@ const COMMENT = { ...within("#", "\n", TOKENS.comment, { multiline: false }), se
 // the shared esc_* sub-machine defined on the grammar below. Literal
 // variants (`'...'` / `'''...'''`) keep using within() because `\` is a
 // plain content char — no escape tokenisation to do.
+//
+// Single-line strings and keys end at a raw line break (LINE_END, or
+// `multiline: false` on within()) so an unclosed quote cannot swallow the file.
+const LINE_END = on(["\n", "\r"], leave());
 const BASIC_STRING = match('"', TOKENS.string, enter("basic_string_body"));
-const LITERAL_STRING = within("'", "'", TOKENS.string);
+const LITERAL_STRING = within("'", "'", TOKENS.string, { multiline: false });
 const ML_BASIC_STRING = match('"""', TOKENS.string, enter("ml_basic_string_body"));
 const ML_LITERAL_STRING = within("'''", "'''", TOKENS.string);
 
 const BASIC_KEY = match('"', TOKENS.property, enter("basic_key_body"));
-const LITERAL_KEY = within("'", "'", TOKENS.property);
+const LITERAL_KEY = within("'", "'", TOKENS.property, { multiline: false });
 const ML_BASIC_KEY = match('"""', TOKENS.property, enter("ml_basic_key_body"));
 const ML_LITERAL_KEY = within("'''", "'''", TOKENS.property);
 
@@ -462,6 +469,7 @@ export default define_grammar({
     table_header_key: {
       rules: [
         WS,
+        LINE_END,
         COMMENT,
         BASIC_KEY,
         LITERAL_KEY,
@@ -481,6 +489,7 @@ export default define_grammar({
     array_table_header_key: {
       rules: [
         WS,
+        LINE_END,
         COMMENT,
         BASIC_KEY,
         LITERAL_KEY,
@@ -534,6 +543,7 @@ export default define_grammar({
     value_inline_table: {
       rules: [
         WS,
+        LINE_END,
         ML_BASIC_KEY,
         ML_LITERAL_KEY,
         BASIC_KEY,
@@ -554,6 +564,7 @@ export default define_grammar({
         // Comma and } terminate the value
         on(",", goto("value_inline_table")),
         on("}", goto("value_inline_table")),
+        LINE_END,
       ],
     },
 
@@ -570,8 +581,9 @@ export default define_grammar({
       rules: [
         match("\\u", TOKENS.string_escape, enter("esc_u4_d1")),
         match("\\U", TOKENS.string_escape, enter("esc_u8_d1")),
-        match("\\", TOKENS.string_escape, enter("esc_simple")),
+        match("\\", TOKENS.string_escape, enter("esc_simple_line")),
         match('"', TOKENS.string, leave()),
+        LINE_END,
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -590,8 +602,9 @@ export default define_grammar({
       rules: [
         match("\\u", TOKENS.string_escape, enter("esc_u4_d1")),
         match("\\U", TOKENS.string_escape, enter("esc_u8_d1")),
-        match("\\", TOKENS.string_escape, enter("esc_simple")),
+        match("\\", TOKENS.string_escape, enter("esc_simple_line")),
         match('"', TOKENS.property, leave()),
+        LINE_END,
         fallback({ token: TOKENS.property }),
       ],
     },
@@ -617,7 +630,25 @@ export default define_grammar({
     // `string` / `property` — enough for themeable contrast.
     // -----------------------------------------------------------------
     esc_simple: {
-      rules: [fallback({ token: TOKENS.string_escape, exit: true })],
+      rules: [
+        match(HIGH_SURROGATE, TOKENS.string_escape, goto("esc_low_surrogate")),
+        fallback({ token: TOKENS.string_escape, exit: true }),
+      ],
+    },
+
+    // an escaped astral char is one char, so its low surrogate is taken too
+    esc_low_surrogate: {
+      rules: [match(LOW_SURROGATE, TOKENS.string_escape, leave()), fallback(leave())],
+    },
+
+    // single-line basic strings have no line continuation, so a `\` before
+    // the break leaves it for the body, which ends the string there
+    esc_simple_line: {
+      rules: [
+        LINE_END,
+        match(HIGH_SURROGATE, TOKENS.string_escape, goto("esc_low_surrogate")),
+        fallback({ token: TOKENS.string_escape, exit: true }),
+      ],
     },
 
     esc_u4_d1: {
