@@ -70,12 +70,16 @@
  *     where it started, one state deeper when `\` starts it. a probe never
  *     pops: core resets the stack when the probe decides
  *   - the statement look-ahead reads strings, interpolation, escapes and urls
- *     as the states it picks read them, so it ends where they end
+ *     as the states it picks read them, so it ends where they end. in an
+ *     interpolation it reads names as words, so a `url(` inside one is none
  *
  * limitations
  *   - the statement look-ahead passes one level of `#{}` and the strings and
- *     comments in it, a deeper nest decides as if the interpolation closed.
- *     after `--` it passes no strings in the interpolation
+ *     comments in it, a deeper nest decides as if the interpolation closed
+ *   - where a call reads a url's text again as a value, the look-ahead
+ *     decides at the sign that makes it a call once the text held a comment
+ *     opener, a comment closer in an interpolation or a `url(`, and a url in an
+ *     interpolation decides at its own `#{`
  *   - a url's `{` and `}` end it, so the statement look-ahead and the url
  *     agree on where a statement ends
  *   - the statement look-ahead reads a call to `url(` as a url up to the
@@ -487,7 +491,7 @@ const probe_string = (
   fallback_state: string,
   quote: string,
   back: string,
-  interpolation?: string,
+  interpolation?: string | Partial<GrammarRule>,
 ): Record<string, GrammarState> => ({
   ...escaping(
     name,
@@ -495,7 +499,9 @@ const probe_string = (
     [
       on(quote, goto(`${name}_close`)),
       on(LINE_END, goto(back)),
-      ...(interpolation ? [on("#{", goto(interpolation))] : []),
+      ...(interpolation === undefined
+        ? []
+        : [on("#{", typeof interpolation === "string" ? goto(interpolation) : interpolation)]),
     ],
     goto(name),
   ),
@@ -592,6 +598,27 @@ const STATEMENTS = [
 // its name in a block
 const HACKS = ["*", ".", "#", ":"];
 
+// what an interpolation look-ahead reads as the interpolation state reads it:
+// a name, a variable or an escape as one word, so a `url(` inside a word is
+// none, and a `url(` as url_probe decides it, a `#{` in that url decides
+// there. `${name}` reads the rest
+const interpolation_reads = (
+  name: string,
+  fallback_state: string,
+): { rules: GrammarRule[]; states: Record<string, GrammarState> } => ({
+  rules: [on(URL_OPENERS, goto(`${name}_url`)), on(["\\", "$", ...NAME], goto(`${name}_word`))],
+  states: {
+    ...escaping(`${name}_word`, fallback_state, [on(["$", ...NAME]), fallback(goto(name))]),
+    [`${name}_url`]: probe(fallback_state, [on(SPACE), fallback(goto(`${name}_url_contents`))]),
+    ...escaping(`${name}_url_contents`, fallback_state, [
+      on(SPACE, goto(`${name}_url_gap`)),
+      on(["#{", "//", "/*", "*/", ...URL_OPENERS], enter(fallback_state)),
+      on([")", "{", "}", '"', "'", "$", "("], goto(name)),
+    ]),
+    [`${name}_url_gap`]: probe(fallback_state, [on(SPACE), fallback(goto(name))]),
+  },
+});
+
 // the statement look-ahead's url, as url_probe reads it: `)`, `{` and `}` end
 // a url, and a quote, `$` or `(` makes a call, as does a space before
 // anything but `)`. `call` is where the look-ahead goes at that sign, and
@@ -606,21 +633,48 @@ const statement_url = (
     on(SPACE, goto(`${name}_gap`)),
     on([")", "{", "}"], goto("statement_value")),
     on("#{", goto(`${name}_interpolation`)),
+    on(["//", "/*"], goto(`${name}_commented`)),
+    on(URL_OPENERS, enter("property")),
     on(['"', "'", "$", "("], call),
   ]),
   [`${name}_gap`]: probe("property", [on(SPACE), on(")", goto("statement_value")), fallback(call)]),
+  // a call reads the url's text again as a value, where a comment opener
+  // starts a comment, so a call after one decides there
+  ...escaping(`${name}_commented`, "property", [
+    on(SPACE, goto(`${name}_commented_gap`)),
+    on([")", "{", "}"], goto("statement_value")),
+    on([";", "#{", '"', "'", "$", "("], enter("property")),
+  ]),
+  [`${name}_commented_gap`]: probe("property", [
+    on(SPACE),
+    on(")", goto("statement_value")),
+    fallback(enter("property")),
+  ]),
   // a url in the interpolation makes the url one
-  [`${name}_interpolation`]: probe("property", [
+  ...escaping(`${name}_interpolation`, "property", [
     ...comments_in(`${name}_interpolation`),
     on("}", goto(`${name}_interpolation_end`)),
+    on("*/", goto(name)),
     on(URL_OPENERS, goto("statement_url_body_interpolation")),
     on('"', goto(`${name}_interpolation_double_open`)),
     on("'", goto(`${name}_interpolation_single_open`)),
   ]),
   [`${name}_interpolation_end`]: then("property", "}", name, enter("property")),
   ...comment_states(`${name}_interpolation`, "property"),
-  ...probe_string(`${name}_interpolation_double`, "property", '"', `${name}_interpolation`),
-  ...probe_string(`${name}_interpolation_single`, "property", "'", `${name}_interpolation`),
+  ...probe_string(
+    `${name}_interpolation_double`,
+    "property",
+    '"',
+    `${name}_interpolation`,
+    enter("property"),
+  ),
+  ...probe_string(
+    `${name}_interpolation_single`,
+    "property",
+    "'",
+    `${name}_interpolation`,
+    enter("property"),
+  ),
 });
 
 // what the statement look-ahead reads the same in a value and in a name in it
@@ -759,13 +813,15 @@ export default define_grammar({
       enter("selector"),
     ),
     // an interpolation ends at `}`, and at `*/` as a loud comment's does
-    ...escaping("statement_interpolation", "selector", [
+    statement_interpolation: probe("selector", [
+      ...interpolation_reads("statement_interpolation", "selector").rules,
       ...comments_in("statement_interpolation"),
       on("}", goto("statement_interpolation_end")),
       on("*/", enter("selector")),
       on('"', goto("statement_interpolation_double_open")),
       on("'", goto("statement_interpolation_single_open")),
     ]),
+    ...interpolation_reads("statement_interpolation", "selector").states,
     statement_interpolation_end: then("selector", "}", "statement_name", enter("selector")),
     ...comment_states("statement_interpolation", "selector"),
     ...probe_string("statement_interpolation_double", "selector", '"', "statement_interpolation"),
@@ -837,12 +893,14 @@ export default define_grammar({
       on("#{", goto("statement_url_body_interpolation")),
     ]),
     statement_url_body_interpolation: probe("property", [
+      ...interpolation_reads("statement_url_body_interpolation", "property").rules,
       ...comments_in("statement_url_body_interpolation"),
       on("}", goto("statement_url_body_interpolation_end")),
       on("*/", goto("statement_url_body")),
       on('"', goto("statement_url_body_interpolation_double_open")),
       on("'", goto("statement_url_body_interpolation_single_open")),
     ]),
+    ...interpolation_reads("statement_url_body_interpolation", "property").states,
     statement_url_body_interpolation_end: then(
       "property",
       "}",
@@ -878,17 +936,21 @@ export default define_grammar({
     ),
     // a string reads past `}`, so the look-ahead goes back to it there
     statement_value_double_interpolation: probe("property", [
+      ...interpolation_reads("statement_value_double_interpolation", "property").rules,
       ...comments_in("statement_value_double_interpolation"),
       on(["}", "*/"], goto("statement_value_double")),
       on('"', goto("statement_value_double_interpolation_double_open")),
       on("'", goto("statement_value_double_interpolation_single_open")),
     ]),
     statement_value_single_interpolation: probe("property", [
+      ...interpolation_reads("statement_value_single_interpolation", "property").rules,
       ...comments_in("statement_value_single_interpolation"),
       on(["}", "*/"], goto("statement_value_single")),
       on('"', goto("statement_value_single_interpolation_double_open")),
       on("'", goto("statement_value_single_interpolation_single_open")),
     ]),
+    ...interpolation_reads("statement_value_double_interpolation", "property").states,
+    ...interpolation_reads("statement_value_single_interpolation", "property").states,
     ...comment_states("statement_value_double_interpolation", "property"),
     ...comment_states("statement_value_single_interpolation", "property"),
     ...probe_string(
@@ -917,13 +979,15 @@ export default define_grammar({
     ),
     statement_value_comment: probe("property", [on("*/", goto("statement_value"))]),
     statement_value_line: probe("property", [on(LINE_END, goto("statement_value"))]),
-    ...escaping("statement_value_interpolation", "property", [
+    statement_value_interpolation: probe("property", [
+      ...interpolation_reads("statement_value_interpolation", "property").rules,
       ...comments_in("statement_value_interpolation"),
       on("}", goto("statement_value_interpolation_end")),
       on("*/", goto("statement_value")),
       on('"', goto("statement_value_interpolation_double_open")),
       on("'", goto("statement_value_interpolation_single_open")),
     ]),
+    ...interpolation_reads("statement_value_interpolation", "property").states,
     statement_value_interpolation_end: then("property", "}", "statement_value", enter("property")),
     ...comment_states("statement_value_interpolation", "property"),
     ...probe_string(
@@ -955,11 +1019,27 @@ export default define_grammar({
       ],
       enter("selector"),
     ),
-    ...escaping("custom_probe_interpolation", "selector", [
+    custom_probe_interpolation: probe("selector", [
+      ...interpolation_reads("custom_probe_interpolation", "selector").rules,
       ...comments_in("custom_probe_interpolation"),
       on("}", goto("custom_probe_interpolation_end")),
       on("*/", enter("selector")),
+      on('"', goto("custom_probe_interpolation_double_open")),
+      on("'", goto("custom_probe_interpolation_single_open")),
     ]),
+    ...interpolation_reads("custom_probe_interpolation", "selector").states,
+    ...probe_string(
+      "custom_probe_interpolation_double",
+      "selector",
+      '"',
+      "custom_probe_interpolation",
+    ),
+    ...probe_string(
+      "custom_probe_interpolation_single",
+      "selector",
+      "'",
+      "custom_probe_interpolation",
+    ),
     custom_probe_interpolation_end: then("selector", "}", "custom_probe", enter("selector")),
     ...comment_states("custom_probe_interpolation", "selector"),
     custom_probe_gap: probe("selector", [
@@ -1181,9 +1261,10 @@ export default define_grammar({
     ]),
     // a url in the interpolation has its own look-ahead, so this one stops
     // there, and a url holding one reads as a url
-    url_probe_interpolation: probe("url_literal", [
+    ...escaping("url_probe_interpolation", "url_literal", [
       ...comments_in("url_probe_interpolation"),
       on("}", goto("url_probe_interpolation_end")),
+      on("*/", goto("url_contents")),
       on(URL_OPENERS, enter("url_literal")),
       on('"', goto("url_probe_interpolation_double_open")),
       on("'", goto("url_probe_interpolation_single_open")),
@@ -1195,12 +1276,14 @@ export default define_grammar({
       "url_literal",
       '"',
       "url_probe_interpolation",
+      enter("url_literal"),
     ),
     ...probe_string(
       "url_probe_interpolation_single",
       "url_literal",
       "'",
       "url_probe_interpolation",
+      enter("url_literal"),
     ),
     url_gap: probe("url_literal", [
       on(SPACE),
