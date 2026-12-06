@@ -87,47 +87,19 @@ function marker_run(input: string, start: number, end: number): [number, number]
 // a lone cr is no line break for the grammar or the composer, so the
 // markers of a pair may lie on two sides of one. micromark ends the
 // paragraph at one before a blank line or a line that may start a block, and
-// a heading at every one. ends holds those lone crs of the last input read
-let ends_of: string | undefined;
-let ends: number[] = [];
+// a heading at every one. whether such a lone cr lies in [from, to), read
+// from the range alone, so no input is kept between calls
 const BLOCK_START = /[\r\n=\-+*_#><`~|0-9]/;
-function paragraph_ends(input: string): number[] {
-  if (input === ends_of) return ends;
-  ends_of = input;
-  ends = [];
-  let line = 0;
-  let lf = input.indexOf("\n");
-  for (let p = input.indexOf("\r"); p !== -1; p = input.indexOf("\r", p + 1)) {
-    while (lf !== -1 && lf < p) {
-      line = lf + 1;
-      lf = input.indexOf("\n", line);
-    }
-    if (input.charCodeAt(p + 1) === 10) continue;
+function ends_between(input: string, from: number, to: number): boolean {
+  for (let p = from; p < to; p++) {
+    if (input.charCodeAt(p) !== 13 || input.charCodeAt(p + 1) === 10) continue;
     let next = p + 1;
     while (input[next] === " " || input[next] === "\t") next++;
-    if (
-      next === input.length ||
-      BLOCK_START.test(input[next]) ||
-      /^ {0,3}#/.test(input.slice(line, Math.min(p, line + 4)))
-    ) {
-      ends.push(p);
-    }
-    line = p + 1;
+    if (next === input.length || BLOCK_START.test(input[next])) return true;
+    const line = line_start(input, p);
+    if (/^ {0,3}#/.test(input.slice(line, Math.min(p, line + 4)))) return true;
   }
-  return ends;
-}
-
-// whether a paragraph end lies in [from, to)
-function ends_between(input: string, from: number, to: number): boolean {
-  const at = paragraph_ends(input);
-  let lo = 0;
-  let hi = at.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (at[mid] < from) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo < at.length && at[lo] < to;
+  return false;
 }
 
 // where the line of the char at p starts
