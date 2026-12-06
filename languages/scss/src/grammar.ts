@@ -430,9 +430,11 @@ export default define_grammar({
       on(":", enter("statement_colon")),
       fallback(enter("selector")),
     ]),
+    // an interpolation ends at `}`, and at `*/` as a loud comment's does
     statement_interpolation: probe("selector", [
       on(ESCAPE_PAIRS),
       on("}", enter("statement_name")),
+      on("*/", enter("selector")),
       on('"', enter("statement_interpolation_double")),
       on("'", enter("statement_interpolation_single")),
     ]),
@@ -488,7 +490,9 @@ export default define_grammar({
       on(["{", "}"], goto("statement_value")),
       on("#{", goto("statement_url_body_interpolation")),
     ]),
-    statement_url_body_interpolation: probe("property", [on("}", enter("statement_url_body"))]),
+    statement_url_body_interpolation: probe("property", [
+      on(["}", "*/"], enter("statement_url_body")),
+    ]),
     ...probe_string(
       "statement_value_double",
       "property",
@@ -504,16 +508,16 @@ export default define_grammar({
       "statement_value_single_interpolation",
     ),
     statement_value_double_interpolation: probe("property", [
-      on("}", enter("statement_value_double")),
+      on(["}", "*/"], enter("statement_value_double")),
     ]),
     statement_value_single_interpolation: probe("property", [
-      on("}", enter("statement_value_single")),
+      on(["}", "*/"], enter("statement_value_single")),
     ]),
     statement_value_comment: probe("property", [on("*/", goto("statement_value"))]),
     statement_value_line: probe("property", [on(LINE_END, goto("statement_value"))]),
     statement_value_interpolation: probe("property", [
       on(ESCAPE_PAIRS),
-      on("}", enter("statement_value")),
+      on(["}", "*/"], enter("statement_value")),
       on('"', enter("statement_value_interpolation_double")),
       on("'", enter("statement_value_interpolation_single")),
     ]),
