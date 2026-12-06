@@ -1118,6 +1118,209 @@ describe("JavaScript regex after a control-statement head", () => {
   });
 });
 
+describe("JavaScript regex after a value", () => {
+  const regexes = (src) =>
+    enrich(src)
+      .filter((t) => t.type === "regex")
+      .map((t) => t.value);
+
+  // the regexes each line must read, and no other
+  const cases = [
+    ['x = "a" / 2 / b;', []],
+    ["x = 'a' / 2 / b;", []],
+    ["x = `a` / 2 / b;", []],
+    ["x = /a/ / 2 / b;", ["/a/"]],
+    ["x = /a/g / 2 / b;", ["/a/g"]],
+    ['f(a, "b" / 2 / c);', []],
+    ["f(/a/ / 2 / b);", ["/a/"]],
+    ['x = `${"a" / 2 / b}`;', []],
+    ["x = `${/a/ / 2 / b}`;", ["/a/"]],
+    ['if ("a" / 2 / b) c;', []],
+    ["if (/a/ / 2 / b) c;", ["/a/"]],
+    ["x = of / 2 / b;", []],
+    ["f(of / 2 / b);", []],
+    ["for (const x of /a/g.exec(s)) y;", ["/a/g"]],
+    ["for (const of of /a/g.exec(s)) y;", ["/a/g"]],
+    ["if (() => { if (a) /b/.test(s); }) /c/.test(s);", ["/b/", "/c/"]],
+    ["if (() => { for (const x of /b/g.exec(s)); }) c;", ["/b/g"]],
+    ['x = "a"; /b/.test(s);', ["/b/"]],
+    ['x = ["a", /b/];', ["/b/"]],
+    ['f("a", /b/);', ["/b/"]],
+    ["x = a / /b/.source;", ["/b/"]],
+    ["x = `${a}` + /b/.source;", ["/b/"]],
+    ["x = `${0x1f / 2 / b}`;", []],
+    ["x = `${.5 / 2 / b}`;", []],
+    ["x = /=/.test(s);", ["/=/"]],
+    ["x = a/* c */ / 2 / b;", []],
+    ["x = é / 2 / b;", []],
+    ["f(((x) => /b/.test(x)), (c - 1) / 2 / d);", ["/b/"]],
+    ["if (() => { {} /b/.test(s); }) c;", ["/b/"]],
+    ["x = a // c\nfor (const of of /b/g.exec(s)) y;", ["/b/g"]],
+    ["f(0x1f / 2 / b);", []],
+    ["f(0b1 / 2 / b);", []],
+    ["f((/;/.source) / 2);", ["/;/"]],
+    ['x = `${() => { x = "a"\n{}\n/b/.test(s); }}`;', ["/b/"]],
+    ["x = `${() => { x = a // c\n{}\n/b/.test(s); }}`;", ["/b/"]],
+    ["x = `${function () {} / 2 / b}`;", []],
+    ["f((() => { if (a) /b/.test(s); }), (c) / 2 / d);", ["/b/"]],
+  ];
+
+  it("a slash after a string, template or regex divides", () => {
+    expect(cases.map(([src]) => [src, regexes(src)])).toEqual(cases);
+  });
+
+  it("of is a name outside a for head", () => {
+    expect(type_of(enrich("x = of / 2;"), "of")).toBe("identifier");
+    expect(type_of(enrich("for (const x of xs) y;"), "of")).toBe("keyword");
+  });
+
+  // the spaces and line breaks of JavaScript outside ascii
+  const SPACES = [
+    "\u00a0",
+    "\ufeff",
+    "\u1680",
+    "\u2000",
+    "\u200a",
+    "\u202f",
+    "\u205f",
+    "\u3000",
+    "\u2028",
+    "\u2029",
+  ];
+
+  it("a space or line break outside ascii is not part of a name", () => {
+    const kind = (src, word) => type_of(enrich(src), word);
+    const read = (sp) => [
+      kind(`${sp}import x from 'y';`, "import"),
+      kind(`return${sp}x;`, "return"),
+      regexes(`x${sp}=${sp}/a/g.test(s);`),
+    ];
+    expect(SPACES.map(read)).toEqual(SPACES.map(() => ["keyword", "keyword", ["/a/g"]]));
+  });
+
+  it("a tab, vertical tab, form feed or space or line break outside ascii reads as a space between tokens", () => {
+    const kind = (src, word) => type_of(enrich(src), word);
+    const read = (sp) => [
+      kind(`for${sp}(const x of y) {}`, "of"),
+      regexes(`for${sp}(x of /a/.x) {}`),
+      regexes(`if${sp}(a)${sp}/b/.test(s);`),
+      regexes(`while${sp}(a)${sp}/b/.test(s);`),
+      regexes(`f(a${sp}, /b/);`),
+    ];
+    const spaces = ["\t", "\v", "\f", ...SPACES];
+    expect(spaces.map(read)).toEqual(
+      spaces.map(() => ["keyword", ["/a/"], ["/b/"], ["/b/"], ["/b/"]]),
+    );
+  });
+});
+
+describe("JavaScript keywords and names around a regex", () => {
+  const kind = (src, word) => type_of(enrich(src), word);
+
+  // each line, a word in it and the kind that word must read as
+  const cases = [
+    ["{{while(/x/ / 2)1}}", "while", "keyword"],
+    ["{ { while (a) b; } }", "while", "keyword"],
+    ["if (a) { { for (;;) b; } }", "for", "keyword"],
+    ["f(class { m() {} });\nif (a) { while (b) c; }", "while", "keyword"],
+    ["switch (class {}) { case (1): break; }", "case", "keyword"],
+    ["x = `${{ a: 1 }.a}`;", "a", "property"],
+    ["x = { while(a) {} };", "while", "function"],
+    ["f(/a/, async);", "async", "identifier"],
+    ["x = async > {};", "async", "identifier"],
+    ["x = async / 2;", "async", "identifier"],
+    ["x = [async];", "async", "identifier"],
+    ["async function f() {}", "async", "keyword"],
+    ["const f = async (x) => x;", "async", "keyword"],
+    ["const f = async x => x;", "async", "keyword"],
+    ["class A { async *g() {} }", "async", "keyword"],
+    ["class A { async [k]() {} }", "async", "keyword"],
+    ["class A { async #m() {} }", "async", "keyword"],
+    ["{ { static(a); } }", "static", "function"],
+    ["f(a, static);", "static", "identifier"],
+    ["class A { static { } }", "static", "keyword"],
+    ["class A { static [k] = 1; }", "static", "keyword"],
+    ["class A { static() {} }", "static", "function"],
+    ["{}{if(a){}}", "if", "keyword"],
+    ["[]\n{if(a){}}", "if", "keyword"],
+    ["if (a > /=/.test(s)) b;", "/=/", "regex"],
+    ["x = `${a > /=/.test(s)}`;", "/=/", "regex"],
+    ["x = `${of /= 2}`;", "/=", "operator"],
+    ["if (of /= 2) b;", "/=", "operator"],
+    ["f(let);", "let", "identifier"],
+    ["x = get.y;", "get", "identifier"],
+    ["if (a < of) b;", "of", "identifier"],
+    ["let [a] = b;", "let", "keyword"],
+    ["for (const x of [1]) y;", "of", "keyword"],
+  ];
+
+  it("reads each word by what follows it", () => {
+    expect(cases.map(([src, word]) => [src, word, kind(src, word)])).toEqual(cases);
+  });
+});
+
+describe("JavaScript a slash after an object literal in a control head", () => {
+  const regexes = (src) =>
+    enrich(src)
+      .filter((t) => t.type === "regex")
+      .map((t) => t.value);
+
+  // the regexes each line must read, and no other
+  const cases = [
+    ["if ({ b: c } / d) { x = 1; }", []],
+    ["if (a & { b: c } / d) { x = 1; }", []],
+    ["while (a & { b: c } /d) { x = 1; }", []],
+    ["while (f({ b: 1 } / d)) x = 1;", []],
+    ["for (;{ b: c } / d;) {}", []],
+    ["if ((a) => ({ b: c }) / d) x = 1;", []],
+    ["if (function () {} / 2) x = 1;", []],
+    ["if (() => { {} /b/.test(s); }) c;", ["/b/"]],
+    ["if (() => { if (a) {} /b/.test(s); }) c;", ["/b/"]],
+    ["if (x => { {} /b/.test(s); }) c;", ["/b/"]],
+    ["if (() => { if (a) { {} /b/.test(s); } }) c;", ["/b/"]],
+  ];
+
+  it("divides after an object, and opens a regex after a block", () => {
+    expect(cases.map(([src]) => [src, regexes(src)])).toEqual(cases);
+  });
+});
+
+describe("JavaScript of before a run of operators", () => {
+  const kind = (src, word) => type_of(enrich(src), word);
+
+  // each line, a word in it and the kind that word must read as
+  const cases = [
+    ["for (const x of !-y) z;", "of", "keyword"],
+    ["for (const x of -!y) z;", "of", "keyword"],
+    ["for (const x of !~y) z;", "of", "keyword"],
+    // what must not change
+    ["x = of != 2;", "of", "identifier"],
+    ["x = of !== 2;", "of", "identifier"],
+  ];
+
+  it("reads each word by what follows it", () => {
+    expect(cases.map(([src, word]) => [src, word, kind(src, word)])).toEqual(cases);
+  });
+});
+
+describe("JavaScript keywords in a static block", () => {
+  const kind = (src, word) => type_of(enrich(src), word);
+
+  // each line, a word in it and the kind that word must read as
+  const cases = [
+    ["class C { static { if (/a/ / 2) b = 1; } }", "if", "keyword"],
+    ["class C { static { while (a) b = 1; } }", "while", "keyword"],
+    ["class C { static { for (;;) b = 1; } }", "for", "keyword"],
+    ["class C { static { if (a) { b = 1; } } }", "if", "keyword"],
+    ["class C { static() {} }", "static", "function"],
+    ["class C { static if() {} }", "if", "function"],
+  ];
+
+  it("reads each word by what follows it", () => {
+    expect(cases.map(([src, word]) => [src, word, kind(src, word)])).toEqual(cases);
+  });
+});
+
 describe("JavaScript comparisons", () => {
   it("angles around a logical operator are comparisons", () => {
     const tokens = enrich("if (a < b && c > (d + 1)) { go(); }");
@@ -1141,5 +1344,121 @@ describe("may_embed_groups", () => {
   it("is false without a doc comment or a tagged template", () => {
     expect(may_embed_groups("const a = `x ${b}`; /* c */ // html")).toBe(false);
     expect(may_embed_groups("styled.div`a {}`")).toBe(false);
+  });
+});
+
+describe("JavaScript as and satisfies after a line break", () => {
+  const kinds = (src, word) =>
+    enrich(src)
+      .filter((t) => t.value === word)
+      .map((t) => (t.type === "keyword" ? "keyword" : "name"));
+  const breaks = ["\n", "\r\n", "\u2028", "\u2029", "\n  // c\n", "/* a\n */"];
+
+  it("as and satisfies after a line break are names or types after a finished expression", () => {
+    const read = (br) => [
+      kinds(`x = y${br}as${br}T / 2;`, "as"),
+      kinds(`x = y${br}satisfies${br}T / 2;`, "satisfies"),
+      kinds(`x = f()${br}as${br}T;`, "as"),
+      kinds(`x = y as unknown${br}as${br}T;`, "as"),
+      kinds(`x = y as unknown${br}satisfies${br}T;`, "satisfies"),
+    ];
+    expect(breaks.map(read)).toEqual(
+      breaks.map(() => [["name"], ["name"], ["name"], ["keyword", "name"], ["name"]]),
+    );
+  });
+
+  it("as and satisfies after a line break stay keywords where they are not operators, or inside brackets", () => {
+    const read = (br) => [
+      kinds(`import { a${br}as b } from "c";`, "as"),
+      kinds(`export { a,${br}b${br}as c };`, "as"),
+      kinds(`export { "a"${br}as b };`, "as"),
+      kinds(`import *${br}as ns from "c";`, "as"),
+      kinds(`f(a${br}as T);`, "as"),
+      kinds(`x = [a${br}as T];`, "as"),
+    ];
+    expect(breaks.map(read)).toEqual(
+      breaks.map(() => [
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+        ["keyword"],
+      ]),
+    );
+  });
+});
+
+describe("JavaScript keywords only match whole names", () => {
+  const regexes = (src) => {
+    const result = language(src);
+    const out = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (result.token_types[result.tokens[i]] === "regex")
+        out.push(src.slice(result.tokens[i + 1], result.tokens[i + 2]));
+    }
+    return out;
+  };
+  // the types of every token reading exactly `word`
+  const kinds = (src, word) => {
+    const result = language(src);
+    const out = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (src.slice(result.tokens[i + 1], result.tokens[i + 2]) === word)
+        out.push(result.token_types[result.tokens[i]]);
+    }
+    return out;
+  };
+  const NAMES = [
+    "elapsed_min",
+    "main",
+    "xreturn",
+    "atypeof",
+    "renew",
+    "$return",
+    "_typeof",
+    "éreturn",
+    "returné",
+    "ϰin",
+  ];
+  const forms = (n) => [
+    `x = ${n} / 2 / b;`,
+    `f(${n} / 2 / b);`,
+    `f((${n} / 2 / b));`,
+    `f((a, ${n} / 2 / b));`,
+    `f((a + ${n} / 2 / b));`,
+    `if ((${n} / 2 / b)) c;`,
+    `x = [(${n} / 2 / b)];`,
+  ];
+
+  it("a name holding a keyword's letters is one name, and a slash after it divides", () => {
+    const read = (n) => forms(n).map((src) => [src, regexes(src), kinds(src, n)]);
+    const want = (n) => forms(n).map((src) => [src, [], ["identifier"]]);
+    expect(NAMES.map(read)).toEqual(NAMES.map(want));
+  });
+
+  it("the code after a grouped division keeps its colours", () => {
+    const src = "h = Math.round((elapsed_min / 60) * 10) / 10;\nfoo(x);\nfunction bar() {}";
+    expect(regexes(src)).toEqual([]);
+    expect(kinds(src, "foo")).toEqual(["function"]);
+    expect(kinds(src, "bar")).toEqual(["function"]);
+  });
+
+  it("300 grouped divisions leave the regex after them a regex", () => {
+    const src =
+      "h = Math.round((elapsed_min / 60) * 10) / 10;\n".repeat(300) + "if (a) /re/.test(s);";
+    expect(regexes(src)).toEqual(["/re/"]);
+  });
+});
+
+describe("JavaScript contextual words as names", () => {
+  it("a call of a word that is a keyword only in some places reads like any call", () => {
+    const words = ["get", "set", "from", "of", "let", "static"];
+    const read = (w) => type_of(enrich(`${w}(a);`), w);
+    expect(words.map(read)).toEqual(words.map(() => "function"));
+  });
+
+  it("module before a dot is a name, so the object after it is an object", () => {
+    expect(type_of(enrich("module.exports = { a: 1 };"), "a")).toBe("property");
   });
 });

@@ -37,6 +37,7 @@ import {
 import {
   claim_property_scope,
   class_name_promoter,
+  classify_contextual_names,
   classify_reserved_names,
   function_variable_rules,
   EMBEDDED_GROUP_TRIGGERS,
@@ -403,7 +404,7 @@ const TYPE_TERMINAL_KEYWORDS = [
 ];
 
 // frames whose direct children are statements
-const STATEMENT_FRAME_KINDS = ["top", "block"];
+const STATEMENT_FRAME_KINDS = ["top", "block", "template_hole"];
 
 const TS_SPAN_BASE = {
   into: "types",
@@ -1072,6 +1073,9 @@ export const reclassifiers: LanguagePipeline = [
   // read brace depths and at_start instead of maintaining its own. the TS
   // tracker extends the js spec with ternary / var_decl signals for the
   // type-position rules.
+  // see the note in the javascript package: before the frame tracker, so
+  // `const type = x` arms no alias head
+  always(classify_contextual_names, "shape"),
   always(ts_frame_track, "type_claim"),
   // see the note in the javascript package: correctness rather than
   // enrichment, and a barrier so the claim batch sees its output.

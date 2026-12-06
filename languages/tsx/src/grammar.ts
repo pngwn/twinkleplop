@@ -73,14 +73,23 @@ import {
   MULTI_LINE_COMMENT,
   OP_ALL,
   REGEX_PRECEDING_KEYWORDS,
+  REGEX_PRECEDING_KEYWORDS_OUTSIDE_HEAD,
   SINGLE_LINE_COMMENT,
   SPECIAL_VALUES,
   division_keywords,
   head_regex_allow_state,
+  HEAD_BLOCK_OPEN,
+  after_of,
   js_body_common,
   js_common,
-  js_tmpl_common,
+  js_tmpl_start_common,
   js_whitespace,
+  JS_SPACE,
+  TMPL_LITERAL_STARTS,
+  literal_value,
+  regex_literal,
+  NAME_CHARS,
+  NAME_START,
 } from "@twinkleplop/javascript";
 
 import { raw_grammar as ts_grammar } from "@twinkleplop/typescript";
@@ -133,19 +142,22 @@ const ALL_DIVISION_KEYWORDS = ALL_KEYWORDS.filter((k) => !REGEX_PRECEDING_KEYWOR
 // ---------------------------------------------------------------------------
 
 const OP_LT_COMPOUND = ["<<=", "<<", "<="];
-const OP_ALL_NO_LT = OP_ALL.filter((o) => o !== "<" && !OP_LT_COMPOUND.includes(o));
+// `/=` is left out too: where an expression starts it opens a regex
+const OP_ALL_NO_LT = OP_ALL.filter((o) => o !== "<" && o !== "/=" && !OP_LT_COMPOUND.includes(o));
 
 const tsx_operators = (after: string | null) => match(OP_ALL_NO_LT, TOKENS.operator, to(after));
 
 const tsx_compound_lt = match(OP_LT_COMPOUND, TOKENS.operator);
 
-// head_dest takes the keywords that open a control statement head, left out they go to div_dest
+// head_dest takes the keywords that open a control statement head, left out they go to div_dest.
+// regex_words as in the javascript keywordsLiterals: `of` is a keyword only in a `for` head
 const tsx_keywords_literals = (
   regex_dest: string | null,
   div_dest: string | null,
   head_dest?: string,
+  regex_words: string[] = REGEX_PRECEDING_KEYWORDS_OUTSIDE_HEAD,
 ) => [
-  keyword(REGEX_PRECEDING_KEYWORDS, to(regex_dest)),
+  keyword(regex_words, to(regex_dest)),
   ...division_keywords(ALL_DIVISION_KEYWORDS, div_dest, head_dest),
   keyword(BOOLEAN_LITERALS, to(div_dest), TOKENS.boolean),
   keyword(SPECIAL_VALUES, to(div_dest)),
@@ -156,10 +168,7 @@ const tsx_keywords_literals = (
 // only, so anything not listed keeps scanning until a match — we must
 // enumerate every non-jsx dispatch char explicitly.
 const LT_NON_JSX_CHARS = [
-  " ",
-  "\t",
-  "\n",
-  "\r",
+  ...JS_SPACE,
   "=",
   "<",
   "!",
@@ -208,6 +217,7 @@ export default define_grammar({
     // -------------------------------------------------------------------
     regex_allow: {
       rules: [
+        literal_value("division"),
         ...js_common,
 
         // compound `<`-ops (`<=`, `<<`, `<<=`) must match BEFORE the `<`
@@ -222,13 +232,13 @@ export default define_grammar({
         ...tsx_keywords_literals(null, "division", "control_head"),
 
         match("@", TOKENS.decorator, enter("decorator")),
-        match("/", TOKENS.regex, enter("regex_pattern")),
+        regex_literal("regex_pattern_division"),
 
         match(["(", "{", "["], TOKENS.punctuation),
         match([")", "}", "]"], TOKENS.punctuation, goto("division")),
         match([";", ",", ".", ":"], TOKENS.punctuation),
 
-        on(["_", "$", LETTER], goto("identifier_probe")),
+        on(NAME_START, goto("identifier_probe")),
       ],
     },
 
@@ -252,14 +262,29 @@ export default define_grammar({
 
     // a head reads call arguments here too so the jsx intercept applies,
     // ?. is left to the member access rule the state carries
-    head_regex_allow: head_regex_allow_state(tsx_keywords_literals(null, "head_division"), [
-      tsx_compound_lt,
-      on("<", enter("jsx_or_lt_probe")),
-      match(
-        OP_ALL_NO_LT.filter((o) => o !== "?."),
-        TOKENS.operator,
-      ),
-    ]),
+    head_regex_allow: head_regex_allow_state(
+      tsx_keywords_literals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      [
+        tsx_compound_lt,
+        on("<", enter("jsx_or_lt_probe")),
+        match(
+          OP_ALL_NO_LT.filter((o) => o !== "?."),
+          TOKENS.operator,
+        ),
+      ],
+    ),
+    head_statement: head_regex_allow_state(
+      tsx_keywords_literals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      [
+        tsx_compound_lt,
+        on("<", enter("jsx_or_lt_probe")),
+        match(
+          OP_ALL_NO_LT.filter((o) => o !== "?."),
+          TOKENS.operator,
+        ),
+      ],
+      HEAD_BLOCK_OPEN,
+    ),
 
     // -------------------------------------------------------------------
     // tmpl_regex_allow — inside `${...}` interpolations AND jsx `{...}`
@@ -267,23 +292,25 @@ export default define_grammar({
     // -------------------------------------------------------------------
     tmpl_regex_allow: {
       rules: [
-        ...js_tmpl_common,
+        literal_value("tmpl_block_brace", TMPL_LITERAL_STARTS),
+        ...js_tmpl_start_common,
 
         tsx_compound_lt,
         on("<", enter("jsx_or_lt_probe")),
 
-        tsx_operators(null),
-        ...tsx_keywords_literals(null, "tmpl_division"),
+        match(OP_ALL_NO_LT, TOKENS.operator),
+        after_of("tmpl_after_of"),
+        ...tsx_keywords_literals(null, "tmpl_division", undefined, REGEX_PRECEDING_KEYWORDS),
 
         match("@", TOKENS.decorator, enter("decorator")),
         match("}", TOKENS.punctuation, leave()),
-        match("/", TOKENS.regex, enter("regex_pattern")),
+        regex_literal("regex_pattern_tmpl"),
         match("{", TOKENS.punctuation, enter("tmpl_regex_allow")),
         match(["(", "["], TOKENS.punctuation),
         match([")", "]"], TOKENS.punctuation, goto("tmpl_division")),
         match([";", ",", ".", ":"], TOKENS.punctuation),
 
-        on(["_", "$", LETTER], goto("identifier_probe_tmpl")),
+        on(NAME_START, goto("identifier_probe_tmpl")),
       ],
     },
 
@@ -328,18 +355,16 @@ export default define_grammar({
     // whitespace are NOT listed as rules so the probe keeps advancing
     // past them automatically until a disambiguator fires.
     //
-    // edge case accepted: a tag literally named `extends`
-    // (`<extends attr="x" />`) is misclassified as a generic because the
-    // keyword matches at the tag name position. this is vanishingly rare
-    // and an intentional tradeoff for robust `<T extends X>` handling.
+    // `extends` is only a constraint after a space, which
+    // jsx_after_name_probe reads. here it would be the end of a longer
+    // name, as in `<Aextends />`.
     // -------------------------------------------------------------------
     jsx_name_probe: {
       mode: "probe",
       fallback: "jsx_tag_start",
       rules: [
         on(",", enter("jsx_lt_emit")),
-        keyword(["extends"], enter("jsx_lt_emit")),
-        on([" ", "\t", "\n", "\r"], enter("jsx_after_name_probe")),
+        on(JS_SPACE, enter("jsx_after_name_probe")),
         // a < after the name opens type arguments, whose commas are not a generic arrow
         on(
           [">", "/", "=", "{", ":", ".", "(", ")", "[", "]", "}", ";", "<"],
@@ -396,7 +421,7 @@ export default define_grammar({
         match("<", TOKENS.operator, enter("jsx_type_args")),
         match("/>", TOKENS.punctuation, leave()),
         match(">", TOKENS.punctuation, goto("jsx_children")),
-        on([" ", "\t", "\n", "\r"], goto("jsx_tag_attrs")),
+        on(JS_SPACE, goto("jsx_tag_attrs")),
       ],
     },
 
@@ -415,12 +440,12 @@ export default define_grammar({
         match(["=>", "...", "?", "|", "&", "=", "-", "+", "!", "*"], TOKENS.operator),
         keyword(BOOLEAN_LITERALS, {}, TOKENS.boolean),
         keyword([...ALL_KEYWORDS, ...SPECIAL_VALUES]),
-        match(["_", "$", LETTER], TOKENS.identifier, enter("jsx_type_name")),
+        match(NAME_START, TOKENS.identifier, enter("jsx_type_name")),
       ],
     },
 
     jsx_type_name: {
-      rules: [match(["_", "$", ALNUM], TOKENS.identifier), fallback(leave())],
+      rules: [match(NAME_CHARS, TOKENS.identifier), fallback(leave())],
     },
 
     // -------------------------------------------------------------------
@@ -428,7 +453,7 @@ export default define_grammar({
     // -------------------------------------------------------------------
     jsx_tag_attrs: {
       rules: [
-        on([" ", "\t", "\n", "\r"]),
+        on(JS_SPACE),
         SINGLE_LINE_COMMENT,
         MULTI_LINE_COMMENT,
 
@@ -453,7 +478,7 @@ export default define_grammar({
     // -------------------------------------------------------------------
     jsx_attr_value: {
       rules: [
-        on([" ", "\t", "\n", "\r"]),
+        on(JS_SPACE),
         match('"', TOKENS.string, goto("jsx_attr_string_double")),
         match("'", TOKENS.string, goto("jsx_attr_string_single")),
         match("{", TOKENS.punctuation, goto("tmpl_regex_allow")),
@@ -530,7 +555,7 @@ export default define_grammar({
       rules: [
         match([LETTER, DIGIT, "_", "$", "-"], TOKENS.tag_name),
         match([".", ":"], TOKENS.punctuation),
-        on([" ", "\t", "\n", "\r"]),
+        on(JS_SPACE),
         match(">", TOKENS.punctuation, leave()),
       ],
     },
