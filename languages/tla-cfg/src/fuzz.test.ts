@@ -206,6 +206,9 @@ describe("linear time", () => {
     comment_gaps: "a (* c *) \\* d\n",
     path_gaps: "a\n! (* c *) \\* d\n",
     deep_comment_gaps: "a ! (* (* c *) *) ",
+    chain_comments: "a (* c *) ! b \\* d\n! ",
+    chain_deep_comments: "a ! (* (* c *) *) ! b ",
+    string_escapes: '"a\\"b\\\\" ',
   };
   for (const [name, unit] of Object.entries(units)) {
     it(`grows linearly on ${name}`, () => {
