@@ -720,7 +720,7 @@ export default define_grammar({
         ...selector_parts(),
       ],
     },
-    parent_suffix: word_state(TOKENS.selector_class),
+    parent_suffix: name_state(TOKENS.selector_class),
     class_name: name_state(TOKENS.selector_class),
     id_name: name_state(TOKENS.selector_id),
     element_name: name_state(TOKENS.selector),
