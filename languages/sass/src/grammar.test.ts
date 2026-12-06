@@ -407,6 +407,28 @@ describe("declarations and style rules", () => {
     expect(of_type(".a\n  b: c!\n    important\n  d: e", "keyword")).toEqual(["!", "important"]);
     expect(of_type(".a\n  b: c!\n  d: e", "property")).toEqual(["b", "d"]);
   });
+
+  // dart-sass's _importantExpression skips spaces, line ends and comments
+  // after `!`, so a comment that starts a line there is inside the statement
+  // and reads no interpolation
+  it("reads comment lines between `!` and `important` inside the statement", () => {
+    for (const input of [
+      '.a\n  b: c !\n    /* #{"x */ important\n  e: f',
+      '.a\n  b: c !\n  /* #{"x */ important\n  e: f',
+      '.a\n  b: c !\n    /* #{"x */\n    important\n  e: f',
+      '.a\n  b: c !\n    // #{"x\n    important\n  e: f',
+      '.a\n  b: c !\n    /* a */ // #{"x\n    /* #{"x */ important\n  e: f',
+      '.a\n  b: c !\n    /* #{"x\n    */ important\n  e: f',
+      '.a\n  b: c ! // #{"x\n    important\n  e: f',
+      '.a\n  b: c ! /* #{"x */\n    /* #{"x */ important\n  e: f',
+    ]) {
+      expect([input, of_type(input, "keyword")]).toEqual([input, ["!", "important"]]);
+      expect([input, of_type(input, "property")]).toEqual([input, ["b", "e"]]);
+      expect([input, of_type(input, "punctuation")]).toEqual([input, [":", ":"]]);
+    }
+    // with no `important` after them, the statement ends at the line end
+    expect(of_type(".a\n  b: c !\n  /* #{$x} */\n  e: f", "variable")).toEqual(["$x"]);
+  });
 });
 
 describe("selectors", () => {
