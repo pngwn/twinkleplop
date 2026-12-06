@@ -542,7 +542,7 @@ describe("linear time", () => {
     word_before_spaces: ["a: (b", " ", ": c)"],
     name_before_spaces: ["x { a", " ", ": b }"],
     name_before_comments: ["x { a", "/* c */", ": b }"],
-    colon_before_spaces: ["x { a:", " ", "b }"],
+    colon_before_spaces: ["x { a: ", " ", "b }"],
     long_name: ["x { ", "a", ": b }"],
     long_url: ["a: url(", "a", ")"],
     long_value: ["a: ", "b ", ";"],
