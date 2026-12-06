@@ -994,17 +994,17 @@ export default define_grammar({
       ],
     },
     // the probe is entered sideways, so at the input's end its fallback goes
-    // on above `flag`. only spaces and comments are left then, and the lines
-    // read them as they do after a statement, so none is passed twice
-    flag_line_end: probe("line_0", [
+    // on above `flag`. only spaces and comments are left then, which
+    // `flag_rest` reads to the end with no look-ahead, so none is read twice
+    flag_line_end: probe("flag_rest", [
       on(SPACE),
       on("/*", goto("flag_line_end_comment")),
       on("//", goto("flag_line_end_line")),
       { match: ["important"], boundary: true, ...goto("flag_lines") },
       fallback(goto("operand_done")),
     ]),
-    flag_line_end_comment: probe("line_0", [on("*/", goto("flag_line_end"))]),
-    flag_line_end_line: probe("line_0", [on(LINE_END, goto("flag_line_end"))]),
+    flag_line_end_comment: probe("flag_rest", [on("*/", goto("flag_line_end"))]),
+    flag_line_end_line: probe("flag_rest", [on(LINE_END, goto("flag_line_end"))]),
     flag_lines: {
       rules: [
         on(SPACE),
@@ -1013,6 +1013,7 @@ export default define_grammar({
         fallback(leave()),
       ],
     },
+    flag_rest: { rules: [on(SPACE), ...COMMENTS, fallback(leave())] },
     flag_word: { rules: [match(LETTER, TOKENS.keyword), fallback(leave())] },
     // `#` and a name, as dart-sass's _hashExpression reads it: a digit after
     // `#` starts a hex color, and a name is one when it is three, four, six
