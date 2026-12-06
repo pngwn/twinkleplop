@@ -459,13 +459,13 @@ export default define_grammar({
         on(["-", ...START], enter("stylesheet_name")),
       ],
     },
-    // `ns.$var:` sets a module variable, any other name starts a selector
-    ...escaping(
-      "stylesheet_name",
-      "selector",
-      [on(NAME), on(".$", enter("module_variable")), fallback(enter("selector"))],
-      enter("selector"),
-    ),
+    // `ns.$var:` sets a module variable, whose namespace is a plain name, any
+    // other name starts a selector
+    stylesheet_name: probe("selector", [
+      on(NAME),
+      on(".$", enter("module_variable")),
+      fallback(enter("selector")),
+    ]),
 
     // a block, where a statement is a declaration or a style rule
     block: {
@@ -474,7 +474,7 @@ export default define_grammar({
         match("}", TOKENS.punctuation, leave()),
         on(HACKS, enter("statement_hack")),
         on("#{", enter("statement_interpolation")),
-        on(["-", ...START], enter("statement_name")),
+        on(["-", ...START], enter("statement_plain_name")),
       ],
     },
 
@@ -501,13 +501,19 @@ export default define_grammar({
     ]),
     statement_hack_comment: probe("selector", [on("*/", goto("statement_hack"))]),
     statement_hack_line: probe("selector", [on(LINE_END, goto("statement_hack"))]),
+    // `ns.$var:` sets a module variable, whose namespace is a plain name, so
+    // a hack, an interpolation or an escape before `.$` makes no namespace
+    statement_plain_name: probe("selector", [
+      on(NAME),
+      on(".$", enter("module_variable")),
+      fallback(goto("statement_name")),
+    ]),
     ...escaping(
       "statement_name",
       "selector",
       [
         on(NAME),
         on("#{", goto("statement_interpolation")),
-        on(".$", enter("module_variable")),
         on(SPACE, goto("statement_gap")),
         on("/*", goto("statement_gap_comment")),
         on("//", goto("statement_gap_line")),
