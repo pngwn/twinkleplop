@@ -255,6 +255,22 @@ describe("selectors", () => {
     ]);
   });
 
+  // css-syntax's hex escape takes up to six hex digits and one space after
+  // them, so the name goes on after the space
+  it("reads a name on past a hex escape and the space after it", () => {
+    expect(pairs(".\\31 0 {}")).toEqual([
+      ["selector_class", ".\\31 0"],
+      ["punctuation", "{}"],
+    ]);
+    expect(of_type("\\31 0 a {}", "selector")).toEqual(["\\31 0", "a"]);
+    expect(of_type("$a: url(\\31 a.png) \\66 oo;", "string")).toEqual(["\\31 a.png"]);
+    expect(of_type("$a: url(\\31 a.png) \\66 oo;", "identifier")).toEqual(["\\66 oo"]);
+    expect(pairs("$a: 1\\62 x;").slice(2, -1)).toEqual([
+      ["number", "1"],
+      ["unit", "\\62 x"],
+    ]);
+  });
+
   it("styles placeholders as classes and reads @extend's selector", () => {
     expect(pairs("@extend %ph !optional;")).toEqual([
       ["keyword", "@extend"],
