@@ -60,10 +60,9 @@
  *     state that ends at it, which a character before it opened, so the
  *     reads grow linearly with the input. a probe moves on with a sideways
  *     move, which reads the character again in the state it goes to, or past
- *     one character in a state that reads it in a loop (then), so its stack
- *     stays as deep as where it started but for an escape, which moves past
- *     a character with a push: a sideways move reads that character again,
- *     and a state that loops on any character never stops. a probe never
+ *     one character in a state that reads it in a loop (then), or past an
+ *     escape read as one pattern (escaping), so its stack stays as deep as
+ *     where it started, one state deeper when `\` starts it. a probe never
  *     pops: core resets the stack when the probe decides
  *   - the statement look-ahead reads strings, interpolation, escapes and urls
  *     as the states it picks read them, so it ends where they end
@@ -78,8 +77,9 @@
  *     sign that makes it a call, and decides a declaration at that sign when
  *     a `;` comes before it
  *   - a hex escape outside a string takes every hex digit after it, not
- *     six, so a space after a seventh digit joins the name. a url's
- *     look-ahead reads one in a string in the url's interpolation so too
+ *     six, so a space after a seventh digit joins the name. the statement
+ *     look-ahead reads one in a string so too, which differs from Sass only
+ *     where a line end follows a seventh digit, a string Sass does not close
  *   - the indented syntax (.sass) is not read
  */
 import {
@@ -189,20 +189,8 @@ const then = (
 ): GrammarState =>
   probe(fallback_state, [...(twice ? [on(c + c, twice)] : []), on(c), fallback(goto(next))]);
 
-const NOT_LINE_END = range([
-  [0, 9],
-  [11, 11],
-  [14, 65535],
-]);
-
 // `\` and a hex digit start CSS's hex escape, and `\` and any other character
-// is one escaped character
-const NOT_HEX = range([
-  [0, 47],
-  [58, 64],
-  [71, 96],
-  [103, 65535],
-]);
+// but a line end is one escaped character
 const NOT_HEX_OR_LINE_END = range([
   [0, 9],
   [11, 11],
@@ -212,28 +200,119 @@ const NOT_HEX_OR_LINE_END = range([
   [103, 65535],
 ]);
 
-// a look-ahead state that reads `\` and the character after it as one step, in
-// the state `${name}_escape`, so an escaped character decides nothing and costs
-// one dispatch whatever it is. a hex escape's digits and the space after them
-// read in `${name}_hex`, as escape_states reads them. a line end after the `\`
-// is no escape, and reads as `line_end` says
+const HEX_DIGITS = "0123456789abcdefABCDEF";
+// a hex escape's last digit and the one space after it
+const HEX_ENDS = [...HEX_DIGITS].flatMap((digit) =>
+  [" ", "\t", "\n", "\r", "\f", "\r\n"].map((space) => digit + space),
+);
+const ESCAPED_LINE_ENDS = ["\\\r\n", "\\\n", "\\\r", "\\\f"];
+
+const rule_ranges = (rule: GrammarRule): [number, number][] => {
+  if (!rule.range) return [];
+  const pairs = (Array.isArray(rule.range[0]) ? rule.range : [rule.range]) as [
+    string | number,
+    string | number,
+  ][];
+  return pairs.map(([start, end]) => [
+    typeof start === "string" ? start.charCodeAt(0) : start,
+    typeof end === "string" ? end.charCodeAt(0) : end,
+  ]);
+};
+const moves = (rule: GrammarRule | undefined) =>
+  rule !== undefined && (rule.state !== undefined || rule.exit === true);
+
+// the rule a look-ahead state reads each ASCII character with, as the compiler
+// maps them: the first rule for a character wins, then the fallback. a pattern
+// longer than one character claims its first character too
+const readers = (rules: GrammarRule[]) => {
+  const reader: (GrammarRule | undefined)[] = Array(128);
+  const starts = new Set<number>();
+  for (const rule of rules) {
+    const matches = rule.match === undefined ? [] : [rule.match].flat();
+    for (const text of matches) {
+      if (typeof text !== "string") throw new Error("scss: a look-ahead reads a character class");
+      if (text.length > 1) starts.add(text.charCodeAt(0));
+      else if (text.charCodeAt(0) < 128) reader[text.charCodeAt(0)] ??= rule;
+    }
+    for (const [start, end] of rule_ranges(rule)) {
+      for (let code = start; code <= Math.min(end, 127); code++) reader[code] ??= rule;
+    }
+  }
+  const any = rules.find((rule) => rule.any);
+  for (let code = 0; code < 128; code++) reader[code] ??= any;
+  return { reader, starts, any };
+};
+
+// a look-ahead state that passes `\` and the character after it, so an escaped
+// character decides nothing. it moves past them with a sideways move, which
+// keeps its stack as deep as where it started, however many escapes it reads:
+// a character the state reads past costs no more than `\` before it, and a
+// character it does something with, or `\`, reads with the `\` as one
+// pattern. a hex escape takes every hex digit and the one space after them, a
+// line end after `\` is no escape, and reads as `line_end` says, or as the
+// state reads a line end
 const escaping = (
   name: string,
   fallback_state: string,
   rules: GrammarRule[],
-  line_end: Partial<GrammarRule> = goto(name),
+  line_end?: Partial<GrammarRule>,
+): Record<string, GrammarState> => {
+  const { reader, starts, any } = readers(rules);
+  const wide = rules.filter((rule) => rule_ranges(rule).some(([, end]) => end >= 128));
+  const passes_wide =
+    wide.length === 0
+      ? !moves(any)
+      : !wide.some(moves) &&
+        wide.some((rule) => rule_ranges(rule).some(([start, end]) => start <= 128 && end >= 65535));
+  if (!passes_wide) {
+    throw new Error(`scss: "${name}" does something with a character past ASCII`);
+  }
+  const acted_on = (code: number) => starts.has(code) || moves(reader[code]);
+  // printable characters first, as an escape holds one more often
+  const codes = [...Array(95).keys()].map((i) => i + 32).concat([...Array(32).keys(), 127]);
+  const pairs = codes
+    .filter(
+      (code) =>
+        code === 92 || (acted_on(code) && !/[\da-fA-F\n\r\f]/.test(String.fromCharCode(code))),
+    )
+    .map((code) => "\\" + String.fromCharCode(code));
+  const read_line_end = reader[10];
+  const after_line_end =
+    line_end ??
+    (moves(read_line_end)
+      ? { state: read_line_end!.state, ...(read_line_end!.exit ? { exit: true } : {}) }
+      : goto(name));
+  return {
+    [name]: probe(fallback_state, [
+      on(pairs, goto(name)),
+      on(ESCAPED_LINE_ENDS, after_line_end),
+      on("\\", goto(`${name}_backslash`)),
+      ...rules,
+    ]),
+    [`${name}_backslash`]: probe(fallback_state, [
+      on("\\"),
+      on(HEX, goto(`${name}_hex`)),
+      fallback(goto(name)),
+    ]),
+    [`${name}_hex`]: probe(fallback_state, [
+      on(HEX_ENDS, goto(name)),
+      on(HEX),
+      fallback(goto(name)),
+    ]),
+  };
+};
+
+// where a look-ahead that `\` starts reads on from, just after the `\`, as the
+// one state it adds. a line end there decides as `line_end` says
+const escape_start = (
+  name: string,
+  fallback_state: string,
+  line_end: Partial<GrammarRule>,
 ): Record<string, GrammarState> => ({
-  [name]: probe(fallback_state, [on("\\", enter(`${name}_escape`)), ...rules]),
   [`${name}_escape`]: probe(fallback_state, [
     on(LINE_END, line_end),
-    on(HEX, enter(`${name}_hex`)),
+    on(HEX, goto(`${name}_hex`)),
     on(NOT_HEX_OR_LINE_END, enter(name)),
-  ]),
-  [`${name}_hex`]: probe(fallback_state, [
-    on(HEX),
-    on("\r\n", enter(name)),
-    on(SPACE, enter(name)),
-    fallback(goto(name)),
   ]),
 });
 
@@ -358,12 +437,11 @@ const string_body = (quote: string): GrammarState => ({
   ],
 });
 
-// the statement look-ahead's string in an interpolation, in a string or in the
-// text after a colon: `back` reads the quote that opens it in `${name}_open`,
-// a quote closes it and goes back in `${name}_close`, a line end ends it as
-// the string state ends it. a hex escape takes up to six digits
-// and one space after them, which may be a line end, so its states count the
-// digits
+// the statement look-ahead's string in an interpolation, in a string, in a
+// url or in the text after a colon: `back` reads the quote that opens it in
+// `${name}_open`, a quote closes it and goes back in `${name}_close`, a line
+// end ends it as the string state ends it, and `\` before a line end goes on
+// with the string
 const probe_string = (
   name: string,
   fallback_state: string,
@@ -371,30 +449,18 @@ const probe_string = (
   back: string,
   interpolation?: string,
 ): Record<string, GrammarState> => ({
-  [name]: probe(fallback_state, [
-    on("\\", enter(`${name}_escape`)),
-    on(quote, goto(`${name}_close`)),
-    on(LINE_END, goto(back)),
-    ...(interpolation ? [on("#{", goto(interpolation))] : []),
-  ]),
+  ...escaping(
+    name,
+    fallback_state,
+    [
+      on(quote, goto(`${name}_close`)),
+      on(LINE_END, goto(back)),
+      ...(interpolation ? [on("#{", goto(interpolation))] : []),
+    ],
+    goto(name),
+  ),
   [`${name}_open`]: then(fallback_state, quote, name, goto(back)),
   [`${name}_close`]: then(fallback_state, quote, back, goto(name)),
-  [`${name}_escape`]: probe(fallback_state, [
-    on(HEX, enter(`${name}_hex_1`)),
-    on("\r\n", enter(name)),
-    on(NOT_HEX, enter(name)),
-  ]),
-  ...Object.fromEntries(
-    [1, 2, 3, 4, 5, 6].map((digits) => [
-      `${name}_hex_${digits}`,
-      probe(fallback_state, [
-        ...(digits < 6
-          ? [on(HEX, enter(`${name}_hex_${digits + 1}`)), on(NOT_HEX_OR_LINE_END, goto(name))]
-          : [on(NOT_LINE_END, goto(name))]),
-        on(LINE_END, enter(name)),
-      ]),
-    ]),
-  ),
 });
 
 // one character at a time, so the digits after the point join the number. a
@@ -456,35 +522,6 @@ const STATEMENTS = [
 // its name in a block
 const HACKS = ["*", ".", "#", ":"];
 
-// a string in a url's interpolation, in the url's look-ahead, opened and closed
-// as probe_string's are, a line end ends it as the string state ends it.
-// a hex escape takes its hex digits and one space, which may be a line end
-const url_string = (
-  name: string,
-  fallback_state: string,
-  quote: string,
-  back: string,
-): Record<string, GrammarState> => ({
-  [name]: probe(fallback_state, [
-    on("\\", enter(`${name}_escape`)),
-    on(quote, goto(`${name}_close`)),
-    on(LINE_END, goto(back)),
-  ]),
-  [`${name}_open`]: then(fallback_state, quote, name, goto(back)),
-  [`${name}_close`]: then(fallback_state, quote, back, goto(name)),
-  [`${name}_escape`]: probe(fallback_state, [
-    on(HEX, enter(`${name}_hex`)),
-    on("\r\n", enter(name)),
-    on(NOT_HEX, enter(name)),
-  ]),
-  [`${name}_hex`]: probe(fallback_state, [
-    on(HEX),
-    on("\r\n", enter(name)),
-    on(SPACE, enter(name)),
-    fallback(goto(name)),
-  ]),
-});
-
 // the statement look-ahead's url, as url_probe reads it: `)`, `{` and `}` end
 // a url, and a quote, `$` or `(` makes a call, as does a space before
 // anything but `)`. `call` is where the look-ahead goes at that sign, and
@@ -512,8 +549,8 @@ const statement_url = (
   ]),
   [`${name}_interpolation_end`]: then("property", "}", name, enter("property")),
   ...comment_states(`${name}_interpolation`, "property"),
-  ...url_string(`${name}_interpolation_double`, "property", '"', `${name}_interpolation`),
-  ...url_string(`${name}_interpolation_single`, "property", "'", `${name}_interpolation`),
+  ...probe_string(`${name}_interpolation_double`, "property", '"', `${name}_interpolation`),
+  ...probe_string(`${name}_interpolation_single`, "property", "'", `${name}_interpolation`),
 });
 
 // what the statement look-ahead reads the same in a value and in a name in it
@@ -551,6 +588,7 @@ export default define_grammar({
       on(".$", enter("module_variable")),
       fallback(enter("selector")),
     ]),
+    ...escape_start("stylesheet_name", "selector", enter("selector")),
 
     // a block, where a statement is a declaration or a style rule
     block: {
@@ -597,6 +635,7 @@ export default define_grammar({
       [on(NAME), on(".$", enter("module_variable")), fallback(goto("statement_name"))],
       enter("selector"),
     ),
+    ...escape_start("statement_plain_name", "selector", enter("selector")),
     ...escaping(
       "statement_name",
       "selector",
@@ -937,6 +976,7 @@ export default define_grammar({
       ],
       enter("word_plain"),
     ),
+    ...escape_start("word_probe", "word_plain", enter("word_plain")),
     word_dot: probe("word_plain", [
       on(["$", "_", LETTER, NON_ASCII], enter("word_namespace")),
       fallback(enter("word_plain")),
@@ -984,8 +1024,18 @@ export default define_grammar({
     ]),
     url_probe_interpolation_end: then("url_literal", "}", "url_contents", enter("url_literal")),
     ...comment_states("url_probe_interpolation", "url_literal"),
-    ...url_string("url_probe_interpolation_double", "url_literal", '"', "url_probe_interpolation"),
-    ...url_string("url_probe_interpolation_single", "url_literal", "'", "url_probe_interpolation"),
+    ...probe_string(
+      "url_probe_interpolation_double",
+      "url_literal",
+      '"',
+      "url_probe_interpolation",
+    ),
+    ...probe_string(
+      "url_probe_interpolation_single",
+      "url_literal",
+      "'",
+      "url_probe_interpolation",
+    ),
     url_gap: probe("url_literal", [
       on(SPACE),
       on(")", enter("url_literal")),

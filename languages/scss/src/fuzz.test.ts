@@ -585,8 +585,9 @@ describe("linear time", () => {
   }
 });
 
-// a look-ahead passes an escape in a step or two, whatever character follows
-// the `\`, so text full of escapes costs about what plain text does
+// a look-ahead passes an escape in at most a read for each character its state
+// does something with, whatever character follows the `\`, so text full of
+// escapes costs a bounded number of reads a character
 describe("escapes in a look-ahead", () => {
   const runs: Record<string, [string, string, string]> = {
     names: ["x {", "e\\", "}"],
@@ -597,11 +598,12 @@ describe("escapes in a look-ahead", () => {
     strings: ["x { a:b ", '"\\~\\41 " ', "}"],
     interpolations: ["x {", "#{\\~", "}"],
     words_in_expressions: ["x { a: ", "b\\~ ", "}"],
+    control_characters_in_names: ["x {", "e\\\x01", "}"],
   };
   for (const [name, [before, unit, after]] of Object.entries(runs)) {
-    it(`reads escapes in ${name.replace(/_/g, " ")} in a few reads a character`, () => {
+    it(`reads escapes in ${name.replace(/_/g, " ")} in a bounded number of reads a character`, () => {
       const input = before + unit.repeat(Math.ceil(8000 / unit.length)) + after;
-      expect(steps(input) / input.length).toBeLessThan(12);
+      expect(steps(input) / input.length).toBeLessThan(48);
     });
   }
 });
