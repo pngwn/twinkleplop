@@ -520,7 +520,7 @@ export default define_grammar({
     ]),
     ...escaping("statement_value", "property", [
       ...VALUE_LOOK_AHEAD,
-      on("url(", goto("statement_url")),
+      on("url(", goto("statement_url_start")),
       on("#", enter("statement_value_hex")),
       on(["$", "!", ...NAME], enter("statement_value_word")),
     ]),
@@ -542,6 +542,7 @@ export default define_grammar({
     // a url as url_probe decides it, read whole, and a call read on as the
     // value from the sign that makes it one. a `;` in a call ends the
     // statement, so a call after one is a declaration
+    statement_url_start: probe("property", [on(SPACE), fallback(goto("statement_url"))]),
     ...statement_url("statement_url", goto("statement_value")),
     ...statement_url("statement_url_semicolon", enter("property")),
     ...escaping("statement_url_body", "property", [
@@ -720,8 +721,10 @@ export default define_grammar({
     minus_operator: { rules: [match("-", TOKENS.operator, leave())] },
     dashed_name: name_state(TOKENS.css_variable),
 
-    // `url(` with contents a url may hold is a url, else a function call
-    ...escaping("url_probe", "url_literal", [
+    // `url(` with contents a url may hold is a url, else a function call. the
+    // spaces after `(` start nothing, as _tryUrlContents skips them
+    url_probe: probe("url_literal", [on(SPACE), fallback(goto("url_contents"))]),
+    ...escaping("url_contents", "url_literal", [
       on(SPACE, goto("url_gap")),
       on(")", enter("url_literal")),
       on(["{", "}"], enter("url_literal")),
@@ -731,7 +734,7 @@ export default define_grammar({
     // a url in the interpolation has its own look-ahead, so this one stops
     // there, and a url holding one reads as a url
     url_probe_interpolation: probe("url_literal", [
-      on("}", enter("url_probe")),
+      on("}", enter("url_contents")),
       on("url(", enter("url_literal")),
     ]),
     url_gap: probe("url_literal", [
