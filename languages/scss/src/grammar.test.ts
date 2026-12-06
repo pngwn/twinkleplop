@@ -248,7 +248,7 @@ describe("declarations and style rules", () => {
     expect(of_type(rules, "property")).toEqual(["z", "y", "w"]);
     const declarations = ".x { --a:hover{z:1}; --b::c{z:1}; --e : f; --g/**/: h }";
     expect(of_type(declarations, "css_variable")).toEqual(["--a", "--b", "--e", "--g"]);
-    expect(of_type(declarations, "property")).toEqual([]);
+    expect(of_type(declarations, "selector")).toEqual([]);
     expect(of_type("--a { z: 1 }", "css_variable")).toEqual([]);
     expect(of_type("--a { z: 1 }", "selector")).toEqual(["--a"]);
   });

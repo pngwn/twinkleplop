@@ -559,6 +559,8 @@ describe("linear time", () => {
     comment_ends_in_value_interpolations: ["x {", "a:#{b(*/{'", "}"],
     property_hacks: ["x {", "*zoom: 1; .a:b { } #c:d; :e { } ", "}"],
     property_hacks_before_names: ["x {", "*a .b #c :d ", "}"],
+    long_custom_name: ["x { --", "a", ": b }"],
+    custom_names_before_selectors: ["x {", "--a b ", "}"],
     comment_ends_in_string_interpolations: ["x {", 'a:b "#{c(*/"{\'', "}"],
   };
   // a run of units starts after 300 of them, so a unit that nests is past the

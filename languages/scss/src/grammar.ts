@@ -15,9 +15,10 @@
  *     an old property hack and decides the same way
  *   - every block reads as a style rule's body, an at-rule's at the top
  *     level too
- *   - `ns.$var:` sets a module variable, `$var:` a variable, `--name:` a
- *     custom property, whose value Sass does not evaluate, so it has no
- *     variables and `//` is no comment there
+ *   - `ns.$var:` sets a module variable, `$var:` a variable, and in a block
+ *     `--name:` (or `--name::`) a custom property, whose value Sass does not
+ *     evaluate, so it has no variables, `$` is plain text and `//` is no
+ *     comment there. `--name` before anything else starts a selector
  *   - a declaration value followed by `{` opens nested properties
  *
  * selectors
@@ -61,7 +62,8 @@
  *
  * limitations
  *   - the statement look-ahead passes one level of `#{}` and the strings in
- *     it, a deeper nest decides as if the interpolation closed
+ *     it, a deeper nest decides as if the interpolation closed. after `--`
+ *     it passes no strings in the interpolation
  *   - a url's `{` and `}` end it, so the statement look-ahead and the url
  *     agree on where a statement ends
  *   - the statement look-ahead reads a call to `url(` as a url up to the
@@ -401,7 +403,6 @@ const STATEMENTS = [
   ...STRINGS,
   ...AT_RULES,
   match("$", TOKENS.variable, enter("variable_name")),
-  match("--", TOKENS.css_variable, enter("custom_name")),
   on(["&", "%", "[", ">", "+", "~", "|", ",", DIGIT], enter("selector_probe")),
 ];
 // what may start a selector, or a declaration with a property hack before
@@ -474,6 +475,7 @@ export default define_grammar({
         match("}", TOKENS.punctuation, leave()),
         on(HACKS, enter("statement_hack")),
         on("#{", enter("statement_interpolation")),
+        on("--", enter("custom_probe")),
         on(["-", ...START], enter("statement_plain_name")),
         // an escape starts a name, as css-syntax reads it
         on("\\", enter("statement_name_escape")),
@@ -632,6 +634,36 @@ export default define_grammar({
       "statement_value_interpolation",
     ),
 
+    // `--` and a name is a custom property before a colon, `::` too, and a
+    // selector before anything else, as dart-sass reads it
+    ...escaping(
+      "custom_probe",
+      "selector",
+      [
+        on(NAME),
+        on("#{", goto("custom_probe_interpolation")),
+        on(SPACE, goto("custom_probe_gap")),
+        on("/*", goto("custom_probe_gap_comment")),
+        on("//", goto("custom_probe_gap_line")),
+        on(":", enter("custom_start")),
+        fallback(enter("selector")),
+      ],
+      enter("selector"),
+    ),
+    ...escaping("custom_probe_interpolation", "selector", [
+      on("}", enter("custom_probe")),
+      on("*/", enter("selector")),
+    ]),
+    custom_probe_gap: probe("selector", [
+      on(SPACE),
+      on("/*", goto("custom_probe_gap_comment")),
+      on("//", goto("custom_probe_gap_line")),
+      on(":", enter("custom_start")),
+      fallback(enter("selector")),
+    ]),
+    custom_probe_gap_comment: probe("selector", [on("*/", goto("custom_probe_gap"))]),
+    custom_probe_gap_line: probe("selector", [on(LINE_END, goto("custom_probe_gap"))]),
+
     // -----------------------------------------------------------------
     // declarations
     // -----------------------------------------------------------------
@@ -653,6 +685,7 @@ export default define_grammar({
       ],
     },
     variable_gap: gap("value"),
+    custom_start: { rules: [match("--", TOKENS.css_variable, goto("custom_name"))] },
     custom_name: declared_name(TOKENS.css_variable, "custom_gap"),
     custom_gap: gap("custom_value"),
     module_variable: {
