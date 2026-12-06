@@ -45,16 +45,12 @@ function leaks(input: string, grammar: CompiledGrammar): boolean {
   return many > once;
 }
 
-// languages where a construct at the end of a file closes at the end of the
-// input, so a whole file can end deeper than it started
-const ENDS_OPEN: Readonly<Record<string, string>> = {
-  sass: "a block or a comment goes on over deeper lines, so the last one is still open at the end",
-};
-
 // a top-level line that ends what a whole file's last statement still waits
 // for, where a language reads past a construct's end: scss looks past an
-// `@if` block's `}` for `@else` until the next statement
+// `@if` block's `}` for `@else` until the next statement, and a sass block or
+// comment goes on over deeper lines until a line that is not deeper
 const NEXT_LINE: Readonly<Record<string, string>> = {
+  sass: "\n@debug 1\n",
   scss: "\na {}\n",
 };
 
@@ -73,7 +69,7 @@ describe("every grammar pops each state it pushes", () => {
       (entry) => entry.lang === name && ["micro", "fixtures", "real"].includes(entry.family),
     );
 
-    test.skipIf(name in ENDS_OPEN)(`${name}: whole files end at depth 0`, () => {
+    test(`${name}: whole files end at depth 0`, () => {
       for (const { family, file } of corpus.filter((entry) => entry.family !== "fixtures")) {
         const source = readFileSync(join(corpus_dir, family, file), "utf8");
         const whole = source + (NEXT_LINE[name] ?? "");
@@ -103,6 +99,13 @@ test("a whole scss file ending in an @if block ends at depth 0 once a next line 
   expect(depth_at_end("@if $a {}\n", scss)).toBe(1);
   expect(depth_at_end("@if $a {}\n" + NEXT_LINE.scss, scss)).toBe(0);
   expect(depth_at_end("a {\n" + NEXT_LINE.scss, scss)).toBe(1);
+});
+
+test("a whole sass file ending in a comment ends at depth 0 once a top-level line comes", () => {
+  const sass = languages.find((entry) => entry.name === "sass")!.grammar!;
+  expect(depth_at_end("/* x\n  y\n", sass)).toBe(1);
+  expect(depth_at_end("/* x\n  y\n" + NEXT_LINE.sass, sass)).toBe(0);
+  expect(depth_at_end(".a\n  b: f(\n" + NEXT_LINE.sass, sass)).toBeGreaterThan(0);
 });
 
 test("a grammar that never pops what it pushes is caught", () => {
