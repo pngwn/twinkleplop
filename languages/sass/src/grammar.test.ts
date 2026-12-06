@@ -217,6 +217,23 @@ describe("comments", () => {
     expect(of_type(".x\n  /* a */ \n  b: c", "property")).toEqual(["b"]);
   });
 
+  // after `*/`, dart-sass's _loudComment skips the spaces, comments and
+  // lines indented deeper than the comment, so they read no interpolation
+  it("reads the deeper lines after a loud comment's `*/` as comment text", () => {
+    for (const input of [
+      "/* a */\n  /* #{$x} */\n.b\n  c: d",
+      "/* a */\n  // #{$x}\n.b\n  c: d",
+      "/* a */\n\n  /* #{$x} */\n.b\n  c: d",
+      "/* a */\n  /* b\n #{$x} */\n.b\n  c: d",
+      ".q\n  /* a */\n    /* #{$x} */\n  c: d",
+    ]) {
+      expect([input, of_type(input, "variable")]).toEqual([input, []]);
+      expect([input, of_type(input, "property")]).toEqual([input, ["c"]]);
+    }
+    expect(of_type("/* a */\n/* #{$x} */", "variable")).toEqual(["$x"]);
+    expect(of_type(".q\n  /* a */\n  /* #{$x} */\n  c: d", "variable")).toEqual(["$x"]);
+  });
+
   it("reads interpolation in a loud comment", () => {
     expect(pairs("/* a #{$b}\n c */")).toEqual([
       ["comment", "/* a "],
