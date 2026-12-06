@@ -20,7 +20,8 @@ const SPACE = 32;
 
 // where the first BEGIN_MODULE starts, four or more dashes, only spaces, then
 // MODULE, or -1. SANY skips every character before it. the token ends at
-// MODULE, so what follows it does not matter
+// MODULE, so what follows it does not matter. it is found wherever it is, also
+// inside a string or a comment
 function module_start(input: string): number {
   const len = input.length;
   let i = input.indexOf("----");

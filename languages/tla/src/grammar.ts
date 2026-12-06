@@ -89,6 +89,10 @@
  *     fragment state and the rest reads as code, still in linear time. a core
  *     whose stack grows keeps a comment's depth at any depth
  *   - the compiled grammar alone reads text before a header as code
+ *   - tokenize takes the first four or more dashes, spaces and `MODULE` as
+ *     the header wherever they are, also inside a string or a comment, so
+ *     the text before `---- MODULE M` in `x == "---- MODULE M"` reads as
+ *     text SANY skips
  *   - a look-ahead passes comments one deep, as a deeper nest is rare and
  *     each level costs every comment-passing look-ahead its own states, so
  *     `A` in `A == (* (* c *) *) INSTANCE M` styles as function, and `M` in
