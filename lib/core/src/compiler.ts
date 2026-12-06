@@ -610,13 +610,15 @@ export function compile(grammar: Grammar): CompiledGrammar {
       }
     });
 
-    // sort each bucket by descending length to enable first fit longest match
-    if (state_buckets !== null) {
+    // sort each bucket by descending length to enable first fit longest match.
+    // the rules callback sets the table, which narrowing does not see
+    const buckets = state_buckets as (PatternInfo[] | null)[] | null;
+    if (buckets !== null) {
       for (let i = 0; i < 128; i++) {
-        const bucket = state_buckets[i];
+        const bucket = buckets[i];
         if (bucket !== null && bucket.length > 1) sort_by_length_desc(bucket);
       }
-      patterns.set(state_id, state_buckets);
+      patterns.set(state_id, buckets);
     }
   });
 
