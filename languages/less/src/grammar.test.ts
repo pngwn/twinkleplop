@@ -531,6 +531,14 @@ describe("values", () => {
     expect(of_type("@scope (.a) to (.b) { c { d: e } }", "selector_class")).toEqual([".a", ".b"]);
   });
 
+  it("reads `#name` before `.`, `>` or `(` in a value as a mixin call", () => {
+    const value = ".a { b: #ns.m()[@w]; c: #ns > .n(); d: #abc.o(); e: #p(); f: #fff; g: #q; }";
+    expect(of_type(value, "namespace")).toEqual(["#ns", "#ns", "#abc"]);
+    expect(of_type(value, "function")).toEqual([".m", ".n", ".o", "#p"]);
+    expect(of_type(value, "number")).toEqual(["#fff"]);
+    expect(of_type(value, "identifier")).toEqual(["#q"]);
+  });
+
   it("ends a `//` comment at a line feed only", () => {
     expect(of_type("// a\rb\nc {}", "comment")).toEqual(["// a\rb"]);
   });
