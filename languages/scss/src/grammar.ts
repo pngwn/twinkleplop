@@ -108,12 +108,6 @@ const ESCAPES: Record<string, GrammarState> = Object.fromEntries(
   Object.entries(css.states).filter(([name]) => name.startsWith("esc_")),
 );
 
-// `\` and the character after it, which a look-ahead reads as one step, so an
-// escaped character decides nothing
-const ESCAPE_PAIRS = [
-  "\t",
-  ...Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)),
-].map((c) => `\\${c}`);
 // `\` escapes the character after it in code, as css-syntax reads it in a
 // name, so a quote or a comment after it starts nothing
 const escape = (token: string) => match("\\", token, enter(`escape_${token}`));
@@ -144,6 +138,29 @@ const probe = (fallback_state: string, rules: GrammarRule[]): GrammarState => ({
   mode: "probe",
   fallback: fallback_state,
   rules,
+});
+
+const NOT_LINE_END = range([
+  [0, 9],
+  [11, 11],
+  [14, 65535],
+]);
+
+// a look-ahead state that reads `\` and the character after it as one step, in
+// the state `${name}_escape`, so an escaped character decides nothing and costs
+// one dispatch whatever it is. a line end after the `\` is no escape, and
+// reads as `line_end` says
+const escaping = (
+  name: string,
+  fallback_state: string,
+  rules: GrammarRule[],
+  line_end: Partial<GrammarRule> = goto(name),
+): Record<string, GrammarState> => ({
+  [name]: probe(fallback_state, [on("\\", enter(`${name}_escape`)), ...rules]),
+  [`${name}_escape`]: probe(fallback_state, [
+    on(LINE_END, line_end),
+    on(NOT_LINE_END, enter(name)),
+  ]),
 });
 
 // a word as a keyword, and the same word with a dash after it as a name, as
@@ -246,18 +263,14 @@ const string_body = (quote: string): GrammarState => ({
   ],
 });
 
-// `\` and a hex digit start CSS's hex escape in a string, and every other
-// pair is one escaped character, as the string state reads them
-const HEX_PAIRS = [..."0123456789abcdefABCDEF"].map((c) => `\\${c}`);
-const STRING_PAIRS = [
-  ...ESCAPE_PAIRS.filter((pair) => !HEX_PAIRS.includes(pair)),
-  "\\\r\n",
-  ...LINE_END.map((c) => `\\${c}`),
-];
-const NOT_LINE_END = range([
-  [0, 9],
-  [11, 11],
-  [14, 65535],
+// `\` and a hex digit start CSS's hex escape in a string, and `\` and any
+// other character is one escaped character, a line end too, as the string
+// state reads them
+const NOT_HEX = range([
+  [0, 47],
+  [58, 64],
+  [71, 96],
+  [103, 65535],
 ]);
 const NOT_HEX_OR_LINE_END = range([
   [0, 9],
@@ -281,11 +294,15 @@ const probe_string = (
   interpolation?: string,
 ): Record<string, GrammarState> => ({
   [name]: probe(fallback_state, [
-    on(STRING_PAIRS),
-    on(HEX_PAIRS, goto(`${name}_hex_1`)),
+    on("\\", enter(`${name}_escape`)),
     on(quote, enter(back)),
     on(LINE_END, goto(back)),
     ...(interpolation ? [on("#{", goto(interpolation))] : []),
+  ]),
+  [`${name}_escape`]: probe(fallback_state, [
+    on(HEX, enter(`${name}_hex_1`)),
+    on("\r\n", enter(name)),
+    on(NOT_HEX, enter(name)),
   ]),
   ...Object.fromEntries(
     [1, 2, 3, 4, 5, 6].map((digits) => [
@@ -364,8 +381,7 @@ const HACKS = ["*", ".", "#", ":"];
 // a url, and a quote, `$` or `(` makes a call, as does a space before
 // anything but `)`. `call` is where the look-ahead goes at that sign
 const statement_url = (name: string, call: Partial<GrammarRule>): Record<string, GrammarState> => ({
-  [name]: probe("property", [
-    on(ESCAPE_PAIRS),
+  ...escaping(name, "property", [
     on(";", enter("statement_url_semicolon")),
     on(SPACE, goto(`${name}_gap`)),
     on(")", enter("statement_value")),
@@ -387,7 +403,6 @@ const statement_url = (name: string, call: Partial<GrammarRule>): Record<string,
 
 // what the statement look-ahead reads the same in a value and in a name in it
 const VALUE_LOOK_AHEAD = [
-  on(ESCAPE_PAIRS),
   on("{", enter("selector")),
   on([";", "}"], enter("property")),
   on('"', enter("statement_value_double")),
@@ -414,12 +429,12 @@ export default define_grammar({
       ],
     },
     // `ns.$var:` sets a module variable, any other name starts a selector
-    stylesheet_name: probe("selector", [
-      on(NAME),
-      on(ESCAPE_PAIRS),
-      on(".$", enter("module_variable")),
-      fallback(enter("selector")),
-    ]),
+    ...escaping(
+      "stylesheet_name",
+      "selector",
+      [on(NAME), on(".$", enter("module_variable")), fallback(enter("selector"))],
+      enter("selector"),
+    ),
 
     // a block, where a statement is a declaration or a style rule
     block: {
@@ -455,21 +470,24 @@ export default define_grammar({
     ]),
     statement_hack_comment: probe("selector", [on("*/", goto("statement_hack"))]),
     statement_hack_line: probe("selector", [on(LINE_END, goto("statement_hack"))]),
-    statement_name: probe("selector", [
-      on(NAME),
-      on(ESCAPE_PAIRS),
-      on("#{", goto("statement_interpolation")),
-      on(".$", enter("module_variable")),
-      on(SPACE, goto("statement_gap")),
-      on("/*", goto("statement_gap_comment")),
-      on("//", goto("statement_gap_line")),
-      on("::", enter("selector")),
-      on(":", enter("statement_colon")),
-      fallback(enter("selector")),
-    ]),
+    ...escaping(
+      "statement_name",
+      "selector",
+      [
+        on(NAME),
+        on("#{", goto("statement_interpolation")),
+        on(".$", enter("module_variable")),
+        on(SPACE, goto("statement_gap")),
+        on("/*", goto("statement_gap_comment")),
+        on("//", goto("statement_gap_line")),
+        on("::", enter("selector")),
+        on(":", enter("statement_colon")),
+        fallback(enter("selector")),
+      ],
+      enter("selector"),
+    ),
     // an interpolation ends at `}`, and at `*/` as a loud comment's does
-    statement_interpolation: probe("selector", [
-      on(ESCAPE_PAIRS),
+    ...escaping("statement_interpolation", "selector", [
       on("}", enter("statement_name")),
       on("*/", enter("selector")),
       on('"', enter("statement_interpolation_double")),
@@ -500,7 +518,7 @@ export default define_grammar({
       on("#{", goto("statement_value_interpolation")),
       fallback(enter("property")),
     ]),
-    statement_value: probe("property", [
+    ...escaping("statement_value", "property", [
       ...VALUE_LOOK_AHEAD,
       on("url(", goto("statement_url")),
       on("#", enter("statement_value_hex")),
@@ -508,21 +526,25 @@ export default define_grammar({
     ]),
     // a name, variable, flag or hex color holds a `url(` after it, as the value
     // state reads them
-    statement_value_word: probe("property", [
-      ...VALUE_LOOK_AHEAD,
-      on(["$", "!", ...NAME]),
-      on("#", enter("statement_value_hex")),
-      on(SPACE, enter("statement_value")),
-      fallback(goto("statement_value")),
-    ]),
+    ...escaping(
+      "statement_value_word",
+      "property",
+      [
+        ...VALUE_LOOK_AHEAD,
+        on(["$", "!", ...NAME]),
+        on("#", enter("statement_value_hex")),
+        on(SPACE, enter("statement_value")),
+        fallback(goto("statement_value")),
+      ],
+      goto("statement_value"),
+    ),
     statement_value_hex: probe("property", [on(HEX), fallback(goto("statement_value"))]),
     // a url as url_probe decides it, read whole, and a call read on as the
     // value from the sign that makes it one. a `;` in a call ends the
     // statement, so a call after one is a declaration
     ...statement_url("statement_url", goto("statement_value")),
     ...statement_url("statement_url_semicolon", enter("property")),
-    statement_url_body: probe("property", [
-      on(ESCAPE_PAIRS),
+    ...escaping("statement_url_body", "property", [
       on(")", enter("statement_value")),
       on(["{", "}"], goto("statement_value")),
       on("#{", goto("statement_url_body_interpolation")),
@@ -552,8 +574,7 @@ export default define_grammar({
     ]),
     statement_value_comment: probe("property", [on("*/", goto("statement_value"))]),
     statement_value_line: probe("property", [on(LINE_END, goto("statement_value"))]),
-    statement_value_interpolation: probe("property", [
-      on(ESCAPE_PAIRS),
+    ...escaping("statement_value_interpolation", "property", [
       on(["}", "*/"], enter("statement_value")),
       on('"', enter("statement_value_interpolation_double")),
       on("'", enter("statement_value_interpolation_single")),
@@ -660,15 +681,19 @@ export default define_grammar({
 
     // a name in an expression: function before `(`, namespace before `.` and
     // a name, property before `:`
-    word_probe: probe("word_plain", [
-      on(NAME),
-      on(ESCAPE_PAIRS),
-      on("(", enter("word_function")),
-      on(".", enter("word_dot")),
-      on(SPACE, goto("word_gap")),
-      on(":", enter("word_key")),
-      fallback(enter("word_plain")),
-    ]),
+    ...escaping(
+      "word_probe",
+      "word_plain",
+      [
+        on(NAME),
+        on("(", enter("word_function")),
+        on(".", enter("word_dot")),
+        on(SPACE, goto("word_gap")),
+        on(":", enter("word_key")),
+        fallback(enter("word_plain")),
+      ],
+      enter("word_plain"),
+    ),
     word_dot: probe("word_plain", [
       on(["$", "_", LETTER, NON_ASCII], enter("word_namespace")),
       fallback(enter("word_plain")),
@@ -696,8 +721,7 @@ export default define_grammar({
     dashed_name: name_state(TOKENS.css_variable),
 
     // `url(` with contents a url may hold is a url, else a function call
-    url_probe: probe("url_literal", [
-      on(ESCAPE_PAIRS),
+    ...escaping("url_probe", "url_literal", [
       on(SPACE, goto("url_gap")),
       on(")", enter("url_literal")),
       on(["{", "}"], enter("url_literal")),
@@ -840,12 +864,12 @@ export default define_grammar({
       ],
     },
     // an included mixin's name, or the namespace before it
-    include_probe: probe("word_function", [
-      on(NAME),
-      on(ESCAPE_PAIRS),
-      on(".", enter("word_namespace")),
-      fallback(enter("word_function")),
-    ]),
+    ...escaping(
+      "include_probe",
+      "word_function",
+      [on(NAME), on(".", enter("word_namespace")), fallback(enter("word_function"))],
+      enter("word_function"),
+    ),
     else_prelude: {
       rules: [
         ...ENDS_IN_BLOCK,
