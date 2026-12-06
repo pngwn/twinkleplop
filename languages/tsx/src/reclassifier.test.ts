@@ -292,7 +292,7 @@ describe("TSX keywords and names around a regex", () => {
     ["class A { async *g() {} }", "async", "keyword"],
     ["class A { async [k]() {} }", "async", "keyword"],
     ["class A { async #m() {} }", "async", "keyword"],
-    ["{ { static(a); } }", "static", "identifier"],
+    ["{ { static(a); } }", "static", "function"],
     ["f(a, static);", "static", "identifier"],
     ["class A { static { } }", "static", "keyword"],
     ["class A { static [k] = 1; }", "static", "keyword"],
@@ -568,5 +568,98 @@ describe("TSX as and satisfies after a line break", () => {
         ["keyword"],
       ]),
     );
+  });
+});
+
+describe("TSX keywords only match whole names", () => {
+  const regexes = (src: string) => {
+    const result = language(src);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (result.token_types[result.tokens[i]] === "regex")
+        out.push(src.slice(result.tokens[i + 1], result.tokens[i + 2]));
+    }
+    return out;
+  };
+  // the types of every token reading exactly `word`
+  const kinds = (src: string, word: string) => {
+    const result = language(src);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (src.slice(result.tokens[i + 1], result.tokens[i + 2]) === word)
+        out.push(result.token_types[result.tokens[i]]);
+    }
+    return out;
+  };
+  const NAMES = [
+    "elapsed_min",
+    "main",
+    "xreturn",
+    "atypeof",
+    "renew",
+    "$return",
+    "_typeof",
+    "éreturn",
+    "returné",
+    "ϰin",
+  ];
+  const forms = (n: string) => [
+    `x = ${n} / 2 / b;`,
+    `f(${n} / 2 / b);`,
+    `f((${n} / 2 / b));`,
+    `f((a, ${n} / 2 / b));`,
+    `f((a + ${n} / 2 / b));`,
+    `if ((${n} / 2 / b)) c;`,
+    `x = [(${n} / 2 / b)];`,
+  ];
+
+  it("a name holding a keyword's letters is one name, and a slash after it divides", () => {
+    const read = (n: string) => forms(n).map((src) => [src, regexes(src), kinds(src, n)]);
+    const want = (n: string) => forms(n).map((src) => [src, [], ["identifier"]]);
+    expect(NAMES.map(read)).toEqual(NAMES.map(want));
+  });
+
+  it("the code after a grouped division keeps its colours", () => {
+    const src = "h = Math.round((elapsed_min / 60) * 10) / 10;\nfoo(x);\nfunction bar() {}";
+    expect(regexes(src)).toEqual([]);
+    expect(kinds(src, "foo")).toEqual(["function"]);
+    expect(kinds(src, "bar")).toEqual(["function"]);
+  });
+
+  it("300 grouped divisions leave the regex after them a regex", () => {
+    const src =
+      "h = Math.round((elapsed_min / 60) * 10) / 10;\n".repeat(300) + "if (a) /re/.test(s);";
+    expect(regexes(src)).toEqual(["/re/"]);
+  });
+});
+
+describe("TSX tag names holding a keyword", () => {
+  it("a tag name ending in extends is a tag, not a type parameter list", () => {
+    expect(type_of("const a = <Aextends />;", "Aextends")).toBe("tag_name");
+    expect(type_of("const a = <Aextends x={1} />;", "<")).toBe("punctuation");
+    expect(type_of("const f = <T extends X>(a: T) => a;", "<")).toBe("operator");
+  });
+});
+
+describe("TSX type as a name", () => {
+  const typed = (src: string) => {
+    const result = language(src);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (result.token_types[result.tokens[i]] === "type")
+        out.push(src.slice(result.tokens[i + 1], result.tokens[i + 2]));
+    }
+    return out;
+  };
+
+  it("a name called type arms no alias, so the right side of its = is not a type", () => {
+    const cases = ["const type = result.x;", "type = foo.bar;", "let type = foo;"];
+    expect(cases.map((src) => [src, typed(src)])).toEqual(cases.map((src) => [src, []]));
+    expect(typed("type A = B | C;")).toEqual(["A", "B", "C"]);
+  });
+
+  it("a call of a word that is a keyword only in some places reads like any call", () => {
+    const words = ["get", "from", "of", "type"];
+    expect(words.map((w) => type_of(`${w}(a);`, w))).toEqual(words.map(() => "function"));
   });
 });

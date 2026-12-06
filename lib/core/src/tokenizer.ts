@@ -62,6 +62,21 @@ function is_identifier_char(char_code: number): boolean {
   );
 }
 
+const ID_CONTINUE = /[\p{ID_Continue}\u200c\u200d]/uy;
+
+// a boundary rule ends where a name does, so the char after it must not
+// continue a name. outside ascii that is a char that continues a unicode
+// identifier, an astral one read as one code point. the char before is the
+// grammar's to rule out: a number suffix such as rust's `42u8` is a boundary
+// rule right after a name char
+function continues_word(input: string, pos: number): boolean {
+  if (pos >= input.length) return false;
+  const char_code = input.charCodeAt(pos);
+  if (char_code < 128) return is_identifier_char(char_code);
+  ID_CONTINUE.lastIndex = pos;
+  return ID_CONTINUE.test(input);
+}
+
 // typed arrays over 64 bytes get an off-heap backing store, which costs
 // several microseconds to allocate. that was most of the fixed cost of a
 // call on short inputs, so the state stack is reused. a pool rather than one
@@ -286,19 +301,7 @@ export function tokenize(
             }
             if (matched) {
               // check boundary if required
-              if (pat.boundary && pos + p_len < len) {
-                const next_char = input.charCodeAt(pos + p_len);
-                if (
-                  (next_char >= 97 && next_char <= 122) || // a-z
-                  (next_char >= 65 && next_char <= 90) || // A-Z
-                  (next_char >= 48 && next_char <= 57) || // 0-9
-                  next_char === 95 || // _
-                  next_char === 36 // $
-                ) {
-                  // boundary check failed - pattern requires word boundary but next char is identifier char
-                  continue; // skip this pattern and try next one
-                }
-              }
+              if (pat.boundary && continues_word(input, pos + p_len)) continue;
 
               // check if this rule has failed before (only if we have failed probes)
               if (has_failed_probes && pos <= failed_hi) {
@@ -340,20 +343,7 @@ export function tokenize(
           boundary_flags !== undefined &&
           boundary_flags[(current_state << 8) + char_class] === 1
         ) {
-          // this is a single-char match that requires boundary checking
-          if (pos + 1 < len) {
-            const next_char = input.charCodeAt(pos + 1);
-            if (
-              (next_char >= 97 && next_char <= 122) || // a-z
-              (next_char >= 65 && next_char <= 90) || // A-Z
-              (next_char >= 48 && next_char <= 57) || // 0-9
-              next_char === 95 || // _
-              next_char === 36 // $
-            ) {
-              // boundary check failed - skip this match
-              char_class = 65535;
-            }
-          }
+          if (continues_word(input, pos + 1)) char_class = 65535;
         }
 
         // check if this single-char char_maps rule has previously failed as a

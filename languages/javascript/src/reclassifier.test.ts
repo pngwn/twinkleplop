@@ -968,22 +968,23 @@ describe("JavaScript reclassifier — const binding promotion", () => {
     );
   });
 
-  // the passes read tokens through a TokenView, so its calls count their
-  // work. doubling the lines adds about twice the work of the last doubling
-  // when linear, about four times when quadratic
+  // every pass reads tokens through a TokenView, so its calls count the
+  // whole pipeline's work, not just the const pass. doubling the lines adds
+  // about twice the work of the last doubling when linear, about four times
+  // when quadratic
   it.each([["const a = 'x'\n"], ["const a = 1\n"], ["const a = 'x\n"]])(
-    "work grows linearly with lines of %j and no `;`",
+    "pipeline work grows linearly with lines of %j and no `;`",
     (line) => {
       const run = make_language();
       const [w400, w800, w1600] = [400, 800, 1600].map((n) =>
-        view_calls(() => run(line.repeat(n))),
+        pipeline_view_calls(() => run(line.repeat(n))),
       );
       expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
     },
   );
 });
 
-function view_calls(work) {
+function pipeline_view_calls(work) {
   const proto = Object.getPrototypeOf(make_token_view("", new Uint32Array(0), []));
   const names = Object.getOwnPropertyNames(proto).filter((name) => name !== "constructor");
   const saved = names.map((name) => proto[name]);
@@ -1235,7 +1236,7 @@ describe("JavaScript keywords and names around a regex", () => {
     ["class A { async *g() {} }", "async", "keyword"],
     ["class A { async [k]() {} }", "async", "keyword"],
     ["class A { async #m() {} }", "async", "keyword"],
-    ["{ { static(a); } }", "static", "identifier"],
+    ["{ { static(a); } }", "static", "function"],
     ["f(a, static);", "static", "identifier"],
     ["class A { static { } }", "static", "keyword"],
     ["class A { static [k] = 1; }", "static", "keyword"],
@@ -1427,5 +1428,79 @@ describe("JavaScript as and satisfies after a line break", () => {
         ["keyword"],
       ]),
     );
+  });
+});
+
+describe("JavaScript keywords only match whole names", () => {
+  const regexes = (src) => {
+    const result = language(src);
+    const out = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (result.token_types[result.tokens[i]] === "regex")
+        out.push(src.slice(result.tokens[i + 1], result.tokens[i + 2]));
+    }
+    return out;
+  };
+  // the types of every token reading exactly `word`
+  const kinds = (src, word) => {
+    const result = language(src);
+    const out = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (src.slice(result.tokens[i + 1], result.tokens[i + 2]) === word)
+        out.push(result.token_types[result.tokens[i]]);
+    }
+    return out;
+  };
+  const NAMES = [
+    "elapsed_min",
+    "main",
+    "xreturn",
+    "atypeof",
+    "renew",
+    "$return",
+    "_typeof",
+    "éreturn",
+    "returné",
+    "ϰin",
+  ];
+  const forms = (n) => [
+    `x = ${n} / 2 / b;`,
+    `f(${n} / 2 / b);`,
+    `f((${n} / 2 / b));`,
+    `f((a, ${n} / 2 / b));`,
+    `f((a + ${n} / 2 / b));`,
+    `if ((${n} / 2 / b)) c;`,
+    `x = [(${n} / 2 / b)];`,
+  ];
+
+  it("a name holding a keyword's letters is one name, and a slash after it divides", () => {
+    const read = (n) => forms(n).map((src) => [src, regexes(src), kinds(src, n)]);
+    const want = (n) => forms(n).map((src) => [src, [], ["identifier"]]);
+    expect(NAMES.map(read)).toEqual(NAMES.map(want));
+  });
+
+  it("the code after a grouped division keeps its colours", () => {
+    const src = "h = Math.round((elapsed_min / 60) * 10) / 10;\nfoo(x);\nfunction bar() {}";
+    expect(regexes(src)).toEqual([]);
+    expect(kinds(src, "foo")).toEqual(["function"]);
+    expect(kinds(src, "bar")).toEqual(["function"]);
+  });
+
+  it("300 grouped divisions leave the regex after them a regex", () => {
+    const src =
+      "h = Math.round((elapsed_min / 60) * 10) / 10;\n".repeat(300) + "if (a) /re/.test(s);";
+    expect(regexes(src)).toEqual(["/re/"]);
+  });
+});
+
+describe("JavaScript contextual words as names", () => {
+  it("a call of a word that is a keyword only in some places reads like any call", () => {
+    const words = ["get", "set", "from", "of", "let", "static"];
+    const read = (w) => type_of(enrich(`${w}(a);`), w);
+    expect(words.map(read)).toEqual(words.map(() => "function"));
+  });
+
+  it("module before a dot is a name, so the object after it is an object", () => {
+    expect(type_of(enrich("module.exports = { a: 1 };"), "a")).toBe("property");
   });
 });
