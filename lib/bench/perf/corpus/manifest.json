@@ -1,5 +1,5 @@
 {
-  "corpus_hash": "4147687fa5a5d77d",
+  "corpus_hash": "91258e76680ec197",
   "generated_from": "bin/build-corpus.mjs",
   "entries": [
     {
@@ -1128,6 +1128,28 @@
     },
     {
       "family": "real",
+      "lang": "sass",
+      "file": "bulma-navbar.sass",
+      "bytes": 12304,
+      "lines": 449,
+      "hash": "2a20e82c32a11c4b",
+      "sources": [
+        "corpus/seed/sass/bulma-navbar.sass"
+      ]
+    },
+    {
+      "family": "real",
+      "lang": "sass",
+      "file": "bulma-tabs.sass",
+      "bytes": 5822,
+      "lines": 179,
+      "hash": "16e4c7ff0ce6b9ef",
+      "sources": [
+        "corpus/seed/sass/bulma-tabs.sass"
+      ]
+    },
+    {
+      "family": "real",
       "lang": "scss",
       "file": "bootstrap-functions.scss",
       "bytes": 10670,
@@ -1488,11 +1510,11 @@
       "family": "scale",
       "lang": "sass",
       "file": "sass.sass",
-      "bytes": 201551,
-      "lines": 11168,
-      "hash": "27f003a4adaea1dc",
+      "bytes": 203084,
+      "lines": 7649,
+      "hash": "437c8f9e1cadf86e",
       "sources": [
-        "1 distinct sources cycled to ~200k"
+        "3 distinct sources cycled to ~200k"
       ]
     },
     {
@@ -2258,22 +2280,22 @@
       "family": "sized",
       "lang": "sass",
       "file": "sass.large.sass",
-      "bytes": 100672,
-      "lines": 5480,
-      "hash": "51afeaab4415ae09",
+      "bytes": 97167,
+      "lines": 3723,
+      "hash": "4ce9905ab309ee70",
       "sources": [
-        "large tier, target ~100KB, 54 unit(s) cycled from 2 distinct source(s)"
+        "large tier, target ~100KB, 19 unit(s) cycled from 4 distinct source(s)"
       ]
     },
     {
       "family": "sized",
       "lang": "sass",
       "file": "sass.medium.sass",
-      "bytes": 11179,
-      "lines": 608,
-      "hash": "e7e557b1701098f8",
+      "bytes": 10515,
+      "lines": 432,
+      "hash": "db745632586f0dbd",
       "sources": [
-        "medium tier, target ~10KB, 6 unit(s) cycled from 2 distinct source(s)"
+        "medium tier, target ~10KB, 4 unit(s) cycled from 4 distinct source(s)"
       ]
     },
     {
@@ -2284,7 +2306,7 @@
       "lines": 48,
       "hash": "2bd4266ca4e949cb",
       "sources": [
-        "small tier, target ~1KB, 1 unit(s) cycled from 2 distinct source(s)"
+        "small tier, target ~1KB, 1 unit(s) cycled from 4 distinct source(s)"
       ]
     },
     {
@@ -2791,6 +2813,17 @@
       "hash": "1a4505ab4bee9995",
       "sources": [
         "https://github.com/shikijs/textmate-grammars-themes@45e292ef67d3 samples/rust.sample"
+      ]
+    },
+    {
+      "family": "upstream",
+      "lang": "sass",
+      "file": "sass.sass",
+      "bytes": 495,
+      "lines": 28,
+      "hash": "756d8ca1265b86a1",
+      "sources": [
+        "https://github.com/shikijs/textmate-grammars-themes@45e292ef67d3 samples/sass.sample"
       ]
     },
     {
