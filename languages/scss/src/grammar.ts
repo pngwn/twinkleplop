@@ -102,7 +102,6 @@ import {
 } from "@twinkleplop/core";
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
-import { raw_grammar as css } from "@twinkleplop/css";
 
 const BLANK = [" ", "\t"];
 const LINE_END = ["\n", "\r", "\f"];
@@ -115,11 +114,30 @@ const EXPONENTS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"].flatMap((d)
   ["e", "E", "e-", "E-", "e+", "E+"].map((e) => `${e}${d}`),
 );
 
-// CSS's escapes, a hex run of up to six digits and one space, or any one
-// character, shared with the css grammar
-const ESCAPES: Record<string, GrammarState> = Object.fromEntries(
-  Object.entries(css.states).filter(([name]) => name.startsWith("esc_")),
-);
+// CSS's escape in a string, after its `\`: a hex run of up to six digits and
+// one space after it, or any one character, a line end too
+const STRING_ESCAPES: Record<string, GrammarState> = {
+  string_escape: {
+    rules: [
+      match(HEX, TOKENS.string_escape, goto("string_escape_2")),
+      fallback({ token: TOKENS.string_escape, exit: true }),
+    ],
+  },
+  ...Object.fromEntries(
+    [2, 3, 4, 5, 6, 7].map((digit) => [
+      `string_escape_${digit}`,
+      {
+        rules: [
+          ...(digit < 7
+            ? [match(HEX, TOKENS.string_escape, goto(`string_escape_${digit + 1}`))]
+            : []),
+          match(SPACE, TOKENS.string_escape, leave()),
+          fallback(leave()),
+        ],
+      },
+    ]),
+  ),
+};
 
 // `\` escapes the character after it in code, as css-syntax reads it in a
 // name, so a quote or a comment after it starts nothing
@@ -431,7 +449,7 @@ const word_state = (token: string): GrammarState => ({
 const string_body = (quote: string): GrammarState => ({
   rules: [
     match("\\\r\n", TOKENS.string_escape),
-    match("\\", TOKENS.string_escape, enter("esc_start")),
+    match("\\", TOKENS.string_escape, enter("string_escape")),
     match(quote, TOKENS.string, leave()),
     match("#{", TOKENS.punctuation, enter("interpolation")),
     on(LINE_END, leave()),
@@ -1280,7 +1298,7 @@ export default define_grammar({
     },
     string_double: string_body('"'),
     string_single: string_body("'"),
-    ...ESCAPES,
+    ...STRING_ESCAPES,
     ...ESCAPE_STATES,
   },
 });

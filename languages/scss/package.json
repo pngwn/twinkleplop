@@ -34,7 +34,6 @@
     "types": "node ../../build/dts.mjs"
   },
   "dependencies": {
-    "@twinkleplop/core": "workspace:*",
-    "@twinkleplop/css": "workspace:*"
+    "@twinkleplop/core": "workspace:*"
   }
 }
