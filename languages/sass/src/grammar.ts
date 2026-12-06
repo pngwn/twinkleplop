@@ -88,6 +88,9 @@
  *     `@at-root` reads as a declaration, which dart-sass reads as a style
  *     rule
  *   - a hex escape outside a string takes every hex digit after it, not six
+ *   - a loud comment that opens in the lines after another one closes ends
+ *     at a line indented no deeper than the first, dart-sass reads on to
+ *     its close
  *   - after `!` and a line end, `important` in other mixed cases, as
  *     `iMportant`, ends the statement, dart-sass reads any case
  */
@@ -666,14 +669,16 @@ const line_starts = (column: number): GrammarRule[] => [
 // end the comment looks ahead: past blank lines, a line indented more than
 // `column` goes on with the comment, any other ends it. a comment that
 // starts past the counted columns ends at its line end, as the grammar can
-// not tell a line deeper than it
+// not tell a line deeper than it. after a loud comment's `*/`, dart-sass
+// skips spaces and comments over the same lines, so the rest of them reads
+// as a silent comment's text
 const comment_lines = (column: number): Record<string, GrammarState> => {
   const end = column === MAX_INDENT ? goto("line_0") : goto(`comment_end_${column}`);
   const lines: Record<string, GrammarState> = {
     [`silent_${column}`]: { rules: [match(NOT_LINE_END, TOKENS.comment), fallback(end)] },
     [`loud_${column}`]: {
       rules: [
-        match("*/", TOKENS.comment, goto(column === 0 ? "stylesheet" : "block")),
+        match("*/", TOKENS.comment, goto(`silent_${column}`)),
         match("#{", TOKENS.punctuation, enter("interpolation")),
         match(NOT_LINE_END, TOKENS.comment),
         fallback(end),
