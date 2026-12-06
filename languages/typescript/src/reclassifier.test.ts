@@ -1475,3 +1475,42 @@ describe("TypeScript keywords only match whole names", () => {
     expect(regexes(src)).toEqual(["/re/"]);
   });
 });
+
+describe("TypeScript type as a name", () => {
+  const typed = (src) =>
+    enrich(src)
+      .filter((t) => t.type === "type")
+      .map((t) => t.value);
+
+  it("a name called type arms no alias, so the right side of its = is not a type", () => {
+    const cases = [
+      "const type = result.x;",
+      "type = foo.bar;",
+      "let type = foo;",
+      "let type = foo<bar> = baz;",
+      "if (type) x = foo.bar;",
+      "x = f(type) = foo.bar;",
+      "function f(type) {\n  return normalize(type) || foo.bar;\n}",
+      "function f(type) {\n  normalize(type)\n  x = foo.bar\n}",
+    ];
+    expect(cases.map((src) => [src, typed(src)])).toEqual(cases.map((src) => [src, []]));
+  });
+
+  it("a type alias still types its name and right side", () => {
+    expect(typed("type A = B | C;")).toEqual(["A", "B", "C"]);
+    expect(typed("export type A<T> = T[];")).toEqual(["A", "T", "T"]);
+    expect(typed("declare type A = B;")).toEqual(["A", "B"]);
+  });
+});
+
+describe("TypeScript contextual words as names", () => {
+  it("a call of a word that is a keyword only in some places reads like any call", () => {
+    const words = ["get", "set", "from", "of", "let", "static", "type", "declare", "module"];
+    const read = (w) => type_of(enrich(`${w}(a);`), w);
+    expect(words.map(read)).toEqual(words.map(() => "function"));
+  });
+
+  it("module before a dot is a name, so the object after it is an object", () => {
+    expect(type_of(enrich("module.exports = { a: 1 };"), "a")).toBe("property");
+  });
+});

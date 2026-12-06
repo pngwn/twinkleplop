@@ -640,3 +640,26 @@ describe("TSX tag names holding a keyword", () => {
     expect(type_of("const f = <T extends X>(a: T) => a;", "<")).toBe("operator");
   });
 });
+
+describe("TSX type as a name", () => {
+  const typed = (src: string) => {
+    const result = language(src);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (result.token_types[result.tokens[i]] === "type")
+        out.push(src.slice(result.tokens[i + 1], result.tokens[i + 2]));
+    }
+    return out;
+  };
+
+  it("a name called type arms no alias, so the right side of its = is not a type", () => {
+    const cases = ["const type = result.x;", "type = foo.bar;", "let type = foo;"];
+    expect(cases.map((src) => [src, typed(src)])).toEqual(cases.map((src) => [src, []]));
+    expect(typed("type A = B | C;")).toEqual(["A", "B", "C"]);
+  });
+
+  it("a call of a word that is a keyword only in some places reads like any call", () => {
+    const words = ["get", "from", "of", "type"];
+    expect(words.map((w) => type_of(`${w}(a);`, w))).toEqual(words.map(() => "function"));
+  });
+});

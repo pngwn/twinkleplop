@@ -1450,3 +1450,15 @@ describe("JavaScript keywords only match whole names", () => {
     expect(regexes(src)).toEqual(["/re/"]);
   });
 });
+
+describe("JavaScript contextual words as names", () => {
+  it("a call of a word that is a keyword only in some places reads like any call", () => {
+    const words = ["get", "set", "from", "of", "let", "static"];
+    const read = (w) => type_of(enrich(`${w}(a);`), w);
+    expect(words.map(read)).toEqual(words.map(() => "function"));
+  });
+
+  it("module before a dot is a name, so the object after it is an object", () => {
+    expect(type_of(enrich("module.exports = { a: 1 };"), "a")).toBe("property");
+  });
+});
