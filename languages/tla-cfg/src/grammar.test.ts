@@ -1,7 +1,7 @@
 import { describe, it, expect, test } from "vitest";
 import { tokenize as core_tokenize } from "@twinkleplop/core";
 import { verify } from "@twinkleplop/core/compile";
-import { grammar, raw_grammar, language } from "./index.js";
+import { grammar, raw_grammar, language, tokenize } from "./index.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -142,5 +142,40 @@ describe("TLC config grammar", () => {
       ["keyword", "CHECK_DEADLOCK"],
       ["boolean", "FALSE"],
     ]);
+  });
+});
+
+describe("an open input", () => {
+  const read = tokenize();
+  const settled = (result: ReturnType<typeof read>, end: number) => {
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length && result.tokens[i + 2] <= end; i += 3) {
+      out.push(`${result.token_types[result.tokens[i]]} ${result.tokens[i + 1]}`);
+    }
+    return out;
+  };
+
+  for (const file of ["comments.cfg", "model.cfg"]) {
+    it(`holds the tokens before stable_end at every cut of ${file}`, () => {
+      const source = fs.readFileSync(path.join(test_dir, file), "utf8");
+      const full = read(source);
+      let furthest = 0;
+      for (let cut = 1; cut < source.length; cut++) {
+        const open = read(source.slice(0, cut), { open: true });
+        const end = open.stable_end!;
+        expect(end, `cut at ${cut}`).toBeLessThanOrEqual(cut);
+        expect(settled(open, end), `cut at ${cut}`).toEqual(settled(full, end));
+        furthest = Math.max(furthest, end);
+      }
+      expect(furthest).toBeGreaterThan(source.length / 2);
+    });
+  }
+
+  it("shows the finished lines of an open model", () => {
+    const html = language()("INIT Init\nNEXT Next\nCONSTANTS N = 3\n", {
+      open: true,
+      held_tail: "hide",
+    });
+    expect(html).toContain("INIT");
   });
 });

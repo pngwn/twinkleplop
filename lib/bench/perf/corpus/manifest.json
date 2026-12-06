@@ -1,5 +1,5 @@
 {
-  "corpus_hash": "3fe43ab8623e1e90",
+  "corpus_hash": "35df752101dc2e6a",
   "generated_from": "bin/build-corpus.mjs",
   "entries": [
     {
@@ -448,6 +448,33 @@
     },
     {
       "family": "fixtures",
+      "lang": "tla",
+      "file": "tla.tla",
+      "bytes": 4838,
+      "lines": 177,
+      "hash": "d627e45b33636d91",
+      "sources": [
+        "fragment.tla",
+        "literals.tla",
+        "module.tla",
+        "pluscal.tla",
+        "proofs.tla"
+      ]
+    },
+    {
+      "family": "fixtures",
+      "lang": "tla-cfg",
+      "file": "tla-cfg.cfg",
+      "bytes": 974,
+      "lines": 38,
+      "hash": "22f4d4b5c23f39cd",
+      "sources": [
+        "comments.cfg",
+        "model.cfg"
+      ]
+    },
+    {
+      "family": "fixtures",
       "lang": "toml",
       "file": "toml.toml",
       "bytes": 10221,
@@ -791,6 +818,28 @@
       "hash": "10814e0695f30aa5",
       "sources": [
         "lib/_site/src/lib/explore/demos/svelte.svelte"
+      ]
+    },
+    {
+      "family": "micro",
+      "lang": "tla",
+      "file": "tla.tla",
+      "bytes": 1113,
+      "lines": 40,
+      "hash": "43d68a2be166b34d",
+      "sources": [
+        "lib/_site/src/lib/explore/demos/tla.tla"
+      ]
+    },
+    {
+      "family": "micro",
+      "lang": "tla-cfg",
+      "file": "tla-cfg.cfg",
+      "bytes": 263,
+      "lines": 15,
+      "hash": "8d00fc11278ca9c0",
+      "sources": [
+        "lib/_site/src/lib/explore/demos/tla-cfg.cfg"
       ]
     },
     {
@@ -1440,6 +1489,28 @@
       "hash": "0c2c2a3661d71307",
       "sources": [
         "3 distinct sources cycled to ~200k"
+      ]
+    },
+    {
+      "family": "scale",
+      "lang": "tla",
+      "file": "tla.tla",
+      "bytes": 203278,
+      "lines": 7475,
+      "hash": "93322255cf8d19d4",
+      "sources": [
+        "1 distinct sources cycled to ~200k"
+      ]
+    },
+    {
+      "family": "scale",
+      "lang": "tla-cfg",
+      "file": "tla-cfg.cfg",
+      "bytes": 200078,
+      "lines": 7994,
+      "hash": "505492c63bc33491",
+      "sources": [
+        "1 distinct sources cycled to ~200k"
       ]
     },
     {
@@ -2254,6 +2325,72 @@
       "hash": "10814e0695f30aa5",
       "sources": [
         "small tier, target ~1KB, 1 unit(s) cycled from 4 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "tla",
+      "file": "tla.large.tla",
+      "bytes": 101938,
+      "lines": 3756,
+      "hash": "eb8cb151b7c01e27",
+      "sources": [
+        "large tier, target ~100KB, 34 unit(s) cycled from 2 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "tla",
+      "file": "tla.medium.tla",
+      "bytes": 11988,
+      "lines": 441,
+      "hash": "e2232040b3e01802",
+      "sources": [
+        "medium tier, target ~10KB, 4 unit(s) cycled from 2 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "tla",
+      "file": "tla.small.tla",
+      "bytes": 1133,
+      "lines": 41,
+      "hash": "c1e2f2eaac38df5e",
+      "sources": [
+        "small tier, target ~1KB, 1 unit(s) cycled from 2 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "tla-cfg",
+      "file": "tla-cfg.large.cfg",
+      "bytes": 102977,
+      "lines": 4576,
+      "hash": "e16d77b423ff220b",
+      "sources": [
+        "large tier, target ~100KB, 161 unit(s) cycled from 2 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "tla-cfg",
+      "file": "tla-cfg.medium.cfg",
+      "bytes": 10253,
+      "lines": 455,
+      "hash": "eee3c663bf98119c",
+      "sources": [
+        "medium tier, target ~10KB, 16 unit(s) cycled from 2 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "tla-cfg",
+      "file": "tla-cfg.small.cfg",
+      "bytes": 1279,
+      "lines": 56,
+      "hash": "c6d49d344d8f6e6b",
+      "sources": [
+        "small tier, target ~1KB, 2 unit(s) cycled from 2 distinct source(s)"
       ]
     },
     {

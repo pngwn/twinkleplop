@@ -78,6 +78,7 @@ describe("stable_end holds for every grammar", () => {
 const WAITS_FOR_A_CLOSER: Record<string, string> = {
   javascript: "a tagged template body is embedded once its closing backtick arrives",
   svelte: "the braces of a block tag are retagged once the tag closes",
+  tla: "a module header reads the text before it as text SANY skips once the header arrives",
 };
 
 describe("stable_end holds through the always-on pipeline", () => {
