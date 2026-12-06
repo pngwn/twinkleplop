@@ -1160,3 +1160,73 @@ describe("non-ascii transitions", () => {
     expect(get_tokens_with_values(result, input)).toEqual([{ type: "b", value: "b" }]);
   });
 });
+
+describe("probe mode - a read to the end of the input", () => {
+  // `(` opens a probe that reads to its `)`, a `[` in it reads to its `]`,
+  // and with neither it falls back to reading the `(` as text
+  const grammar: Grammar = {
+    states: {
+      root: {
+        rules: [
+          { match: "(", state: "check" },
+          { any: true, token: "text" },
+        ],
+      },
+      check: {
+        mode: "probe",
+        fallback: "text",
+        rules: [{ match: ")", state: "group" }, { match: "[", state: "class" }, { any: true }],
+      },
+      class: {
+        mode: "probe",
+        fallback: "text",
+        rules: [{ match: "]", exit: true }, { any: true }],
+      },
+      group: {
+        rules: [
+          { match: ")", token: "group", exit: true },
+          { any: true, token: "group" },
+        ],
+      },
+      text: { rules: [{ match: "(", token: "text", exit: true }] },
+    },
+  };
+  const compiled = compile(grammar);
+
+  function steps(input: string): number {
+    let count = 0;
+    const counter = new Proxy(
+      {},
+      { get: (_target, key) => (key === "before_char" ? () => count++ : () => {}) },
+    );
+    tokenize(input, compiled, counter as never);
+    return count;
+  }
+
+  test("a later probe in the state that ran to the end does not read the rest again", () => {
+    const [small, large] = [200, 400].map((count) => steps("([".repeat(count)));
+    expect(large / small).toBeLessThan(2.5);
+  });
+
+  test.each([
+    ["([([", [["text", "([(["]]],
+    [
+      "([(a)",
+      [
+        ["text", "(["],
+        ["group", "(a)"],
+      ],
+    ],
+    [
+      "(a[b(]c)([",
+      [
+        ["group", "(a[b(]c)"],
+        ["text", "(["],
+      ],
+    ],
+  ] as const)("%j reads as reading the rest again would", (input, expected) => {
+    const result = tokenize(input, compiled);
+    const read = get_tokens_with_values(result, input).map((token) => [token.type, token.value]);
+    expect(read).toEqual(expected);
+  });
+});

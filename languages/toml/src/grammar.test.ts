@@ -53,6 +53,16 @@ describe("TOML Grammar", () => {
   }
 });
 
+describe("an escape takes a whole astral char", () => {
+  it.each([['a = "\\😀"'], ['"\\😀" = 1'], ['a = """\\😀"""']])(
+    "an escaped astral char in %j is one escape, not split between its halves",
+    (input) => {
+      const escapes = get_tokens(input).filter((t) => t.type === "string_escape");
+      expect(escapes.map((t) => t.match)).toEqual(["\\😀"]);
+    },
+  );
+});
+
 describe("strings end at the line break", () => {
   // positions differ between the two inputs, so compare type and text
   const after_break = (input: string) => {
@@ -107,4 +117,56 @@ describe("strings end at the line break", () => {
       }
     },
   );
+});
+
+// toml 1.0 allows no line break in a table header or between the braces of an
+// inline table (outside a value), so an unclosed one ends at the break
+describe("table headers and inline tables end at the line break", () => {
+  const read = (input: string, from: number) =>
+    get_tokens(input)
+      .filter((t) => t.start >= from)
+      .map((t) => [t.type, t.match]);
+
+  it.each([
+    ['["oops]'],
+    ["[oops"],
+    ["[a.b"],
+    ['[["oops]]'],
+    ["[[oops"],
+    ["[[a]"],
+    ['a = { b = "oops }'],
+    ["a = { b = 1"],
+    ["a = { b ="],
+    ["a = { b"],
+    ["a = { b = { c = 1"],
+  ])("the lines after %j read as they do alone", (first) => {
+    const rest = 'b = 1\nc = "x"\n[t]\nd = 2\n[[u]]\ne = { f = 1 }';
+    for (const end of ["\n", "\r\n"]) {
+      const input = `${first}${end}${rest}`;
+      expect(read(input, input.length - rest.length)).toEqual(read(rest, 0));
+    }
+  });
+
+  it("an array in an inline table still crosses lines", () => {
+    const input = "a = { b = [\n1,\n2], c = 3 }\nd = 4";
+    expect(read(input, 0)).toEqual([
+      ["property", "a"],
+      ["operator", "="],
+      ["punctuation", "{"],
+      ["property", "b"],
+      ["operator", "="],
+      ["punctuation", "["],
+      ["number", "1"],
+      ["punctuation", ","],
+      ["number", "2"],
+      ["punctuation", "],"],
+      ["property", "c"],
+      ["operator", "="],
+      ["number", "3"],
+      ["punctuation", "}"],
+      ["property", "d"],
+      ["operator", "="],
+      ["number", "4"],
+    ]);
+  });
 });

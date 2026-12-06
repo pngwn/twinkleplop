@@ -1169,3 +1169,38 @@ describe("counted work (tokenizer steps, TokenView calls) grows linearly with un
     expect(growth("svelte", make)).toBeLessThan(2.5);
   });
 });
+
+// a read-ahead that runs to the end of the input picks the old reading, and
+// the next one on the same line must not read the same rest again
+describe("counted work grows linearly when unclosed text fills one line", () => {
+  const shapes: [string, string][] = [
+    ["svelte", "{(/[}"],
+    ["svelte", "<p>{a + /x[}</p>"],
+    ["svelte", "{f('x}"],
+    ["svelte", '{f("x}'],
+    ["svelte", "{a /re}"],
+    ["mdsvex", "{(/[}"],
+    ["mdsvex", "{f('x}"],
+  ];
+  test.each(shapes)("%s: %j", (name, unit) => {
+    expect(growth(name, (count) => unit.repeat(count))).toBeLessThan(2.5);
+  });
+});
+
+// an introspector turns off the tokenizer's run fast path, which a probe
+// shares, so both ways must read alike
+describe("a grammar reads the same with and without its runs skipped", () => {
+  const quiet = new Proxy({}, { get: () => () => {} }) as never;
+  const flat = (input: string, grammar: CompiledGrammar, introspector: never | null) =>
+    Array.from(run_grammar(input, grammar, introspector).tokens).join();
+  test.each(Object.keys(PACKAGES))("%s", (name) => {
+    const { grammar } = PACKAGES[name];
+    fc.assert(
+      fc.property(code, fc.integer({ min: 1, max: 4 }), (text, times) => {
+        const input = text.repeat(times);
+        expect(flat(input, grammar, null)).toBe(flat(input, grammar, quiet));
+      }),
+      params,
+    );
+  });
+});

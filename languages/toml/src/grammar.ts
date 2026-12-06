@@ -12,7 +12,8 @@
 //   - Datetime: offset datetime, local datetime, local date, local time.
 //   - Table headers: [key] and [[key]] (array of tables).
 //   - Arrays: [...] with trailing comma, newlines, and comments allowed.
-//   - Inline tables: { key = value, ... } — no newlines in v1.0.0.
+//   - Inline tables: { key = value, ... } — no newlines in v1.0.0, so an
+//     unclosed one ends at the line break, as does an unclosed table header.
 //   - Comments: # through end of line.
 //
 // Architecture:
@@ -77,7 +78,9 @@ import {
   ALNUM,
   DIGIT,
   HEX,
+  HIGH_SURROGATE,
   LETTER,
+  LOW_SURROGATE,
   enter,
   fallback,
   goto,
@@ -466,6 +469,7 @@ export default define_grammar({
     table_header_key: {
       rules: [
         WS,
+        LINE_END,
         COMMENT,
         BASIC_KEY,
         LITERAL_KEY,
@@ -485,6 +489,7 @@ export default define_grammar({
     array_table_header_key: {
       rules: [
         WS,
+        LINE_END,
         COMMENT,
         BASIC_KEY,
         LITERAL_KEY,
@@ -538,6 +543,7 @@ export default define_grammar({
     value_inline_table: {
       rules: [
         WS,
+        LINE_END,
         ML_BASIC_KEY,
         ML_LITERAL_KEY,
         BASIC_KEY,
@@ -558,6 +564,7 @@ export default define_grammar({
         // Comma and } terminate the value
         on(",", goto("value_inline_table")),
         on("}", goto("value_inline_table")),
+        LINE_END,
       ],
     },
 
@@ -623,17 +630,23 @@ export default define_grammar({
     // `string` / `property` — enough for themeable contrast.
     // -----------------------------------------------------------------
     esc_simple: {
-      rules: [fallback({ token: TOKENS.string_escape, exit: true })],
+      rules: [
+        match(HIGH_SURROGATE, TOKENS.string_escape, goto("esc_low_surrogate")),
+        fallback({ token: TOKENS.string_escape, exit: true }),
+      ],
+    },
+
+    // an escaped astral char is one char, so its low surrogate is taken too
+    esc_low_surrogate: {
+      rules: [match(LOW_SURROGATE, TOKENS.string_escape, leave()), fallback(leave())],
     },
 
     // single-line basic strings have no line continuation, so a `\` before
-    // the break leaves it for the body, which ends the string there. an
-    // astral char is left whole for the body too, taking one half would
-    // split it
+    // the break leaves it for the body, which ends the string there
     esc_simple_line: {
       rules: [
         LINE_END,
-        on(range([[0xd800, 0xdfff]]), leave()),
+        match(HIGH_SURROGATE, TOKENS.string_escape, goto("esc_low_surrogate")),
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },
