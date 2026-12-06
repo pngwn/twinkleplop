@@ -630,6 +630,8 @@ describe("linear time", () => {
     comments_before_important: [".x\n  a: b !\n", "  /* #{c} */ // d\n", "  important\n"],
     comments_after_flags: [".x\n  a: b !\n", "  /* #{c} */ // d\n", ""],
     flags_before_comments: [".x\n", "  a: b !\n  /* #{c} */\n", ""],
+    flags_before_open_comments: [".x\n", "  a: b !\n/*\n", ""],
+    flags_before_open_comments_at_the_top: ["", "a!\n/*\r\n", ""],
     long_string: ['$a: "', "b", '"'],
     long_comment: ["// ", "a", "\n"],
     long_comment_line: ["/*", " ", "*/"],
