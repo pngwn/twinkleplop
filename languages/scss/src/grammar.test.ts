@@ -400,6 +400,42 @@ describe("expressions", () => {
     expect(of_type("$a: 1-b 1--c;", "operator")).toEqual([]);
   });
 
+  // dart-sass's _number reads a name after a number as its unit, a `-` too
+  // when a name follows it, and a unit's `-` before a digit or `.` ends it
+  it("reads a name after a number as its unit", () => {
+    expect(pairs("$a: 1-b 1px-b 1px2 1_b 1e3-b 1-b2-c 1px-2 1-b-2;").slice(2, -1)).toEqual([
+      ["number", "1"],
+      ["unit", "-b"],
+      ["number", "1"],
+      ["unit", "px-b"],
+      ["number", "1"],
+      ["unit", "px2"],
+      ["number", "1"],
+      ["unit", "_b"],
+      ["number", "1"],
+      ["number", "e3"],
+      ["unit", "-b"],
+      ["number", "1"],
+      ["unit", "-b2-c"],
+      ["number", "1"],
+      ["unit", "px"],
+      ["operator", "-"],
+      ["number", "2"],
+      ["number", "1"],
+      ["unit", "-b"],
+      ["operator", "-"],
+      ["number", "2"],
+    ]);
+    // `--` starts no unit, `%` ends one
+    expect(pairs("$a: 1--b 1%-b;").slice(2, -1)).toEqual([
+      ["number", "1"],
+      ["css_variable", "--b"],
+      ["number", "1"],
+      ["unit", "%"],
+      ["identifier", "-b"],
+    ]);
+  });
+
   // dart-sass's _unicodeRange
   it("reads a unicode range as one number", () => {
     expect(of_type("a { b: U+0025-00FF, u+4??; }", "number")).toEqual(["U+0025-00FF", "u+4??"]);
