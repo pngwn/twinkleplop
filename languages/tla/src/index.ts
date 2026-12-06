@@ -39,31 +39,20 @@ function module_start(input: string): number {
 // hands the grammar the input with the text before it blanked. the line ends
 // stay, as annotations count lines in that input, and the start reads them as
 // space
+//
+// an open input with no header yet is read as a fragment, and its stable_end
+// holds for any text that follows except a header: SANY skips what is before
+// a header, so its arrival reads that text as plain
 function blank(text: string): string {
-  let out = "";
-  let from = 0;
-  let lf = text.indexOf("\n");
-  let cr = text.indexOf("\r");
-  while (lf >= 0 || cr >= 0) {
-    const at = cr < 0 || (lf >= 0 && lf < cr) ? lf : cr;
-    out += " ".repeat(at - from) + text[at];
-    from = at + 1;
-    if (at === lf) lf = text.indexOf("\n", from);
-    else cr = text.indexOf("\r", from);
-  }
-  return out + " ".repeat(text.length - from);
+  return text.replace(/[^\r\n]/g, " ");
 }
 
 export const tokenize: LanguageFactory = (options) => {
   const run = base(options);
   return (input, call) => {
-    const open = call?.open === true;
     const at = module_start(input);
     if (at > 0) return run(blank(input.slice(0, at)) + input.slice(at), call);
-    const result = run(input, call);
-    // a header still to come would make all of it text SANY skips
-    if (at < 0 && open) result.stable_end = 0;
-    return result;
+    return run(input, call);
   };
 };
 
