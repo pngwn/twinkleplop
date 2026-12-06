@@ -1153,7 +1153,7 @@ describe("TypeScript keywords and names around a regex", () => {
     ["class A { async *g() {} }", "async", "keyword"],
     ["class A { async [k]() {} }", "async", "keyword"],
     ["class A { async #m() {} }", "async", "keyword"],
-    ["{ { static(a); } }", "static", "identifier"],
+    ["{ { static(a); } }", "static", "function"],
     ["f(a, static);", "static", "identifier"],
     ["class A { static { } }", "static", "keyword"],
     ["class A { static [k] = 1; }", "static", "keyword"],
@@ -1411,5 +1411,105 @@ describe("TypeScript as and satisfies after a line break", () => {
         ["keyword"],
       ]),
     );
+  });
+});
+
+describe("TypeScript keywords only match whole names", () => {
+  const regexes = (src) => {
+    const result = language(src);
+    const out = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (result.token_types[result.tokens[i]] === "regex")
+        out.push(src.slice(result.tokens[i + 1], result.tokens[i + 2]));
+    }
+    return out;
+  };
+  // the types of every token reading exactly `word`
+  const kinds = (src, word) => {
+    const result = language(src);
+    const out = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (src.slice(result.tokens[i + 1], result.tokens[i + 2]) === word)
+        out.push(result.token_types[result.tokens[i]]);
+    }
+    return out;
+  };
+  const NAMES = [
+    "elapsed_min",
+    "main",
+    "xreturn",
+    "atypeof",
+    "renew",
+    "$return",
+    "_typeof",
+    "éreturn",
+    "returné",
+    "ϰin",
+  ];
+  const forms = (n) => [
+    `x = ${n} / 2 / b;`,
+    `f(${n} / 2 / b);`,
+    `f((${n} / 2 / b));`,
+    `f((a, ${n} / 2 / b));`,
+    `f((a + ${n} / 2 / b));`,
+    `if ((${n} / 2 / b)) c;`,
+    `x = [(${n} / 2 / b)];`,
+  ];
+
+  it("a name holding a keyword's letters is one name, and a slash after it divides", () => {
+    const read = (n) => forms(n).map((src) => [src, regexes(src), kinds(src, n)]);
+    const want = (n) => forms(n).map((src) => [src, [], ["identifier"]]);
+    expect(NAMES.map(read)).toEqual(NAMES.map(want));
+  });
+
+  it("the code after a grouped division keeps its colours", () => {
+    const src = "h = Math.round((elapsed_min / 60) * 10) / 10;\nfoo(x);\nfunction bar() {}";
+    expect(regexes(src)).toEqual([]);
+    expect(kinds(src, "foo")).toEqual(["function"]);
+    expect(kinds(src, "bar")).toEqual(["function"]);
+  });
+
+  it("300 grouped divisions leave the regex after them a regex", () => {
+    const src =
+      "h = Math.round((elapsed_min / 60) * 10) / 10;\n".repeat(300) + "if (a) /re/.test(s);";
+    expect(regexes(src)).toEqual(["/re/"]);
+  });
+});
+
+describe("TypeScript type as a name", () => {
+  const typed = (src) =>
+    enrich(src)
+      .filter((t) => t.type === "type")
+      .map((t) => t.value);
+
+  it("a name called type arms no alias, so the right side of its = is not a type", () => {
+    const cases = [
+      "const type = result.x;",
+      "type = foo.bar;",
+      "let type = foo;",
+      "if (type) x = foo.bar;",
+      "x = f(type) = foo.bar;",
+      "function f(type) {\n  return normalize(type) || foo.bar;\n}",
+      "function f(type) {\n  normalize(type)\n  x = foo.bar\n}",
+    ];
+    expect(cases.map((src) => [src, typed(src)])).toEqual(cases.map((src) => [src, []]));
+  });
+
+  it("a type alias still types its name and right side", () => {
+    expect(typed("type A = B | C;")).toEqual(["A", "B", "C"]);
+    expect(typed("export type A<T> = T[];")).toEqual(["A", "T", "T"]);
+    expect(typed("declare type A = B;")).toEqual(["A", "B"]);
+  });
+});
+
+describe("TypeScript contextual words as names", () => {
+  it("a call of a word that is a keyword only in some places reads like any call", () => {
+    const words = ["get", "set", "from", "of", "let", "static", "type", "declare", "module"];
+    const read = (w) => type_of(enrich(`${w}(a);`), w);
+    expect(words.map(read)).toEqual(words.map(() => "function"));
+  });
+
+  it("module before a dot is a name, so the object after it is an object", () => {
+    expect(type_of(enrich("module.exports = { a: 1 };"), "a")).toBe("property");
   });
 });

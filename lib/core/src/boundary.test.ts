@@ -293,3 +293,63 @@ describe("Boundary flag", () => {
     ]);
   });
 });
+
+describe("a boundary rule ends where a name does", () => {
+  // a state that reads names one char at a time beside its keywords, so a
+  // keyword rule is tried at every char of a name
+  const compiled = compile({
+    name: "test",
+    states: {
+      main: {
+        rules: [
+          { match: ["in", "return", "x"], boundary: true, token: "keyword" },
+          {
+            range: [
+              ["a", "z"],
+              ["A", "Z"],
+              ["0", "9"],
+            ],
+            token: "identifier",
+          },
+          { match: ["_", "$"], token: "identifier" },
+          { match: " " },
+          { any: true, token: "identifier" },
+        ],
+      },
+    },
+  });
+
+  const keywords = (input: string) => {
+    const result = tokenize(input, compiled);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length / 3; i++) {
+      if (result.token_types[result.tokens[i * 3]] !== "keyword") continue;
+      out.push(input.slice(result.tokens[i * 3 + 1], result.tokens[i * 3 + 2]));
+    }
+    return out;
+  };
+
+  it.each([
+    ["returné", []],
+    ["inϰ", []],
+    ["in𝑥", []],
+    ["in\u200db", []],
+    ["in\u0301", []],
+    ["xé", []],
+    ["in_", []],
+    ["in$", []],
+    ["in9", []],
+    ["a in b", ["in"]],
+    ["(return)", ["return"]],
+    ["in\u00a0b", ["in"]],
+    ["in→", ["in"]],
+    ["in😀", ["in"]],
+    ["x", ["x"]],
+    ["x+x", ["x", "x"]],
+    // the char before is the grammar's to rule out, as a number suffix
+    // (rust's `42u8`) is a boundary rule right after a name char
+    ["9in", ["in"]],
+  ])("%j reads keywords %j", (input, expected) => {
+    expect(keywords(input)).toEqual(expected);
+  });
+});
