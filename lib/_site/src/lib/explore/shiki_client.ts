@@ -35,6 +35,7 @@ export const SHIKI_LANG_MAP: Record<string, string | null> = {
   dotenv: "dotenv",
   dockerfile: "dockerfile",
   scss: "scss",
+  less: "less",
 };
 
 let highlighter_promise: Promise<Highlighter> | null = null;

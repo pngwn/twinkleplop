@@ -37,3 +37,20 @@ it("loads SCSS and highlights the SCSS Markdown fence", async () => {
   }
   expect(variables).toContain("$c");
 });
+
+it("loads Less and highlights the Less Markdown fence", async () => {
+  expect(LANGUAGES).toContain("less");
+  const less = (await GRAMMAR_LOADERS.less()) as { tokenize: () => LanguageFn };
+  expect(less.tokenize()("@x: 1;").token_types).toContain("variable");
+
+  const markdown = (await GRAMMAR_LOADERS.markdown()) as { tokenize: () => LanguageFn };
+  const source = "```less\n.a { &:hover { color: @c; } }\n```";
+  const result = markdown.tokenize()(source);
+  const variables = [];
+  for (let i = 0; i < result.tokens.length; i += 3) {
+    if (result.token_types[result.tokens[i]] === "variable") {
+      variables.push(source.slice(result.tokens[i + 1], result.tokens[i + 2]));
+    }
+  }
+  expect(variables).toContain("@c");
+});
