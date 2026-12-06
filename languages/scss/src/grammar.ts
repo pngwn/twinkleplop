@@ -355,7 +355,7 @@ const number_state = (point: GrammarRule[]): GrammarState => ({
     match(DIGIT, TOKENS.number),
     ...point,
     match(EXPONENTS, TOKENS.number),
-    match("%", TOKENS.unit, goto("number_end")),
+    match("%", TOKENS.unit, goto("operand_end")),
     match(["_", LETTER, NON_ASCII], TOKENS.unit, goto("unit")),
     on("\\", goto("unit")),
     on("-", enter("number_minus")),
@@ -689,8 +689,12 @@ export default define_grammar({
     // -----------------------------------------------------------------
     // expressions
     // -----------------------------------------------------------------
-    parens: { rules: [match(")", TOKENS.punctuation, leave()), GIVES_BACK, ...expression(true)] },
-    brackets: { rules: [match("]", TOKENS.punctuation, leave()), GIVES_BACK, ...expression(true)] },
+    parens: {
+      rules: [match(")", TOKENS.punctuation, goto("operand_end")), GIVES_BACK, ...expression(true)],
+    },
+    brackets: {
+      rules: [match("]", TOKENS.punctuation, goto("operand_end")), GIVES_BACK, ...expression(true)],
+    },
     // a loud comment's interpolation also ends at the comment's end
     interpolation: {
       rules: [match("}", TOKENS.punctuation, leave()), on("*/", leave()), ...expression(true)],
@@ -708,7 +712,8 @@ export default define_grammar({
         fallback(leave()),
       ],
     },
-    number_end: { rules: [on("-", enter("operand_minus")), fallback(leave())] },
+    // after a number's `%` or a closing paren or bracket
+    operand_end: { rules: [on("-", enter("operand_minus")), fallback(leave())] },
     // `-` right after a number and before a digit is subtraction, as `1-2` is
     // in the Sass docs, before a name it starts the unit, before anything else
     // it starts what follows
