@@ -64,6 +64,11 @@
  *     it, a deeper nest decides as if the interpolation closed
  *   - a url's `{` and `}` end it, so the statement look-ahead and the url
  *     agree on where a statement ends
+ *   - the statement look-ahead reads a call to `url(` as a url up to the
+ *     sign that makes it a call, and decides a declaration at that sign when
+ *     a `;` comes before it
+ *   - a hex escape in a url ends at its digits, so a space after it makes
+ *     a call
  *   - the indented syntax (.sass) is not read
  */
 import {
