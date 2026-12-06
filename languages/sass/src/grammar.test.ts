@@ -405,6 +405,9 @@ describe("declarations and style rules", () => {
 
   it("reads `!important` over a line end only where `important` follows", () => {
     expect(of_type(".a\n  b: c!\n    important\n  d: e", "keyword")).toEqual(["!", "important"]);
+    for (const word of ["IMPORTANT", "Important"]) {
+      expect(of_type(`.a\n  b: c!\n    ${word}\n  d: e`, "keyword")).toEqual(["!", word]);
+    }
     expect(of_type(".a\n  b: c!\n  d: e", "property")).toEqual(["b", "d"]);
   });
 
