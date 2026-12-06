@@ -545,6 +545,7 @@ describe("linear time", () => {
     long_hack_name: [".x\n  *", "a", ": b\n"],
     long_url: ["$a: url(", "a", ")"],
     long_interpolated_name: [".x\n  ", "#{a}b", ": c\n"],
+    long_nested_interpolated_name: [".x\n  ", "#{a#{b}c}d", ": e\n"],
   };
   // a run of units starts after 300 of them, so a unit that nests is past the
   // first 256 states at every size, and the reads it adds are compared
@@ -651,6 +652,8 @@ describe("a watched run", () => {
     escapes_in_strings_in_name_interpolations: ['.x\n  a#{"', escapes, '"}:b\n'],
     words_in_values: [".x\n  a: b ", "c ", "\n"],
     interpolations_in_names: [".x\n  a", "#{b}c", ":d\n"],
+    nested_interpolations_in_names: [".x\n  a", "#{b#{c}}d", ":e\n"],
+    escapes_in_nested_name_interpolations: [".x\n  a#{b#{", escapes, "}}: c\n"],
     indentation: ["", " ", "a\n"],
     indentation_in_a_comment: ["// a\n", " ", "b\n"],
     blank_lines_in_a_comment: ["  // a\n", "\n   ", "b\n"],

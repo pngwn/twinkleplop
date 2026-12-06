@@ -79,8 +79,8 @@
  *     the lines indented deeper than it
  *   - a tab and a space count alike, as dart-sass counts them; it refuses a
  *     file that mixes them
- *   - the statement look-ahead passes one level of `#{}`, a deeper nest
- *     decides as if the interpolation closed
+ *   - the statement look-ahead passes two levels of `#{}` in a name, a
+ *     deeper nest decides as if the interpolation closed
  *   - a word before a line end inside brackets is not taken for a map key
  *   - a `//` comment line between `!` and `important` ends the statement,
  *     where Sass reads on to `important`
@@ -349,6 +349,38 @@ const comments_in = (name: string): GrammarRule[] => [
 const comment_states = (name: string, fallback_state: string): Record<string, GrammarState> => ({
   [`${name}_comment`]: probe(fallback_state, [on("*/", goto(name))]),
   [`${name}_line`]: probe(fallback_state, [on(LINE_END, goto(name))]),
+});
+
+// the statement look-ahead's interpolation in a name, which goes back in
+// `back` after its `}`. it ends at `*/` too, as a loud comment's does, and
+// passes the comments and strings in it and one interpolation nested in it.
+// `twice` is where `}` and a `}` after it lead, a selector at the top, where
+// a name can not hold `}`
+const interpolation_probe = (
+  name: string,
+  back: string,
+  twice: Partial<GrammarRule> = enter("selector"),
+  nested = true,
+): Record<string, GrammarState> => ({
+  ...escaping(name, "selector", [
+    ...comments_in(name),
+    on("}", goto(`${name}_end`)),
+    on("*/", enter("selector")),
+    ...(nested ? [on("#{", goto(`${name}_nested`))] : []),
+    on('"', goto(`${name}_double_open`)),
+    on("'", goto(`${name}_single_open`)),
+  ]),
+  [`${name}_end`]: then("selector", "}", back, twice),
+  ...comment_states(name, "selector"),
+  ...probe_string(`${name}_double`, "selector", '"', name),
+  ...probe_string(`${name}_single`, "selector", "'", name),
+  ...(nested
+    ? {
+        ...interpolation_probe(`${name}_nested`, name, goto(`${name}_closed`), false),
+        // both interpolations closed, so a third `}` makes a selector
+        [`${name}_closed`]: probe("selector", [on("}", enter("selector")), fallback(goto(back))]),
+      }
+    : {}),
 });
 
 // a word as a keyword, and the same word with a dash after it as a name, as
@@ -797,18 +829,7 @@ export default define_grammar({
       ],
       enter("selector"),
     ),
-    // an interpolation ends at `}`, and at `*/` as a loud comment's does
-    ...escaping("statement_interpolation", "selector", [
-      ...comments_in("statement_interpolation"),
-      on("}", goto("statement_interpolation_end")),
-      on("*/", enter("selector")),
-      on('"', goto("statement_interpolation_double_open")),
-      on("'", goto("statement_interpolation_single_open")),
-    ]),
-    statement_interpolation_end: then("selector", "}", "statement_name", enter("selector")),
-    ...comment_states("statement_interpolation", "selector"),
-    ...probe_string("statement_interpolation_double", "selector", '"', "statement_interpolation"),
-    ...probe_string("statement_interpolation_single", "selector", "'", "statement_interpolation"),
+    ...interpolation_probe("statement_interpolation", "statement_name"),
     statement_gap: probe("selector", [
       on(BLANK),
       on("/*", goto("statement_gap_comment")),
@@ -845,27 +866,7 @@ export default define_grammar({
       ],
       enter("selector"),
     ),
-    ...escaping("custom_probe_interpolation", "selector", [
-      ...comments_in("custom_probe_interpolation"),
-      on("}", goto("custom_probe_interpolation_end")),
-      on("*/", enter("selector")),
-      on('"', goto("custom_probe_interpolation_double_open")),
-      on("'", goto("custom_probe_interpolation_single_open")),
-    ]),
-    custom_probe_interpolation_end: then("selector", "}", "custom_probe", enter("selector")),
-    ...comment_states("custom_probe_interpolation", "selector"),
-    ...probe_string(
-      "custom_probe_interpolation_double",
-      "selector",
-      '"',
-      "custom_probe_interpolation",
-    ),
-    ...probe_string(
-      "custom_probe_interpolation_single",
-      "selector",
-      "'",
-      "custom_probe_interpolation",
-    ),
+    ...interpolation_probe("custom_probe_interpolation", "custom_probe"),
     custom_probe_gap: probe("selector", [
       on(BLANK),
       on("/*", goto("custom_probe_gap_comment")),
