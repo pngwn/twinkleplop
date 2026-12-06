@@ -170,6 +170,27 @@ describe("declarations and style rules", () => {
     expect(of_type(rules, "selector_class")).toEqual([".a", ".b", ".f", ".h", ".i"]);
   });
 
+  // every hack's sign styles as part of the name, `:` too, and spaces or a
+  // comment after it come before the name, so `:--x` is a hacked name and
+  // not a custom property
+  it("styles every property hack's sign as the property", () => {
+    for (const [input, names] of [
+      [".a { :b: c; }", [":b"]],
+      [".a { :--x: y; }", [":--x"]],
+      [".a { #--x: y; }", ["#--x"]],
+      [".a { * b: c; }", ["*", "b"]],
+      [".a { :/**/b: c; }", [":", "b"]],
+      [".a { #{b}: c; }", []],
+    ] as const) {
+      expect([input, of_type(input, "property")]).toEqual([input, names]);
+      expect([input, of_type(input, "css_variable")]).toEqual([input, []]);
+      expect([input, of_type(input, "punctuation")]).toEqual([
+        input,
+        input.includes("#{") ? ["{", "#{", "}:", ";", "}"] : ["{", ":", ";", "}"],
+      ]);
+    }
+  });
+
   it("reads a name that ends the input after its colon as a declaration", () => {
     expect(of_type(".a { color:red", "property")).toEqual(["color"]);
     expect(of_type(".a { div", "selector")).toEqual(["div"]);
