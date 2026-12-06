@@ -24,11 +24,10 @@
  *   - in a block, a name, whitespace without a line end, then `:` is a
  *     declaration, as dart-sass's _declarationOrBuffer decides it: `::`
  *     makes a selector, and so does a name or `#{` right after the colon,
- *     which the indented syntax reads as a pseudo-class. `*`, `.` or `#`
- *     before the name is an old property hack and styles as the property
- *   - the old `:property value` syntax styles as a declaration, unless the
- *     name is a known pseudo-class or pseudo-element (`:hover a`). dart-sass
- *     reads both as selectors
+ *     which the indented syntax reads as a pseudo-class. `*`, `.`, `#` or `:`
+ *     before the name is an old property hack and styles as the property, so
+ *     the old `:property value` syntax reads as a selector, as dart-sass reads
+ *     it
  *   - `ns.$var:` sets a module variable, `$var:` a variable, and in a block
  *     `--name:` a custom property, whose value Sass does not evaluate, so it
  *     has no variables, `$` is plain text and `//` is no comment there
@@ -80,9 +79,6 @@
  *     its own
  *   - a tab and a space count alike, as dart-sass counts them; it refuses a
  *     file that mixes them
- *   - the old syntax decides by the name and what follows it on its line,
- *     so `:hover` followed by a value reads as a selector, and `:font 1px`
- *     with nested properties under it as a declaration
  *   - the statement look-ahead passes one level of `#{}`, a deeper nest
  *     decides as if the interpolation closed
  *   - a word before a line end inside brackets is not taken for a map key
@@ -562,69 +558,6 @@ const selector_parts = (): GrammarRule[] => [
   match("\\", TOKENS.selector, enter("escape_element")),
 ];
 
-// a pseudo-class or pseudo-element that a space and a selector may follow,
-// which keeps `:hover a` a selector where `:color red` sets a property in the
-// old syntax
-const PSEUDO_NAMES = [
-  "active",
-  "after",
-  "any-link",
-  "autofill",
-  "backdrop",
-  "before",
-  "blank",
-  "checked",
-  "current",
-  "default",
-  "defined",
-  "disabled",
-  "empty",
-  "enabled",
-  "first-child",
-  "first-letter",
-  "first-line",
-  "first-of-type",
-  "focus",
-  "focus-visible",
-  "focus-within",
-  "fullscreen",
-  "future",
-  "host",
-  "hover",
-  "in-range",
-  "indeterminate",
-  "invalid",
-  "last-child",
-  "last-of-type",
-  "link",
-  "local-link",
-  "marker",
-  "modal",
-  "only-child",
-  "only-of-type",
-  "optional",
-  "out-of-range",
-  "past",
-  "paused",
-  "picture-in-picture",
-  "placeholder",
-  "placeholder-shown",
-  "playing",
-  "popover-open",
-  "read-only",
-  "read-write",
-  "required",
-  "root",
-  "scope",
-  "selection",
-  "target",
-  "target-within",
-  "user-invalid",
-  "user-valid",
-  "valid",
-  "visited",
-];
-
 const AT_RULES = [
   keyword(["@use", "@forward"], enter("module_start")),
   keyword(["@mixin", "@function"], enter("callable_start")),
@@ -660,8 +593,8 @@ const STATEMENTS = [
   on(["&", "%", "[", ">", "~", "|", ",", DIGIT], enter("selector_probe")),
 ];
 // what may start a selector, or a declaration with a property hack before
-// its name in a block
-const HACKS = ["*", ".", "#"];
+// its name in a block, as dart-sass's _lookingAtPotentialPropertyHack reads it
+const HACKS = ["*", ".", "#", ":"];
 
 // two blanks of indentation, which a sideways move reads past where one
 // blank would be read again in the state it goes to
@@ -777,7 +710,7 @@ export default define_grammar({
     stylesheet: {
       rules: [
         ...STATEMENTS,
-        on([...HACKS, ":", "#{"], enter("selector_probe")),
+        on([...HACKS, "#{"], enter("selector_probe")),
         on(["-", ...START], enter("stylesheet_name")),
       ],
     },
@@ -794,7 +727,6 @@ export default define_grammar({
       rules: [
         ...STATEMENTS,
         on(HACKS, enter("statement_hack")),
-        on(":", enter("old_probe")),
         on("#{", enter("statement_interpolation")),
         on("--", enter("custom_probe")),
         on(["-", ...START], enter("statement_plain_name")),
@@ -820,7 +752,7 @@ export default define_grammar({
     // -----------------------------------------------------------------
     // the statement look-ahead, a declaration or a selector
     // -----------------------------------------------------------------
-    // `*`, `.` or `#` and a name after it, with spaces and comments between
+    // `*`, `.`, `#` or `:` and a name after it, with spaces and comments between
     // them, is a declaration as a name is, as dart-sass's
     // _lookingAtPotentialPropertyHack reads it
     statement_hack: probe("selector", [
@@ -837,27 +769,6 @@ export default define_grammar({
       fallback(enter("selector")),
     ]),
     statement_hack_comment: probe("selector", [on("*/", goto("statement_hack"))]),
-    // `:` is a property hack too, and `:name value` is the old syntax's
-    // declaration, which dart-sass no longer reads. a pseudo-class before a
-    // space keeps it a selector
-    old_probe: probe("selector", [
-      on(":", enter("selector")),
-      { match: PSEUDO_NAMES, boundary: true, ...enter("selector") },
-      on(["-", "_", LETTER, NON_ASCII], goto("old_name")),
-      fallback(goto("statement_hack")),
-    ]),
-    old_name: probe("selector", [
-      on(NAME),
-      on(":", enter("statement_colon")),
-      on(BLANK, goto("old_gap")),
-      fallback(goto("statement_name")),
-    ]),
-    old_gap: probe("selector", [
-      on(BLANK),
-      on(":", enter("statement_colon")),
-      on(["/*", "//", ...LINE_END], enter("selector")),
-      fallback(enter("old_property")),
-    ]),
     // `ns.$var:` sets a module variable, whose namespace is a name, escapes
     // and all, so a hack or an interpolation before `.$` makes no namespace
     ...escaping(
@@ -965,7 +876,7 @@ export default define_grammar({
     property: {
       rules: [
         match("#{", TOKENS.punctuation, goto("property_interpolation")),
-        match([...HACKS, ":"], TOKENS.property, goto("property_hack_gap")),
+        match(HACKS, TOKENS.property, goto("property_hack_gap")),
         fallback(goto("property_name")),
       ],
     },
@@ -987,12 +898,6 @@ export default define_grammar({
       ],
     },
     property_gap: gap("value"),
-    // `:name value`, the old syntax's declaration
-    old_property: { rules: [match(":", TOKENS.punctuation, goto("old_property_name"))] },
-    old_property_name: {
-      rules: [match(NAME, TOKENS.property), fallback(goto("old_property_gap"))],
-    },
-    old_property_gap: { rules: [on(BLANK), fallback(goto("value"))] },
     // a variable's name, and the line ends, spaces and comments before its
     // colon and after it, as dart-sass's variableDeclarationWithoutNamespace
     // reads them

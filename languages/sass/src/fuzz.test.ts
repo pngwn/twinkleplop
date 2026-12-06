@@ -494,7 +494,7 @@ describe("linear time", () => {
     selector_parts: "a.b c#d e:f g::h i>j k+l m~n o[p] &-q %r ",
     selectors_after_commas: ".a,\n",
     declarations: ".a\n  b: c\n  d:e f\n  g :h\n",
-    old_declarations: ".a\n  :b c\n  :hover d\n",
+    colon_hacks: ".a\n  :b c\n  :hover d\n",
     open_interpolations: "#{",
     open_strings: '"a\n',
     comments: "// a\n  b\n/* c\n  d */\n",
@@ -540,7 +540,7 @@ describe("linear time", () => {
     long_indentation_before_comments: ["", " ", "// a\n b\n"],
     long_indentation_after_comments: ["// a\n", " ", "b\n"],
     long_blank_runs_after_comments: ["  // a\n", "\n", "    b\n"],
-    long_old_name: [".x\n  :", "a", " b\n"],
+    long_colon_hack_name: [".x\n  :", "a", " b\n"],
     long_hack_name: [".x\n  *", "a", ": b\n"],
     long_url: ["$a: url(", "a", ")"],
     long_interpolated_name: [".x\n  ", "#{a}b", ": c\n"],
@@ -654,7 +654,7 @@ describe("a watched run", () => {
     indentation_in_a_comment: ["// a\n", " ", "b\n"],
     blank_lines_in_a_comment: ["  // a\n", "\n   ", "b\n"],
     lines_of_a_comment: ["// a", "\n  b", "\n"],
-    old_names: [".x\n  :a", "b", " c\n"],
+    colon_hack_names: [".x\n  :a", "b", " c\n"],
   };
   for (const [name, [before, unit, after]] of Object.entries(statements)) {
     it(`gives the tokens a plain run does on long ${name.replace(/_/g, " ")}`, () => {
