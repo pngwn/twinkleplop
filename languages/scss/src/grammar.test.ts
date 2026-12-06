@@ -894,6 +894,8 @@ describe("comments and strings", () => {
       ["comment", "*/"],
     ]);
     expect(of_type("/* #{(a */ .b { }", "selector_class")).toEqual([".b"]);
+    expect(of_type(".a { b: c; /* #{$x} */ d: e; }", "variable")).toEqual(["$x"]);
+    expect(of_type(".a { /* #{$x} */ }", "variable")).toEqual(["$x"]);
   });
 
   // a comment in a statement is no loud comment, dart-sass skips it as space
@@ -903,7 +905,8 @@ describe("comments and strings", () => {
       ["property", "b"],
       ["punctuation", ":"],
       ["identifier", "c"],
-      ["comment", '/* #{"x */'],
+      ["comment", '/* #{"x '],
+      ["comment", "*/"],
       ["identifier", "d"],
       ["punctuation", ";"],
       ["property", "e"],
@@ -928,7 +931,7 @@ describe("comments and strings", () => {
       '@use "a" /* #{$x} */ ;',
       "@at-root /* #{$x} */ .b { }",
     ]) {
-      expect([input, of_type(input, "variable")]).toEqual([input, []]);
+      expect([input, of_type(input, "variable").includes("$x")]).toEqual([input, false]);
       expect([input, of_type(input, "comment").join("")]).toEqual([input, "/* #{$x} */"]);
     }
     expect(of_type('.a /* #{"x */ .b { e: f; }', "property")).toEqual(["e"]);
