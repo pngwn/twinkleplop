@@ -871,6 +871,20 @@ describe("at-rules", () => {
     expect(of_type("@at-root .a { }", "selector_class")).toEqual([".a"]);
   });
 
+  // the suffix after `#{&}` was a plain selector, where after `&` it is a class
+  it("styles a suffix after `#{&}` as after `&`", () => {
+    expect(pairs(".a { @at-root #{&}__x { } }").slice(3, 8)).toEqual([
+      ["punctuation", "#{"],
+      ["selector", "&"],
+      ["punctuation", "}"],
+      ["selector_class", "__x"],
+      ["punctuation", "{"],
+    ]);
+    expect(of_type(".a { #{ & }-b, #{&}.c { } }", "selector_class")).toEqual(["-b", ".c"]);
+    expect(of_type(".a { #{& + x}-b { } }", "selector_class")).toEqual([]);
+    expect(of_type(".a { #{$p}__x { } }", "selector_class")).toEqual([]);
+  });
+
   it("reads CSS at-rules with Sass expressions in their preludes", () => {
     expect(pairs("@media screen and (min-width: $a + 1px) { }").slice(0, 10)).toEqual([
       ["keyword", "@media"],
