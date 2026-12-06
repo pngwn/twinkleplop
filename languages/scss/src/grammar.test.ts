@@ -225,18 +225,31 @@ describe("declarations and style rules", () => {
     expect(of_type(".a { ns.$y: 2; }", "namespace")).toEqual(["ns"]);
   });
 
-  // a module variable's namespace is a plain name, a statement with a hack,
-  // an interpolation or an escape before `.$` started no namespace, and
-  // looped when the look-ahead decided one
-  it("decides a module variable only after a plain name", () => {
-    for (const statement of [
-      "#a.$b: c;",
-      "*a.$b: c;",
-      "#{a}.$b: c;",
-      "a#{b}.$c: d;",
-      "a\\62.$c: d;",
-    ]) {
+  // a module variable's namespace is a name, a statement with a hack or an
+  // interpolation before `.$` started no namespace, and looped when the
+  // look-ahead decided one
+  it("decides a module variable only after a name", () => {
+    for (const statement of ["#a.$b: c;", "*a.$b: c;", "#{a}.$b: c;", "a#{b}.$c: d;"]) {
       expect(of_type(`.x { ${statement} } .y { e: f }`, "property").at(-1)).toBe("e");
+    }
+  });
+
+  // dart-sass reads a namespace with escapes in it, `\6e s` is `ns`
+  it("reads a module variable whose namespace holds an escape", () => {
+    for (const [namespace, variable] of [
+      ["\\6e s", "$q"],
+      ["n\\s", "$r"],
+      ["a\\62", "$c"],
+      ["-\\61", "$d"],
+    ]) {
+      const statement = `${namespace}.${variable}: 4;`;
+      for (const input of [statement, `.a { ${statement} }`]) {
+        expect([input, of_type(input, "namespace"), of_type(input, "variable")]).toEqual([
+          input,
+          [namespace],
+          [variable],
+        ]);
+      }
     }
   });
 
