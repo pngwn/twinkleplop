@@ -894,6 +894,48 @@ describe("comments and strings", () => {
       ["comment", "*/"],
     ]);
     expect(of_type("/* #{(a */ .b { }", "selector_class")).toEqual([".b"]);
+    expect(of_type(".a { b: c; /* #{$x} */ d: e; }", "variable")).toEqual(["$x"]);
+    expect(of_type(".a { /* #{$x} */ }", "variable")).toEqual(["$x"]);
+  });
+
+  // a comment in a statement is no loud comment, dart-sass skips it as space
+  // and reads no interpolation in it
+  it("reads no interpolation in a comment inside a statement", () => {
+    expect(in_block('b: c /* #{"x */ d; e: f;')).toEqual([
+      ["property", "b"],
+      ["punctuation", ":"],
+      ["identifier", "c"],
+      ["comment", '/* #{"x '],
+      ["comment", "*/"],
+      ["identifier", "d"],
+      ["punctuation", ";"],
+      ["property", "e"],
+      ["punctuation", ":"],
+      ["identifier", "f"],
+      ["punctuation", ";"],
+    ]);
+    for (const input of [
+      ".a { b: c /* #{$x} */ d; }",
+      ".a { --b: c /* #{$x} */ d; }",
+      ".a { b /* #{$x} */ : c; }",
+      ".a { b: c ! /* #{$x} */ important; }",
+      ".a { b: #{c /* #{$x} */ d}; }",
+      '.a { b: "c#{d /* #{$x} */ e}"; }',
+      ".a { @include m(c /* #{$x} */ d); }",
+      "$m: (a: b /* #{$x} */ c);",
+      "$v /* #{$x} */ : 1;",
+      ".a /* #{$x} */ .b { }",
+      "[a /* #{$x} */ ] { }",
+      "@media screen /* #{$x} */ { }",
+      "@if true /* #{$x} */ { }",
+      '@use "a" /* #{$x} */ ;',
+      "@at-root /* #{$x} */ .b { }",
+    ]) {
+      expect([input, of_type(input, "variable").includes("$x")]).toEqual([input, false]);
+      expect([input, of_type(input, "comment").join("")]).toEqual([input, "/* #{$x} */"]);
+    }
+    expect(of_type('.a /* #{"x */ .b { e: f; }', "property")).toEqual(["e"]);
+    expect(of_type('@media screen /* #{"x */ { .a { e: f; } }', "property")).toEqual(["e"]);
   });
 
   it("reads interpolation and CSS escapes in strings, and ends them at the line end", () => {

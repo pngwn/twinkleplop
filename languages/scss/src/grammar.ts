@@ -25,7 +25,9 @@
  *   - `&` styles as selector and a suffix after it (`&-item`, `&__el`) as
  *     class, `%placeholder` as class
  *   - `#{}` reads anywhere in a selector, a name, a property name, a value,
- *     a string, a media query, a url and a loud comment
+ *     a string, a media query, a url and a loud comment, one that starts a
+ *     statement. a comment inside a statement is space to dart-sass, which
+ *     reads no `#{}` in it
  *   - `url(` where a name may start reads as in a value, as dart-sass reads
  *     the selector's text
  *
@@ -359,6 +361,9 @@ const dashed = (words: string[]) => words.map((word) => `${word}-`);
 const LINE_COMMENT = match("//", TOKENS.comment, enter("line_comment"));
 const BLOCK_COMMENT = match("/*", TOKENS.comment, enter("block_comment"));
 const COMMENTS = [LINE_COMMENT, BLOCK_COMMENT];
+// a comment that starts a statement is a loud comment, which dart-sass's
+// _loudComment reads interpolation in
+const LOUD_COMMENT = match("/*", TOKENS.comment, enter("loud_comment"));
 const STRINGS = [
   match('"', TOKENS.string, enter("string_double")),
   match("'", TOKENS.string, enter("string_single")),
@@ -566,7 +571,8 @@ const AT_RULES = [
 // what the top level and a block share
 const STATEMENTS = [
   on(SPACE),
-  ...COMMENTS,
+  LINE_COMMENT,
+  LOUD_COMMENT,
   match("{", TOKENS.punctuation, enter("block")),
   match(";", TOKENS.punctuation),
   ...STRINGS,
@@ -1337,6 +1343,9 @@ export default define_grammar({
     // -----------------------------------------------------------------
     line_comment: { rules: [on(LINE_END, leave()), fallback({ token: TOKENS.comment })] },
     block_comment: {
+      rules: [match("*/", TOKENS.comment, leave()), fallback({ token: TOKENS.comment })],
+    },
+    loud_comment: {
       rules: [
         match("*/", TOKENS.comment, leave()),
         match("#{", TOKENS.punctuation, enter("interpolation")),

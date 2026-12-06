@@ -207,21 +207,50 @@ function url_at(input: string, at: number): boolean | null {
   return url_end(input, at) === -2 ? null : true;
 }
 
+// what may start a statement, which the grammar reads on in a state of its
+// own up to the statement's end
+const STATEMENT_START = /[\w\-\u0080-\uffff$@&%[>+~|,*.#:\\]/;
+
 // comments, strings, interpolations and urls as dart-sass reads them, or null
 // for input the reference does not know, for input without `--`, whose
 // contents Sass reads raw. a `\` escapes the character after it in code, and a
 // `*/` unwinds the interpolations a loud comment holds, as the grammar's nests
-// give it back
+// give it back. a comment that starts a statement is loud and reads `#{}`, one
+// inside a statement does not. the reference does not know a comment with `#{`
+// in it inside a statement Sass rejects, one that starts with a sign that
+// starts none, or a variable with no colon after it
 function reference_extents(input: string) {
   const out = new Array<string>(input.length).fill("code");
-  type Frame = "comment" | "interpolation" | '"' | "'";
+  type Frame = "comment" | "loud" | "interpolation" | '"' | "'";
   const stack: Frame[] = [];
   let i = 0;
+  // the statement's first character at the top, and its text so far
+  let first = "";
+  let statement = "";
   const top = () => stack[stack.length - 1];
   const in_code = () => stack.length === 0 || top() === "interpolation";
+  const at_top = (text: string) => {
+    if (stack.length !== 0) return;
+    if (text === "{" || text === "}" || text === ";") {
+      first = "";
+      statement = "";
+    } else {
+      if (first === "") first = text[0];
+      statement += text;
+    }
+  };
+  const odd = () =>
+    !STATEMENT_START.test(first) ||
+    ((first === "$" || statement.includes(".$")) && !statement.includes(":"));
   while (i < input.length) {
     const frame = top();
     if (frame === "comment") {
+      if (input.startsWith("*/", i)) {
+        out[i++] = "comment";
+        out[i++] = "comment";
+        stack.pop();
+      } else out[i++] = "comment";
+    } else if (frame === "loud") {
       if (input.startsWith("*/", i)) {
         out[i++] = "comment";
         out[i++] = "comment";
@@ -254,12 +283,14 @@ function reference_extents(input: string) {
     } else if (in_code()) {
       if (input[i] === "\\") {
         // an escape, the character after it starts nothing
+        at_top("\\");
         i += i + 1 < input.length && !at_line_end(input, i + 1) ? 2 : 1;
       } else if (input.startsWith("*/", i) && frame === "interpolation") {
         // the nests unwind to the comment or string that holds them
         while (top() === "interpolation") stack.pop();
-        if (stack.length === 0) i++;
+        if (stack.length === 0) at_top(input[i++]);
       } else if (input.startsWith("url(", i)) {
+        at_top("url(");
         const url = url_at(input, i);
         if (url === null) return null;
         const end = url ? url_end(input, i) : -1;
@@ -272,19 +303,30 @@ function reference_extents(input: string) {
       } else if (input.startsWith("//", i)) {
         while (i < input.length && !at_line_end(input, i)) out[i++] = "comment";
       } else if (input.startsWith("/*", i)) {
+        const loud = stack.length === 0 && first === "";
+        if (!loud && stack.length === 0 && odd()) {
+          const end = input.indexOf("*/", i + 2);
+          if (input.slice(i + 2, end < 0 ? input.length : end).includes("#{")) return null;
+        }
         out[i++] = "comment";
         out[i++] = "comment";
-        stack.push("comment");
+        stack.push(loud ? "loud" : "comment");
       } else if (input.startsWith("#{", i)) {
+        at_top("#{");
         i += 2;
         stack.push("interpolation");
       } else if (input[i] === "}" && frame === "interpolation") {
         i++;
         stack.pop();
+        at_top("#{}");
       } else if (input[i] === '"' || input[i] === "'") {
+        at_top(input[i]);
         out[i] = "string";
         stack.push(input[i++] as Frame);
-      } else i++;
+      } else {
+        if (!SPACE_CHARS.includes(input[i])) at_top(input[i]);
+        i++;
+      }
     }
   }
   return out;
