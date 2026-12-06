@@ -439,7 +439,7 @@ const probe_string = (
   fallback_state: string,
   quote: string,
   back: string,
-  interpolation?: string,
+  interpolation?: string | Partial<GrammarRule>,
 ): Record<string, GrammarState> => ({
   ...escaping(
     name,
@@ -447,7 +447,9 @@ const probe_string = (
     [
       on(quote, goto(`${name}_close`)),
       on(LINE_END, goto(back)),
-      ...(interpolation ? [on("#{", goto(interpolation))] : []),
+      ...(interpolation === undefined
+        ? []
+        : [on("#{", typeof interpolation === "string" ? goto(interpolation) : interpolation)]),
     ],
     goto(name),
   ),
@@ -1134,9 +1136,10 @@ export default define_grammar({
     ]),
     // a url in the interpolation has its own look-ahead, so this one stops
     // there, and a url holding one reads as a url
-    url_probe_interpolation: probe("url_literal", [
+    ...escaping("url_probe_interpolation", "url_literal", [
       ...comments_in("url_probe_interpolation"),
       on("}", goto("url_probe_interpolation_end")),
+      on("*/", goto("url_contents")),
       on(URL_OPENERS, enter("url_literal")),
       on('"', goto("url_probe_interpolation_double_open")),
       on("'", goto("url_probe_interpolation_single_open")),
@@ -1148,12 +1151,14 @@ export default define_grammar({
       "url_literal",
       '"',
       "url_probe_interpolation",
+      enter("url_literal"),
     ),
     ...probe_string(
       "url_probe_interpolation_single",
       "url_literal",
       "'",
       "url_probe_interpolation",
+      enter("url_literal"),
     ),
     url_gap: probe("url_literal", [
       on(SPACE),
