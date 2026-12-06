@@ -40,6 +40,9 @@ describe("a marker inside a // comment", () => {
     ["a(); // keep[!add] this", "a(); // keep this"],
     ["a(); // keep[!add]this", "a(); // keep this"],
     ["a(); //[!add] keep", "a(); // keep"],
+    ["a(); // café[!add]ünd", "a(); // café ünd"],
+    ["a(); // 😀[!add]x", "a(); // 😀x"],
+    ["a(); // keep,[!add]this", "a(); // keep,this"],
   ])("%j shows %j", (input, expected) => {
     expect(shown(input)).toBe(expected);
   });
@@ -63,7 +66,10 @@ describe("a marker inside a block comment", () => {
   test.each([
     ["a(); /* keep [!add] this */", "a(); /* keep this */"],
     ["f(a /* [!add] */, 2)", "f(a , 2)"],
-    ["f(a,/*[!add]*/2)", "f(a, 2)"],
+    ["f(a,/*[!add]*/2)", "f(a,2)"],
+    ["a(/*[!hl]*/)", "a()"],
+    ["a(/* [!hl] */)", "a()"],
+    ["a(/*[!hl]*/b)", "a(b)"],
     ["f(a /* [!add] */ , 2)", "f(a , 2)"],
     ["/* [!add] */ f()", "f()"],
     ["  /* [!add] */ f()", "  f()"],
