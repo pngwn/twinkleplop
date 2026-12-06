@@ -42,6 +42,13 @@ describe("SCSS grammar", () => {
     });
   }
 
+  // its own escape states, so loading scss compiles no other grammar and a
+  // change to another grammar leaves scss as it is
+  it("depends on core alone", () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(test_dir, "..", "package.json"), "utf8"));
+    expect(Object.keys(pkg.dependencies)).toEqual(["@twinkleplop/core"]);
+  });
+
   it("renders html through language()", () => {
     expect(language()("$x: 1;")).toContain('<span class="tok variable">$x</span>');
   });
@@ -889,6 +896,13 @@ describe("comments and strings", () => {
       ["string_escape", '\\"\\41 '],
       ["string", 'd"'],
       ["punctuation", ";"],
+    ]);
+    // a hex escape takes six digits at most and one space after them
+    expect(of_type('$a: "\\1234567 \\41\tb\\\nc\\\\";', "string_escape")).toEqual([
+      "\\123456",
+      "\\41\t",
+      "\\\n",
+      "\\\\",
     ]);
     expect(pairs("$a: 'b\n$c: 1;").slice(2)).toEqual([
       ["string", "'b"],
