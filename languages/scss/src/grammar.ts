@@ -691,6 +691,7 @@ export default define_grammar({
       on(SPACE),
       on("/*", goto("if_end_comment")),
       on("//", goto("if_end_line")),
+      on("@elseif", goto("if_end_else")),
       on("@else", goto("if_end_else")),
       fallback(goto("if_end_loud")),
     ]),
