@@ -1146,7 +1146,7 @@ export const test = [
 		"match": ":"
 	},
 	{
-		"type": "identifier",
+		"type": "namespace",
 		"start": 728,
 		"end": 738,
 		"match": "#namespace"

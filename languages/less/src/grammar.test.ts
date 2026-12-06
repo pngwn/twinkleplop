@@ -381,7 +381,7 @@ describe("mixins", () => {
       "punctuation",
       "variable",
       "punctuation",
-      "identifier",
+      "namespace",
       "function",
       "punctuation",
       "property",

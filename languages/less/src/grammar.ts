@@ -840,9 +840,9 @@ export default define_grammar({
     },
     // `#` and 3, 4, 6 or 8 hex digits not followed by a name or `.`, `#` or
     // `[` is a color, as less.js's color reads it. each digit adds a state,
-    // eight at most
+    // eight at most. a name after `#` before `.`, `(` or `>` is a mixin call
     ...(() => {
-      const BREAKS = [
+      const NAME_BUT_HEX = [
         "_",
         range([
           ["g", "z"],
@@ -851,27 +851,46 @@ export default define_grammar({
         NON_ASCII,
         "\\",
         ".",
-        "#",
-        "[",
       ];
       const decide = (digits: number) =>
         [3, 4, 6, 8].includes(digits) ? "hash_color" : "hash_word";
       const states: Record<string, GrammarState> = {
         hash: probe("hash_word", [
           on(HEX, enter("hash_1")),
-          on(BREAKS, enter("hash_word")),
+          on(NAME_BUT_HEX, goto("hash_call")),
           fallback(enter("hash_word")),
         ]),
       };
       for (let digits = 1; digits <= 8; digits++) {
         states[`hash_${digits}`] = probe(decide(digits), [
           on(HEX, enter(digits < 8 ? `hash_${digits + 1}` : "hash_word")),
-          on(BREAKS, enter("hash_word")),
+          on(NAME_BUT_HEX, goto("hash_call")),
+          on(["#", "["], enter("hash_word")),
           fallback(enter(decide(digits))),
         ]);
       }
       return states;
     })(),
+    ...escaping("hash_call", "hash_word", [
+      on(NAME),
+      on([".", "("], enter("value_call")),
+      on(SPACE, goto("hash_call_gap")),
+      fallback(enter("hash_word")),
+    ]),
+    hash_call_gap: probe("hash_word", [
+      on(SPACE),
+      on(">", enter("value_call")),
+      fallback(enter("hash_word")),
+    ]),
+    // the names of a mixin call in a value, its arguments read as the value's
+    value_call: {
+      rules: [
+        on(SPACE),
+        on([".", "#"], enter("call_part")),
+        match(">", TOKENS.operator),
+        fallback(leave()),
+      ],
+    },
     hash_color: { rules: [match("#", TOKENS.number, goto("hex_color"))] },
     hex_color: { rules: [match(HEX, TOKENS.number), fallback(leave())] },
     hash_word: { rules: [match("#", TOKENS.identifier, goto("hash_name"))] },
