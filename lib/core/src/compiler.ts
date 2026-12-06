@@ -288,6 +288,8 @@ export function compile(grammar: Grammar): CompiledGrammar {
   const fallback_seal_flags = new Uint8Array(state_names.length);
 
   const keywords = new Map();
+  // the tokenizer only reads a pattern's codes, so states share them
+  const codes_of = new Map<string, Uint16Array>();
   const patterns = new Map(); // state -> char -> Array<{codes, length, rule_idx}>
   // state -> flat [start, end, rule_idx] triples covering codepoints >= 128.
   // see add_non_ascii for why these are ranges and not per-codepoint entries.
@@ -321,8 +323,8 @@ export function compile(grammar: Grammar): CompiledGrammar {
     }
 
     // build per state buckets for multi char patterns
-    const state_buckets: (PatternInfo[] | null)[] = Array(128);
-    for (let i = 0; i < 128; i++) state_buckets[i] = null;
+    // made on the first multi char pattern, most states have none
+    let state_buckets: (PatternInfo[] | null)[] | null = null;
 
     state.rules!.forEach((rule, rule_idx) => {
       let next_state = 65535;
@@ -519,9 +521,13 @@ export function compile(grammar: Grammar): CompiledGrammar {
               const first_char = match.charCodeAt(0);
               if (first_char < 128) {
                 // store pattern
-                const codes = new Uint16Array(match.length);
-                for (let i = 0; i < match.length; i++) {
-                  codes[i] = match.charCodeAt(i);
+                let codes = codes_of.get(match);
+                if (codes === undefined) {
+                  codes = new Uint16Array(match.length);
+                  for (let i = 0; i < match.length; i++) {
+                    codes[i] = match.charCodeAt(i);
+                  }
+                  codes_of.set(match, codes);
                 }
 
                 const info: PatternInfo = {
@@ -533,6 +539,10 @@ export function compile(grammar: Grammar): CompiledGrammar {
                 };
 
                 // add to the appropriate bucket
+                if (state_buckets === null) {
+                  state_buckets = Array(128);
+                  for (let i = 0; i < 128; i++) state_buckets[i] = null;
+                }
                 if (!state_buckets[first_char]) {
                   state_buckets[first_char] = [];
                 }
@@ -594,15 +604,13 @@ export function compile(grammar: Grammar): CompiledGrammar {
     });
 
     // sort each bucket by descending length to enable first fit longest match
-    let has_any = false;
-    for (let i = 0; i < 128; i++) {
-      const bucket = state_buckets[i];
-      if (bucket !== null) {
-        if (bucket.length > 1) sort_by_length_desc(bucket);
-        has_any = true;
+    if (state_buckets !== null) {
+      for (let i = 0; i < 128; i++) {
+        const bucket = state_buckets[i];
+        if (bucket !== null && bucket.length > 1) sort_by_length_desc(bucket);
       }
+      patterns.set(state_id, state_buckets);
     }
-    if (has_any) patterns.set(state_id, state_buckets);
   });
 
   // build a compact probe mask for hot path lookup
