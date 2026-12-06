@@ -553,6 +553,10 @@ describe("linear time", () => {
     urls_after_interpolated_names: ["x {", "#{a}:url(//x);", "}"],
     urls_after_interpolations_after_colons: ["x {", "b:#{a}url(//x);", "}"],
     calls_after_semicolons_in_urls: ["x { a:b ", ';$c"b:url(', "}"],
+    comment_ends_in_interpolated_names: ["x {", "#{a(*/{'", "}"],
+    comment_ends_in_interpolated_names_with_escapes: ["x {", '#{*a:*/\\"{', "}"],
+    comment_ends_in_value_interpolations: ["x {", "a:#{b(*/{'", "}"],
+    comment_ends_in_string_interpolations: ["x {", 'a:b "#{c(*/"{\'', "}"],
   };
   // a run of units starts after 300 of them, so a unit that nests is past the
   // first 256 states at every size, and the reads it adds are compared
