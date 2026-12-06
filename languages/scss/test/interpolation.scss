@@ -1,0 +1,26 @@
+$prefix: "bs";
+$side: top;
+$query: "(min-width: 768px)";
+
+.btn-#{$prefix} {
+  margin-#{$side}: 0;
+  #{$side}: 1px;
+  border-#{$side}-width: 2px;
+  --#{$prefix}-gap: #{$spacer * 2};
+  --#{$prefix}-font: "Inter", sans-serif;
+  width: calc(100% - #{$side-width});
+  background-image: url("#{$path}/bg.png");
+  mask: url(#{$path}/mask.svg) no-repeat;
+  content: "#{$prefix}-#{"nested #{$side}"}";
+}
+
+#{$selector}:hover,
+.a#{&}__b {
+  color: red;
+}
+
+@media #{$query} and (max-width: #{$max - 1px}) {
+  .x { display: none; }
+}
+
+/* compiled at #{$build-time} */

@@ -1,0 +1,483 @@
+import { describe, it, expect, test } from "vitest";
+import { verify } from "@twinkleplop/core/compile";
+import { raw_grammar, language, tokenize } from "./index.js";
+import fs from "node:fs";
+import path from "node:path";
+
+const test_dir = path.join(import.meta.dirname, "..", "test");
+const snapshots = import.meta.glob("../test/*.output.js", { eager: true }) as Record<
+  string,
+  { test: { type: string; start: number; end: number; match: string }[] }
+>;
+
+const read = tokenize();
+
+function get_tokens(input: string) {
+  const result = read(input);
+  const tokens = [];
+  for (let i = 0; i < result.tokens.length; i += 3) {
+    const type = result.token_types[result.tokens[i]];
+    const start = result.tokens[i + 1];
+    const end = result.tokens[i + 2];
+    tokens.push({ type, start, end, match: input.slice(start, end) });
+  }
+  return tokens;
+}
+const pairs = (input: string) => get_tokens(input).map((t) => [t.type, t.match]);
+const of_type = (input: string, type: string) =>
+  get_tokens(input)
+    .filter((t) => t.type === type)
+    .map((t) => t.match);
+// what a block reads `body` as
+const in_block = (body: string) => pairs(`.a { ${body} }`).slice(2, -1);
+
+describe("SCSS grammar", () => {
+  test("verify", () => expect(verify(raw_grammar)).toEqual([]));
+
+  for (const file of fs.readdirSync(test_dir).filter((f) => f.endsWith(".scss"))) {
+    it(`tokenizes ${file}`, () => {
+      const input = fs.readFileSync(path.join(test_dir, file), "utf8");
+      const base = file.slice(0, file.lastIndexOf("."));
+      expect(get_tokens(input)).toEqual(snapshots[`../test/${base}.output.js`].test);
+    });
+  }
+
+  it("renders html through language()", () => {
+    expect(language()("$x: 1;")).toContain('<span class="tok variable">$x</span>');
+  });
+});
+
+describe("declarations and style rules", () => {
+  it("reads a name and a colon with space after it as a declaration", () => {
+    expect(in_block("color: red;")).toEqual([
+      ["property", "color"],
+      ["punctuation", ":"],
+      ["identifier", "red"],
+      ["punctuation", ";"],
+    ]);
+    expect(of_type(".a { color : red }", "property")).toEqual(["color"]);
+    expect(of_type(".a { color:/* c */red }", "property")).toEqual(["color"]);
+  });
+
+  // dart-sass's _declarationOrBuffer: an identifier right after the colon
+  // leaves it to what ends the statement
+  it("reads `name:ident` as a selector before `{` and a declaration before `;` or `}`", () => {
+    expect(in_block("a:hover { b: c }").slice(0, 3)).toEqual([
+      ["selector", "a"],
+      ["selector_pseudo", ":hover"],
+      ["punctuation", "{"],
+    ]);
+    expect(in_block("color:red;")).toEqual([
+      ["property", "color"],
+      ["punctuation", ":"],
+      ["identifier", "red"],
+      ["punctuation", ";"],
+    ]);
+    expect(of_type(".a { color:red }", "property")).toEqual(["color"]);
+    expect(of_type(".a { a:not(.b), c:#{$d} { e: f } }", "selector")).toEqual(["a", "c"]);
+    expect(of_type(".a { color:#{$c}; }", "property")).toEqual(["color"]);
+    expect(of_type(".a { a:-moz-any(b) { c: d } }", "selector")).toEqual(["a", "b"]);
+  });
+
+  it("reads `::` as a selector and a colon before a number or sign as a declaration", () => {
+    expect(of_type(".a { b::before { c: d } }", "selector_pseudo")).toEqual(["::before"]);
+    expect(of_type(".a { margin:-1px; padding:0 }", "property")).toEqual(["margin", "padding"]);
+  });
+
+  it("decides past strings, comments and interpolation after the colon", () => {
+    expect(of_type('.a { a:b "{" c { d: e } }', "selector")).toEqual(["a", "c"]);
+    expect(of_type(".a { content:attr(x) '}'; }", "property")).toEqual(["content"]);
+    expect(of_type(".a { a:b /* ; */ c { d: e } }", "selector")).toEqual(["a", "c"]);
+    expect(of_type('.a { a:b #{"}"} { d: e } }', "selector")).toEqual(["a"]);
+  });
+
+  it("reads a name that ends the input after its colon as a declaration", () => {
+    expect(of_type(".a { color:red", "property")).toEqual(["color"]);
+    expect(of_type(".a { div", "selector")).toEqual(["div"]);
+  });
+
+  it("reads a name followed by anything but a colon as a selector", () => {
+    expect(of_type(".a { div p { } ul > li { } }", "selector")).toEqual(["div", "p", "ul", "li"]);
+  });
+
+  it("reads an interpolated name as a property or a selector", () => {
+    expect(in_block("margin-#{$side}: 0;")).toEqual([
+      ["property", "margin-"],
+      ["punctuation", "#{"],
+      ["variable", "$side"],
+      ["punctuation", "}:"],
+      ["number", "0"],
+      ["punctuation", ";"],
+    ]);
+    expect(of_type(".a { #{$p}-top: 1px; }", "property")).toEqual(["-top"]);
+    expect(of_type('.a { #{"a"}: 1px; }', "property")).toEqual([]);
+    expect(of_type(".a { #{$sel} b { } }", "selector")).toEqual(["b"]);
+  });
+
+  it("opens nested properties after a declaration's value", () => {
+    expect(of_type(".a { font: { family: x; size: 1px } }", "property")).toEqual([
+      "font",
+      "family",
+      "size",
+    ]);
+    expect(of_type(".a { font: 12px { weight: bold } }", "property")).toEqual(["font", "weight"]);
+  });
+
+  it("reads the top level as style rules, as dart-sass does", () => {
+    expect(of_type("a:b; c { }", "selector")).toEqual(["a", "c"]);
+    expect(of_type("a:b; c { }", "property")).toEqual([]);
+  });
+
+  it("reads variables, module variables and their flags", () => {
+    expect(pairs("$x: 1 !default; ns.$y: 2 !global;")).toEqual([
+      ["variable", "$x"],
+      ["punctuation", ":"],
+      ["number", "1"],
+      ["keyword", "!default"],
+      ["punctuation", ";"],
+      ["namespace", "ns"],
+      ["punctuation", "."],
+      ["variable", "$y"],
+      ["punctuation", ":"],
+      ["number", "2"],
+      ["keyword", "!global"],
+      ["punctuation", ";"],
+    ]);
+    expect(of_type(".a { ns.$y: 2; }", "namespace")).toEqual(["ns"]);
+  });
+
+  // Sass keeps a custom property's value as written, but for interpolation
+  it("keeps a custom property's value free of variables and silent comments", () => {
+    expect(in_block("--x: $y // z;")).toEqual([
+      ["css_variable", "--x"],
+      ["punctuation", ":"],
+      ["identifier", "y"],
+      ["operator", "//"],
+      ["identifier", "z"],
+      ["punctuation", ";"],
+    ]);
+    expect(of_type(".a { --x: { a: b; c: d }; e: f }", "property")).toEqual(["a", "c", "e"]);
+    expect(of_type(".a { --#{$p}-x: #{$v}; }", "variable")).toEqual(["$p", "$v"]);
+  });
+});
+
+describe("selectors", () => {
+  it("styles the parent selector and the suffix after it", () => {
+    expect(pairs("&-item &__el &.a &:hover")).toEqual([
+      ["selector", "&"],
+      ["selector_class", "-item"],
+      ["selector", "&"],
+      ["selector_class", "__el"],
+      ["selector", "&"],
+      ["selector_class", ".a"],
+      ["selector", "&"],
+      ["selector_pseudo", ":hover"],
+    ]);
+  });
+
+  it("styles placeholders as classes and reads @extend's selector", () => {
+    expect(pairs("@extend %ph !optional;")).toEqual([
+      ["keyword", "@extend"],
+      ["selector_class", "%ph"],
+      ["keyword", "!optional"],
+      ["punctuation", ";"],
+    ]);
+  });
+
+  it("reads escapes in names", () => {
+    expect(of_type(".md\\:flex .w-1\\/2 #a\\.b { }", "selector_class")).toEqual([
+      ".md\\:flex",
+      ".w-1\\/2",
+    ]);
+    expect(of_type('.a\\"b { c: "d" }', "string")).toEqual(['"d"']);
+  });
+
+  it("reads pseudo-class arguments and attributes", () => {
+    expect(pairs('li:not(.a, [b="c"]):nth-child(2n+1)')).toEqual([
+      ["selector", "li"],
+      ["selector_pseudo", ":not"],
+      ["punctuation", "("],
+      ["selector_class", ".a"],
+      ["punctuation", ","],
+      ["punctuation", "["],
+      ["attribute", "b"],
+      ["operator", "="],
+      ["string", '"c"'],
+      ["punctuation", "])"],
+      ["selector_pseudo", ":nth-child"],
+      ["punctuation", "("],
+      ["number", "2"],
+      ["unit", "n"],
+      ["operator", "+"],
+      ["number", "1"],
+      ["punctuation", ")"],
+    ]);
+  });
+
+  it("reads interpolation in every part of a selector", () => {
+    expect(of_type(".a-#{$b} #c-#{$d}:#{$e} [#{$f}] #{$g} { }", "variable")).toEqual([
+      "$b",
+      "$d",
+      "$e",
+      "$f",
+      "$g",
+    ]);
+  });
+});
+
+describe("expressions", () => {
+  it("styles functions, module members and map keys", () => {
+    expect(pairs("$a: math.div(1px, 2) map.$x (key: 1, 'k': 2);")).toEqual([
+      ["variable", "$a"],
+      ["punctuation", ":"],
+      ["namespace", "math"],
+      ["punctuation", "."],
+      ["function", "div"],
+      ["punctuation", "("],
+      ["number", "1"],
+      ["unit", "px"],
+      ["punctuation", ","],
+      ["number", "2"],
+      ["punctuation", ")"],
+      ["namespace", "map"],
+      ["punctuation", "."],
+      ["variable", "$x"],
+      ["punctuation", "("],
+      ["property", "key"],
+      ["punctuation", ":"],
+      ["number", "1"],
+      ["punctuation", ","],
+      ["string", "'k'"],
+      ["punctuation", ":"],
+      ["number", "2"],
+      ["punctuation", ");"],
+    ]);
+  });
+
+  it("reads Sass's literals and operators", () => {
+    expect(pairs("$a: true false null and or not == != <= >= % ...;").slice(2, -1)).toEqual([
+      ["boolean", "true"],
+      ["boolean", "false"],
+      ["constant", "null"],
+      ["keyword", "and"],
+      ["keyword", "or"],
+      ["keyword", "not"],
+      ["operator", "=="],
+      ["operator", "!="],
+      ["operator", "<="],
+      ["operator", ">="],
+      ["operator", "%"],
+      ["operator", "..."],
+    ]);
+  });
+
+  it("reads a keyword with a dash after it as a name", () => {
+    expect(of_type(".a { cursor: not-allowed; b: true-ish; }", "identifier")).toEqual([
+      "not-allowed",
+      "true-ish",
+    ]);
+  });
+
+  it("reads numbers, units, colors and signs", () => {
+    expect(pairs("$a: 1.5em .5 12% 1e3 #fff -1px -$b -moz-x --c 1 - 2;").slice(2, -1)).toEqual([
+      ["number", "1.5"],
+      ["unit", "em"],
+      ["number", ".5"],
+      ["number", "12"],
+      ["unit", "%"],
+      ["number", "1"],
+      ["number", "e3"],
+      ["number", "#fff"],
+      ["number", "-1"],
+      ["unit", "px"],
+      ["operator", "-"],
+      ["variable", "$b"],
+      ["identifier", "-moz-x"],
+      ["css_variable", "--c"],
+      ["number", "1"],
+      ["operator", "-"],
+      ["number", "2"],
+    ]);
+  });
+
+  // dart-sass's _tryUrlContents
+  it("reads url() with url contents as one string, else as a call", () => {
+    expect(pairs("$a: url(data:a;b) url('c') url($d) url(e f);").slice(2)).toEqual([
+      ["function", "url"],
+      ["punctuation", "("],
+      ["string", "data:a;b"],
+      ["punctuation", ")"],
+      ["function", "url"],
+      ["punctuation", "("],
+      ["string", "'c'"],
+      ["punctuation", ")"],
+      ["function", "url"],
+      ["punctuation", "("],
+      ["variable", "$d"],
+      ["punctuation", ")"],
+      ["function", "url"],
+      ["punctuation", "("],
+      ["identifier", "e"],
+      ["identifier", "f"],
+      ["punctuation", ");"],
+    ]);
+    expect(of_type("$a: url(#{$b}/c.png);", "string")).toEqual(["/c.png"]);
+  });
+
+  it("gives a statement's end back from an unclosed paren or bracket", () => {
+    expect(of_type(".a { b: c(d; e: f; g: [h }\n.i { }", "property")).toEqual(["b", "e", "g"]);
+    expect(of_type(".a { b: c(d }\n.i { }", "selector_class")).toEqual([".a", ".i"]);
+  });
+});
+
+describe("at-rules", () => {
+  it("reads @use and @forward", () => {
+    expect(pairs('@use "a" as b with ($c: 1);')).toEqual([
+      ["keyword", "@use"],
+      ["string", '"a"'],
+      ["keyword", "as"],
+      ["namespace", "b"],
+      ["keyword", "with"],
+      ["punctuation", "("],
+      ["variable", "$c"],
+      ["punctuation", ":"],
+      ["number", "1"],
+      ["punctuation", ");"],
+    ]);
+    expect(pairs('@forward "a" as b-* show c, $d;')).toEqual([
+      ["keyword", "@forward"],
+      ["string", '"a"'],
+      ["keyword", "as"],
+      ["namespace", "b-"],
+      ["operator", "*"],
+      ["keyword", "show"],
+      ["function", "c"],
+      ["punctuation", ","],
+      ["variable", "$d"],
+      ["punctuation", ";"],
+    ]);
+    expect(of_type('@use "a" as *;', "operator")).toEqual(["*"]);
+  });
+
+  it("reads mixins, includes, content blocks and functions", () => {
+    expect(pairs("@include ns.m(1) using ($x) { a: $x; }")).toEqual([
+      ["keyword", "@include"],
+      ["namespace", "ns"],
+      ["punctuation", "."],
+      ["function", "m"],
+      ["punctuation", "("],
+      ["number", "1"],
+      ["punctuation", ")"],
+      ["keyword", "using"],
+      ["punctuation", "("],
+      ["variable", "$x"],
+      ["punctuation", ")"],
+      ["punctuation", "{"],
+      ["property", "a"],
+      ["punctuation", ":"],
+      ["variable", "$x"],
+      ["punctuation", ";"],
+      ["punctuation", "}"],
+    ]);
+    expect(of_type("@mixin m($a: 1, $b...) { @content($a); }", "function")).toEqual(["m"]);
+    expect(of_type("@function f() { @return 1; }", "keyword")).toEqual(["@function", "@return"]);
+    expect(of_type("@include m;", "function")).toEqual(["m"]);
+  });
+
+  it("reads control flow", () => {
+    expect(of_type("@if $a { } @else if $b { } @else { }", "keyword")).toEqual([
+      "@if",
+      "@else",
+      "if",
+      "@else",
+    ]);
+    expect(
+      of_type(
+        "@each $k, $v in $m { } @for $i from 1 through 3 { } @for $j from 0 to 2 { }",
+        "keyword",
+      ),
+    ).toEqual(["@each", "in", "@for", "from", "through", "@for", "from", "to"]);
+    expect(of_type("@while $i > 0 { .a-#{$i} { b: c } }", "property")).toEqual(["b"]);
+    expect(of_type(".a { b: linear-gradient(to right, red, blue); }", "keyword")).toEqual([]);
+  });
+
+  it("reads @debug, @warn, @error and @at-root", () => {
+    expect(of_type('@debug 1; @warn "a"; @error "b #{$c}";', "keyword")).toEqual([
+      "@debug",
+      "@warn",
+      "@error",
+    ]);
+    expect(pairs("@at-root (without: media) { }").slice(0, 6)).toEqual([
+      ["keyword", "@at-root"],
+      ["punctuation", "("],
+      ["property", "without"],
+      ["punctuation", ":"],
+      ["identifier", "media"],
+      ["punctuation", ")"],
+    ]);
+    expect(of_type("@at-root .a { }", "selector_class")).toEqual([".a"]);
+  });
+
+  it("reads CSS at-rules with Sass expressions in their preludes", () => {
+    expect(pairs("@media screen and (min-width: $a + 1px) { }").slice(0, 10)).toEqual([
+      ["keyword", "@media"],
+      ["keyword", "screen"],
+      ["keyword", "and"],
+      ["punctuation", "("],
+      ["property", "min-width"],
+      ["punctuation", ":"],
+      ["variable", "$a"],
+      ["operator", "+"],
+      ["number", "1"],
+      ["unit", "px"],
+    ]);
+    expect(of_type("@media #{$q} { }", "variable")).toEqual(["$q"]);
+    expect(of_type("@keyframes spin { from { a: b } 50% { c: d } }", "property")).toEqual([
+      "a",
+      "c",
+    ]);
+  });
+});
+
+describe("comments and strings", () => {
+  it("ends a silent comment at the line end", () => {
+    expect(pairs("// a\r\n$b: 1;").slice(0, 2)).toEqual([
+      ["comment", "// a"],
+      ["variable", "$b"],
+    ]);
+  });
+
+  // a loud comment is copied to the CSS, so Sass evaluates interpolation in it
+  it("reads interpolation in a loud comment, and ends it at the comment's end", () => {
+    expect(pairs("/* a #{$b} c */")).toEqual([
+      ["comment", "/* a "],
+      ["punctuation", "#{"],
+      ["variable", "$b"],
+      ["punctuation", "}"],
+      ["comment", " c "],
+      ["comment", "*/"],
+    ]);
+    expect(of_type("/* #{(a */ .b { }", "selector_class")).toEqual([".b"]);
+  });
+
+  it("reads interpolation and CSS escapes in strings, and ends them at the line end", () => {
+    expect(pairs('$a: "b#{$c}\\"\\41 d";')).toEqual([
+      ["variable", "$a"],
+      ["punctuation", ":"],
+      ["string", '"b'],
+      ["punctuation", "#{"],
+      ["variable", "$c"],
+      ["punctuation", "}"],
+      ["string_escape", '\\"\\41 '],
+      ["string", 'd"'],
+      ["punctuation", ";"],
+    ]);
+    expect(pairs("$a: 'b\n$c: 1;").slice(2)).toEqual([
+      ["string", "'b"],
+      ["variable", "$c"],
+      ["punctuation", ":"],
+      ["number", "1"],
+      ["punctuation", ";"],
+    ]);
+  });
+});

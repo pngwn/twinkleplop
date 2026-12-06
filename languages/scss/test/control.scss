@@ -1,0 +1,32 @@
+@each $name, $size in $breakpoints {
+  .container-#{$name} {
+    max-width: $size;
+  }
+}
+
+@for $i from 1 through 12 {
+  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
+}
+
+@for $i from 0 to 3 {
+  .mt-#{$i} { margin-top: $i * .25rem; }
+}
+
+$i: 6;
+@while $i > 0 {
+  .item-#{$i} { width: 2em * $i; }
+  $i: $i - 2;
+}
+
+@mixin theme($theme: light) {
+  @if $theme == dark and not $enable-shadows {
+    background: #000;
+  } @else if $theme == light or $theme == null {
+    background: #fff;
+  } @else {
+    @warn "Unknown theme #{$theme}";
+  }
+}
+
+@debug "spacer is #{$spacer}";
+@debug math.div(10px, 3);

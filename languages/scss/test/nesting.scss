@@ -1,0 +1,63 @@
+%card-base {
+  border: 1px solid rgba(#000, .125);
+  border-radius: .25rem;
+}
+
+.card {
+  @extend %card-base;
+  padding: $spacer * 2;
+
+  &-header {
+    font-weight: bold;
+  }
+
+  &__body,
+  &__footer {
+    margin: 0 auto;
+  }
+
+  &:hover,
+  &.is-active {
+    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
+  }
+
+  a:hover {
+    text-decoration: underline;
+  }
+
+  > .title + p ~ span {
+    color: inherit;
+  }
+
+  input[type="checkbox"]:checked::after,
+  li:nth-child(2n + 1):not(.skip) {
+    content: "\2713";
+  }
+
+  .theme-dark & {
+    background: #222;
+  }
+
+  font: {
+    family: $font-stack;
+    size: 1.25rem;
+  }
+
+  @at-root .card-group {
+    display: flex;
+  }
+
+  @at-root (without: media) {
+    color: red;
+  }
+
+  @include respond(md) {
+    padding: $spacer * 3;
+  }
+
+  @include button-variant(#fff) using ($bg) {
+    border-color: darken($bg, 10%);
+  }
+}
+
+a{color:red;b:hover{x:y}}

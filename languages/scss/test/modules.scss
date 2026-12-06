@@ -1,0 +1,46 @@
+// Theme tokens, loaded once and shared by every component.
+@use "sass:math";
+@use "sass:map";
+@use "config/colors" as c;
+@use "config/type" as * with (
+  $base-size: 16px,
+  $scale: 1.25 !default
+);
+@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
+@forward "src/buttons" show button-size, $button-radius;
+
+$spacer: 1rem !default;
+$breakpoints: (
+  "sm": 576px,
+  "md": 768px,
+  lg: 992px,
+  xl: (min: 1200px, max: null),
+) !default;
+$enable-shadows: false !global;
+$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
+$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
+c.$primary: #0d6efd;
+
+@function rem($px, $base: 16px) {
+  @if math.unit($px) != "px" {
+    @error "Expected px, got #{math.unit($px)}.";
+  }
+  @return math.div($px, $base) * 1rem;
+}
+
+@function breakpoint($name) {
+  $value: map.get($breakpoints, $name);
+  @return if($value == null, 0, $value);
+}
+
+@mixin respond($name) {
+  @media (min-width: breakpoint($name)) {
+    @content;
+  }
+}
+
+@mixin button-variant($bg, $color: white, $args...) {
+  background: $bg;
+  color: $color;
+  @content ($bg);
+}

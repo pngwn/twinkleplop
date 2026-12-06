@@ -217,6 +217,15 @@ importers:
         specifier: workspace:*
         version: link:../../lib/core
 
+  languages/scss:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+      '@twinkleplop/css':
+        specifier: workspace:*
+        version: link:../css
+
   languages/shellsession:
     dependencies:
       '@twinkleplop/bash':

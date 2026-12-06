@@ -1,0 +1,752 @@
+/*
+ * scope, SCSS as dart-sass reads it, following the Sass docs and the sass
+ * spec where they decide a case
+ *
+ * statements
+ *   - the top level reads as a style rule body, so a snippet of declarations
+ *     highlights. valid Sass has no declarations there, and every valid top
+ *     level statement reads as dart-sass reads it
+ *   - in a block, a name followed by `:` is a declaration, as dart-sass's
+ *     _declarationOrBuffer decides it: `::` makes a selector, space or a
+ *     comment after the colon makes a declaration, and when an identifier or
+ *     `#{` follows the colon with no space, the first `{` makes a selector
+ *     and the first `;` or `}` (or the end) a declaration. a name followed by
+ *     anything but `:` is a selector
+ *   - `ns.$var:` sets a module variable, `$var:` a variable, `--name:` a
+ *     custom property, whose value Sass does not evaluate, so it has no
+ *     variables and `//` is no comment there
+ *   - a declaration value followed by `{` opens nested properties
+ *
+ * selectors
+ *   - `&` styles as selector and a suffix after it (`&-item`, `&__el`) as
+ *     class, `%placeholder` as class
+ *   - `#{}` reads anywhere in a selector, a name, a property name, a value,
+ *     a string, a media query, a url and a loud comment
+ *
+ * expressions
+ *   - a name before `(` styles as function, a name before `.` and a name or
+ *     `$` as namespace (`math.div`, `map.$x`), a name before `:` as property
+ *     (map keys and media features)
+ *   - `true` and `false` are booleans, `null` a constant, `and`, `or` and
+ *     `not` keywords, as are `!default`, `!global`, `!important` and
+ *     `!optional`
+ *   - `url(` with contents a url may hold reads as one string, as dart-sass's
+ *     _tryUrlContents reads it, else as a function call
+ *   - strings end at their quote or the line end, escapes are CSS's
+ *
+ * at-rules
+ *   - `@use` and `@forward` style `as`, `with`, `show` and `hide` as keywords,
+ *     the name after `as` as namespace and members as functions
+ *   - `@mixin`, `@function` and `@include` style the name as function, the
+ *     namespace of an included mixin as namespace, and `using` as keyword
+ *   - `@if`, `@else if`, `@while`, `@return`, `@debug`, `@warn`, `@error` and
+ *     `@content` read an expression, `@each` and `@for` too, with `in`,
+ *     `from`, `through` and `to` as keywords
+ *   - `@extend` and `@at-root` read a selector, other at-rules a CSS prelude
+ *     with words as keywords, as the css grammar styles them
+ *
+ * look-ahead
+ *   - probe states read on from where they start and decide at the first
+ *     character that can, the state they pick reads the same text again, so
+ *     each character is read at most twice. a probe moves on one character
+ *     with a push, as a sideways move on one character does not consume it,
+ *     and never pops: core resets the stack when the probe decides
+ *
+ * limitations
+ *   - the statement look-ahead passes one level of `#{}` and the strings in
+ *     it, a deeper nest decides as if the interpolation closed
+ *   - a url's `{` and `}` end it, so the statement look-ahead and the url
+ *     agree on where a statement ends
+ *   - core's state stack holds 256 states, past that a pop lands in no
+ *     defined state, which core reads with the start state's character table,
+ *     and the start goes to the block, so the text after reads as statements
+ *   - the indented syntax (.sass) is not read
+ */
+import {
+  ALNUM,
+  DIGIT,
+  HEX,
+  LETTER,
+  enter,
+  fallback,
+  goto,
+  keyword,
+  leave,
+  match,
+  on,
+  range,
+  type GrammarRule,
+  type GrammarState,
+} from "@twinkleplop/core";
+import * as TOKENS from "@twinkleplop/core/tokens";
+import { define_grammar } from "@twinkleplop/core/compile";
+import { raw_grammar as css } from "@twinkleplop/css";
+
+const BLANK = [" ", "\t"];
+const LINE_END = ["\n", "\r", "\f"];
+const SPACE = [...BLANK, ...LINE_END];
+const NON_ASCII = range([[128, 65535]]);
+const START = ["_", LETTER, NON_ASCII];
+const NAME = ["_", "-", ALNUM, NON_ASCII];
+const DECIMALS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => `.${d}`);
+const EXPONENTS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"].flatMap((d) =>
+  ["e", "E", "e-", "E-", "e+", "E+"].map((e) => `${e}${d}`),
+);
+
+// CSS's escapes, a hex run of up to six digits and one space, or any one
+// character, shared with the css grammar
+const ESCAPES: Record<string, GrammarState> = Object.fromEntries(
+  Object.entries(css.states).filter(([name]) => name.startsWith("esc_")),
+);
+
+// `\` and the character after it, which a look-ahead reads as one step, so an
+// escaped character decides nothing
+const ESCAPE_PAIRS = [
+  "\t",
+  ...Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)),
+].map((c) => `\\${c}`);
+// `\` escapes the character after it in code, as css-syntax reads it in a
+// name, so a quote or a comment after it starts nothing
+const escape = (token: string) => match("\\", token, enter(`escape_${token}`));
+const ESCAPED: string[] = [
+  TOKENS.selector,
+  TOKENS.selector_class,
+  TOKENS.selector_id,
+  TOKENS.selector_pseudo,
+  TOKENS.attribute,
+  TOKENS.property,
+  TOKENS.css_variable,
+  TOKENS.variable,
+  TOKENS.identifier,
+  TOKENS.function,
+  TOKENS.namespace,
+  TOKENS.keyword,
+  TOKENS.string,
+];
+// a line end is no escape, the `\` stands alone
+const ESCAPE_STATES: Record<string, GrammarState> = Object.fromEntries(
+  ESCAPED.map((token) => [
+    `escape_${token}`,
+    { rules: [on(LINE_END, leave()), fallback({ token, exit: true })] },
+  ]),
+);
+
+const probe = (fallback_state: string, rules: GrammarRule[]): GrammarState => ({
+  mode: "probe",
+  fallback: fallback_state,
+  rules,
+});
+
+// a word as a keyword, and the same word with a dash after it as a name, as
+// core's word boundary lets a dash follow
+const dashed = (words: string[]) => words.map((word) => `${word}-`);
+
+const LINE_COMMENT = match("//", TOKENS.comment, enter("line_comment"));
+const BLOCK_COMMENT = match("/*", TOKENS.comment, enter("block_comment"));
+const COMMENTS = [LINE_COMMENT, BLOCK_COMMENT];
+const STRINGS = [
+  match('"', TOKENS.string, enter("string_double")),
+  match("'", TOKENS.string, enter("string_single")),
+];
+const INTERPOLATION = match("#{", TOKENS.punctuation, enter("interpolation"));
+const URL = on("url(", enter("url_probe"));
+const NUMBERS = [
+  match(DIGIT, TOKENS.number, enter("number")),
+  match(DECIMALS, TOKENS.number, enter("number")),
+];
+
+const VALUE_WORDS = ["true", "false", "null", "and", "or", "not"];
+const LOOP_WORDS = ["in", "from", "through", "to"];
+
+// SassScript, `sass` false for a custom property's value, which Sass keeps
+// as written but for interpolation
+const expression = (sass: boolean, words: GrammarRule[] = []): GrammarRule[] => [
+  on(SPACE),
+  ...(sass ? COMMENTS : [BLOCK_COMMENT]),
+  ...STRINGS,
+  INTERPOLATION,
+  ...(sass ? [match("$", TOKENS.variable, enter("variable_ref"))] : []),
+  match(["==", "!=", "<=", ">=", "..."], TOKENS.operator),
+  match("!", TOKENS.keyword, enter("flag")),
+  match("#", TOKENS.number, enter("hex_color")),
+  URL,
+  ...words,
+  keyword(["true", "false"], {}, TOKENS.boolean),
+  keyword(["null"], {}, TOKENS.constant),
+  keyword(["and", "or", "not"]),
+  on(dashed(VALUE_WORDS), enter("word_probe")),
+  on(START, enter("word_probe")),
+  on("-", enter("minus_probe")),
+  ...NUMBERS,
+  match("(", TOKENS.punctuation, enter(sass ? "parens" : "custom_parens")),
+  match("[", TOKENS.punctuation, enter(sass ? "brackets" : "custom_brackets")),
+  match([")", "]", ",", ":", "."], TOKENS.punctuation),
+  match(["+", "*", "/", "%", "<", ">", "="], TOKENS.operator),
+  match("&", TOKENS.selector),
+  escape(TOKENS.identifier),
+];
+
+// the rules a block and a prelude end with
+const ENDS_IN_BLOCK = [
+  match("{", TOKENS.punctuation, goto("block")),
+  match(";", TOKENS.punctuation, leave()),
+  on("}", leave()),
+];
+// a nest gives the end of its statement back to the statement, and the end
+// of a loud comment back to the comment, when an interpolation in it holds
+// the nest
+const GIVES_BACK = on([";", "{", "}", "*/"], leave());
+
+const selector_parts = (): GrammarRule[] => [
+  on(SPACE),
+  ...COMMENTS,
+  ...STRINGS,
+  INTERPOLATION,
+  match("&", TOKENS.selector, enter("parent_suffix")),
+  match([".", "%"], TOKENS.selector_class, enter("class_name")),
+  match("#", TOKENS.selector_id, enter("id_name")),
+  match(["::", ":"], TOKENS.selector_pseudo, enter("pseudo_name")),
+  match("[", TOKENS.punctuation, enter("attribute")),
+  match([">", "+", "~", "|"], TOKENS.operator),
+  match(",", TOKENS.punctuation),
+  match("*", TOKENS.selector),
+  match("!", TOKENS.keyword, enter("flag")),
+  match(DIGIT, TOKENS.number, enter("number")),
+  match(["-", ...START], TOKENS.selector, enter("element_name")),
+  escape(TOKENS.selector),
+];
+
+const name_state = (token: string): GrammarState => ({
+  rules: [match(NAME, token), INTERPOLATION, escape(token), fallback(leave())],
+});
+// a name with no interpolation, in an expression
+const word_state = (token: string): GrammarState => ({
+  rules: [match(NAME, token), escape(token), fallback(leave())],
+});
+
+const string_body = (quote: string): GrammarState => ({
+  rules: [
+    match("\\\r\n", TOKENS.string_escape),
+    match("\\", TOKENS.string_escape, enter("esc_start")),
+    match(quote, TOKENS.string, leave()),
+    match("#{", TOKENS.punctuation, enter("interpolation")),
+    on(LINE_END, leave()),
+    fallback({ token: TOKENS.string }),
+  ],
+});
+
+// the statement look-ahead's string in an interpolation, in a string or in the
+// text after a colon: a quote closes it and moves back with a push, a line end
+// ends it as the string state ends it
+const probe_string = (
+  fallback_state: string,
+  quote: string,
+  back: string,
+  interpolation?: string,
+): GrammarState =>
+  probe(fallback_state, [
+    on(["\\\\", `\\${quote}`, "\\\r\n", "\\\n", "\\\r", "\\\f"]),
+    on(quote, enter(back)),
+    on(LINE_END, goto(back)),
+    ...(interpolation ? [on("#{", goto(interpolation))] : []),
+  ]);
+
+// one character at a time, so the digits after the point join the number
+const number_state = (point: GrammarRule[]): GrammarState => ({
+  rules: [
+    match(DIGIT, TOKENS.number),
+    ...point,
+    match(EXPONENTS, TOKENS.number),
+    match("%", TOKENS.unit, leave()),
+    match(LETTER, TOKENS.unit, goto("unit")),
+    fallback(leave()),
+  ],
+});
+
+// a declaration's name, and the spaces and comments between it and its colon
+const declared_name = (token: string, gap_state: string): GrammarState => ({
+  rules: [match(NAME, token), INTERPOLATION, escape(token), fallback(goto(gap_state))],
+});
+
+const gap = (value_state: string): GrammarState => ({
+  rules: [
+    on(SPACE),
+    ...COMMENTS,
+    match(":", TOKENS.punctuation, goto(value_state)),
+    fallback(leave()),
+  ],
+});
+
+const AT_RULES = [
+  keyword(["@use", "@forward"], enter("module_prelude")),
+  keyword(["@mixin", "@function"], enter("callable_prelude")),
+  keyword(["@include"], enter("include_prelude")),
+  keyword(
+    ["@if", "@elseif", "@while", "@return", "@debug", "@warn", "@error", "@content"],
+    enter("value"),
+  ),
+  keyword(["@else"], enter("else_prelude")),
+  keyword(["@each", "@for"], enter("loop_prelude")),
+  keyword(["@extend"], enter("selector")),
+  keyword(["@at-root"], enter("at_root_prelude")),
+  match("@", TOKENS.keyword, enter("at_name")),
+];
+
+// what the top level and a block share
+const STATEMENTS = [
+  on(SPACE),
+  ...COMMENTS,
+  match("}", TOKENS.punctuation, leave()),
+  match("{", TOKENS.punctuation, enter("block")),
+  match(";", TOKENS.punctuation),
+  ...STRINGS,
+  ...AT_RULES,
+  match("$", TOKENS.variable, enter("variable_name")),
+  match("--", TOKENS.css_variable, enter("custom_name")),
+  on(
+    [".", "#", "&", "%", ":", "[", "*", ">", "+", "~", "|", ",", "\\", DIGIT],
+    enter("selector_probe"),
+  ),
+];
+
+export default define_grammar({
+  name: "scss",
+  states: {
+    // a pop past core's 256 states lands in no defined state, which core
+    // reads with this state's character table, so it goes on at the top level
+    start: { rules: [fallback(goto("stylesheet"))] },
+
+    // the top level holds style rules, not declarations, as dart-sass reads
+    // it (_variableDeclarationOrStyleRule), so it looks ahead no further than
+    // a name. a pop past the state stack lands here, so the text after it
+    // reads in linear time. at the top `}` has nothing to close, and core
+    // leaves an empty stack as it is
+    stylesheet: {
+      rules: [
+        ...STATEMENTS,
+        // a closer pops, so a pop past the state stack gets back to the
+        // states below it
+        match([")", "]"], TOKENS.punctuation, leave()),
+        on("#{", enter("selector_probe")),
+        on(["-", ...START], enter("stylesheet_name")),
+      ],
+    },
+    // `ns.$var:` sets a module variable, any other name starts a selector
+    stylesheet_name: probe("selector", [
+      on(NAME),
+      on(ESCAPE_PAIRS),
+      on(".$", enter("module_variable")),
+      fallback(enter("selector")),
+    ]),
+
+    // a block, where a statement is a declaration or a style rule
+    block: {
+      rules: [
+        ...STATEMENTS,
+        on("#{", enter("statement_interpolation")),
+        on(["-", ...START], enter("statement_name")),
+      ],
+    },
+
+    // -----------------------------------------------------------------
+    // the statement look-ahead, a declaration or a selector
+    // -----------------------------------------------------------------
+    selector_probe: probe("selector", [fallback(enter("selector"))]),
+    statement_name: probe("selector", [
+      on(NAME),
+      on(ESCAPE_PAIRS),
+      on("#{", goto("statement_interpolation")),
+      on(".$", enter("module_variable")),
+      on(SPACE, goto("statement_gap")),
+      on("/*", goto("statement_gap_comment")),
+      on("//", goto("statement_gap_line")),
+      on("::", enter("selector")),
+      on(":", enter("statement_colon")),
+      fallback(enter("selector")),
+    ]),
+    statement_interpolation: probe("selector", [
+      on(ESCAPE_PAIRS),
+      on("}", enter("statement_name")),
+      on('"', enter("statement_interpolation_double")),
+      on("'", enter("statement_interpolation_single")),
+    ]),
+    statement_interpolation_double: probe_string("selector", '"', "statement_interpolation"),
+    statement_interpolation_single: probe_string("selector", "'", "statement_interpolation"),
+    statement_gap: probe("selector", [
+      on(SPACE),
+      on("/*", goto("statement_gap_comment")),
+      on("//", goto("statement_gap_line")),
+      on("::", enter("selector")),
+      on(":", enter("statement_colon")),
+      fallback(enter("selector")),
+    ]),
+    statement_gap_comment: probe("selector", [on("*/", goto("statement_gap"))]),
+    statement_gap_line: probe("selector", [on(LINE_END, goto("statement_gap"))]),
+    // after the colon: space or a comment makes a declaration, an identifier
+    // or `#{` with no space before it leaves it to the first `{`, `;` or `}`
+    statement_colon: probe("property", [
+      on(["_", LETTER, NON_ASCII, "\\"], goto("statement_value")),
+      on("#{", goto("statement_value_interpolation")),
+      on("-", enter("statement_colon_dash")),
+      fallback(enter("property")),
+    ]),
+    statement_colon_dash: probe("property", [
+      on(["-", "_", LETTER, NON_ASCII, "\\"], goto("statement_value")),
+      on("#{", goto("statement_value_interpolation")),
+      fallback(enter("property")),
+    ]),
+    statement_value: probe("property", [
+      on(ESCAPE_PAIRS),
+      on("{", enter("selector")),
+      on([";", "}"], enter("property")),
+      on('"', enter("statement_value_double")),
+      on("'", enter("statement_value_single")),
+      on("/*", goto("statement_value_comment")),
+      on("//", goto("statement_value_line")),
+      on("#{", goto("statement_value_interpolation")),
+    ]),
+    statement_value_double: probe_string(
+      "property",
+      '"',
+      "statement_value",
+      "statement_value_double_interpolation",
+    ),
+    statement_value_single: probe_string(
+      "property",
+      "'",
+      "statement_value",
+      "statement_value_single_interpolation",
+    ),
+    statement_value_double_interpolation: probe("property", [
+      on("}", enter("statement_value_double")),
+    ]),
+    statement_value_single_interpolation: probe("property", [
+      on("}", enter("statement_value_single")),
+    ]),
+    statement_value_comment: probe("property", [on("*/", goto("statement_value"))]),
+    statement_value_line: probe("property", [on(LINE_END, goto("statement_value"))]),
+    statement_value_interpolation: probe("property", [
+      on(ESCAPE_PAIRS),
+      on("}", enter("statement_value")),
+      on('"', enter("statement_value_interpolation_double")),
+      on("'", enter("statement_value_interpolation_single")),
+    ]),
+    statement_value_interpolation_double: probe_string(
+      "property",
+      '"',
+      "statement_value_interpolation",
+    ),
+    statement_value_interpolation_single: probe_string(
+      "property",
+      "'",
+      "statement_value_interpolation",
+    ),
+
+    // -----------------------------------------------------------------
+    // declarations
+    // -----------------------------------------------------------------
+    property: declared_name(TOKENS.property, "property_gap"),
+    property_gap: gap("value"),
+    variable_name: {
+      rules: [
+        match(NAME, TOKENS.variable),
+        escape(TOKENS.variable),
+        fallback(goto("variable_gap")),
+      ],
+    },
+    variable_gap: gap("value"),
+    custom_name: declared_name(TOKENS.css_variable, "custom_gap"),
+    custom_gap: gap("custom_value"),
+    module_variable: {
+      rules: [
+        match(NAME, TOKENS.namespace),
+        match(".", TOKENS.punctuation),
+        match("$", TOKENS.variable, goto("variable_name")),
+        fallback(leave()),
+      ],
+    },
+    value: { rules: [...ENDS_IN_BLOCK, ...expression(true)] },
+    custom_value: {
+      rules: [
+        match(";", TOKENS.punctuation, leave()),
+        on("}", leave()),
+        match("{", TOKENS.punctuation, enter("custom_braces")),
+        ...expression(false),
+      ],
+    },
+    custom_braces: {
+      rules: [
+        match("}", TOKENS.punctuation, leave()),
+        match("{", TOKENS.punctuation, enter("custom_braces")),
+        ...expression(false),
+      ],
+    },
+    custom_parens: {
+      rules: [match(")", TOKENS.punctuation, leave()), GIVES_BACK, ...expression(false)],
+    },
+    custom_brackets: {
+      rules: [match("]", TOKENS.punctuation, leave()), GIVES_BACK, ...expression(false)],
+    },
+
+    // -----------------------------------------------------------------
+    // expressions
+    // -----------------------------------------------------------------
+    parens: { rules: [match(")", TOKENS.punctuation, leave()), GIVES_BACK, ...expression(true)] },
+    brackets: { rules: [match("]", TOKENS.punctuation, leave()), GIVES_BACK, ...expression(true)] },
+    // a loud comment's interpolation also ends at the comment's end
+    interpolation: {
+      rules: [match("}", TOKENS.punctuation, leave()), on("*/", leave()), ...expression(true)],
+    },
+    variable_ref: word_state(TOKENS.variable),
+    flag: { rules: [match(LETTER, TOKENS.keyword), fallback(leave())] },
+    hex_color: { rules: [match(HEX, TOKENS.number), fallback(leave())] },
+    number: number_state([match(".", TOKENS.number, goto("fraction"))]),
+    fraction: number_state([]),
+    unit: { rules: [match(LETTER, TOKENS.unit), fallback(leave())] },
+
+    // a name in an expression: function before `(`, namespace before `.` and
+    // a name, property before `:`
+    word_probe: probe("word_plain", [
+      on(NAME),
+      on(ESCAPE_PAIRS),
+      on("(", enter("word_function")),
+      on(".", enter("word_dot")),
+      on(SPACE, goto("word_gap")),
+      on(":", enter("word_key")),
+      fallback(enter("word_plain")),
+    ]),
+    word_dot: probe("word_plain", [
+      on(["$", "_", LETTER, NON_ASCII], enter("word_namespace")),
+      fallback(enter("word_plain")),
+    ]),
+    word_gap: probe("word_plain", [
+      on(SPACE),
+      on(":", enter("word_key")),
+      fallback(enter("word_plain")),
+    ]),
+    word_function: word_state(TOKENS.function),
+    word_namespace: word_state(TOKENS.namespace),
+    word_key: word_state(TOKENS.property),
+    word_plain: word_state(TOKENS.identifier),
+
+    // `-` before a digit is a sign, before `-` a custom property name, before
+    // a name part of it, else an operator
+    minus_probe: probe("minus_operator", [
+      on([DIGIT, ...DECIMALS], enter("negative_number")),
+      on("-", enter("dashed_name")),
+      on(["_", LETTER, NON_ASCII, "\\"], goto("word_probe")),
+      fallback(enter("minus_operator")),
+    ]),
+    negative_number: { rules: [match("-", TOKENS.number, goto("number"))] },
+    minus_operator: { rules: [match("-", TOKENS.operator, leave())] },
+    dashed_name: name_state(TOKENS.css_variable),
+
+    // `url(` with contents a url may hold is a url, else a function call
+    url_probe: probe("url_literal", [
+      on(ESCAPE_PAIRS),
+      on(SPACE, goto("url_gap")),
+      on(")", enter("url_literal")),
+      on(["{", "}"], enter("url_literal")),
+      on("#{", goto("url_probe_interpolation")),
+      on(['"', "'", "$", "(", "#"], enter("word_function")),
+    ]),
+    url_probe_interpolation: probe("url_literal", [on("}", enter("url_probe"))]),
+    url_gap: probe("url_literal", [
+      on(SPACE),
+      on(")", enter("url_literal")),
+      fallback(enter("word_function")),
+    ]),
+    url_literal: {
+      rules: [
+        match("url", TOKENS.function),
+        match("(", TOKENS.punctuation, goto("url_body")),
+        fallback(leave()),
+      ],
+    },
+    url_body: {
+      rules: [
+        match(")", TOKENS.punctuation, leave()),
+        match("#{", TOKENS.punctuation, enter("interpolation")),
+        escape(TOKENS.string),
+        on(["{", "}"], leave()),
+        on(SPACE),
+        fallback({ token: TOKENS.string }),
+      ],
+    },
+
+    // -----------------------------------------------------------------
+    // selectors
+    // -----------------------------------------------------------------
+    selector: { rules: [...ENDS_IN_BLOCK, ...selector_parts()] },
+    pseudo_args: {
+      rules: [
+        match(")", TOKENS.punctuation, leave()),
+        match("(", TOKENS.punctuation, enter("pseudo_args")),
+        GIVES_BACK,
+        match(["-", "+"], TOKENS.operator),
+        ...selector_parts(),
+      ],
+    },
+    parent_suffix: word_state(TOKENS.selector_class),
+    class_name: name_state(TOKENS.selector_class),
+    id_name: name_state(TOKENS.selector_id),
+    element_name: name_state(TOKENS.selector),
+    pseudo_name: {
+      rules: [
+        match(NAME, TOKENS.selector_pseudo),
+        INTERPOLATION,
+        escape(TOKENS.selector_pseudo),
+        match("(", TOKENS.punctuation, goto("pseudo_args")),
+        fallback(leave()),
+      ],
+    },
+    attribute: {
+      rules: [
+        match("]", TOKENS.punctuation, leave()),
+        GIVES_BACK,
+        on(SPACE),
+        ...COMMENTS,
+        ...STRINGS,
+        INTERPOLATION,
+        match(["~=", "|=", "^=", "$=", "*=", "="], TOKENS.operator),
+        match(NAME, TOKENS.attribute),
+        escape(TOKENS.attribute),
+      ],
+    },
+
+    // -----------------------------------------------------------------
+    // at-rules
+    // -----------------------------------------------------------------
+    module_prelude: {
+      rules: [
+        match(";", TOKENS.punctuation, leave()),
+        on(["{", "}"], leave()),
+        on(SPACE),
+        ...COMMENTS,
+        ...STRINGS,
+        INTERPOLATION,
+        escape(TOKENS.function),
+        keyword(["as"], enter("as_gap")),
+        keyword(["with", "show", "hide"]),
+        match(dashed(["as", "with", "show", "hide"]), TOKENS.function, enter("word_function")),
+        match("(", TOKENS.punctuation, enter("parens")),
+        match("$", TOKENS.variable, enter("variable_ref")),
+        match(["-", ...START], TOKENS.function, enter("word_function")),
+        match(",", TOKENS.punctuation),
+      ],
+    },
+    as_gap: {
+      rules: [
+        on(SPACE),
+        ...COMMENTS,
+        match("*", TOKENS.operator, leave()),
+        match(["-", ...START], TOKENS.namespace, goto("as_name")),
+        fallback(leave()),
+      ],
+    },
+    as_name: {
+      rules: [
+        match(NAME, TOKENS.namespace),
+        escape(TOKENS.namespace),
+        match("*", TOKENS.operator, leave()),
+        fallback(leave()),
+      ],
+    },
+    callable_prelude: {
+      rules: [
+        ...ENDS_IN_BLOCK,
+        on(SPACE),
+        ...COMMENTS,
+        ...STRINGS,
+        INTERPOLATION,
+        escape(TOKENS.function),
+        match("(", TOKENS.punctuation, enter("parens")),
+        match(["-", ...START], TOKENS.function, enter("word_function")),
+      ],
+    },
+    include_prelude: {
+      rules: [
+        ...ENDS_IN_BLOCK,
+        on(SPACE),
+        ...COMMENTS,
+        ...STRINGS,
+        INTERPOLATION,
+        escape(TOKENS.function),
+        match("(", TOKENS.punctuation, enter("parens")),
+        keyword(["using"]),
+        match(".", TOKENS.punctuation),
+        on(["-", ...START], enter("include_probe")),
+      ],
+    },
+    // an included mixin's name, or the namespace before it
+    include_probe: probe("word_function", [
+      on(NAME),
+      on(ESCAPE_PAIRS),
+      on(".", enter("word_namespace")),
+      fallback(enter("word_function")),
+    ]),
+    else_prelude: {
+      rules: [
+        ...ENDS_IN_BLOCK,
+        on(SPACE),
+        ...COMMENTS,
+        keyword(["if"], goto("value")),
+        fallback(goto("value")),
+      ],
+    },
+    loop_prelude: {
+      rules: [
+        ...ENDS_IN_BLOCK,
+        ...expression(true, [keyword(LOOP_WORDS), on(dashed(LOOP_WORDS), enter("word_probe"))]),
+      ],
+    },
+    at_root_prelude: {
+      rules: [
+        ...ENDS_IN_BLOCK,
+        on(SPACE),
+        ...COMMENTS,
+        match("(", TOKENS.punctuation, enter("parens")),
+        fallback(goto("selector")),
+      ],
+    },
+    // CSS at-rules and unknown ones, words style as keywords as in css
+    at_name: {
+      rules: [match(NAME, TOKENS.keyword), escape(TOKENS.keyword), fallback(goto("prelude"))],
+    },
+    prelude: {
+      rules: [
+        ...ENDS_IN_BLOCK,
+        on(SPACE),
+        ...COMMENTS,
+        ...STRINGS,
+        INTERPOLATION,
+        match("$", TOKENS.variable, enter("variable_ref")),
+        URL,
+        ...NUMBERS,
+        match(["-", ...START], TOKENS.keyword, enter("prelude_word")),
+        match("(", TOKENS.punctuation, enter("parens")),
+        match("!", TOKENS.keyword, enter("flag")),
+        match([",", ":", "."], TOKENS.punctuation),
+        match(["<", ">", "=", "+", "*", "/"], TOKENS.operator),
+        escape(TOKENS.keyword),
+      ],
+    },
+    prelude_word: name_state(TOKENS.keyword),
+
+    // -----------------------------------------------------------------
+    // comments and strings
+    // -----------------------------------------------------------------
+    line_comment: { rules: [on(LINE_END, leave()), fallback({ token: TOKENS.comment })] },
+    block_comment: {
+      rules: [
+        match("*/", TOKENS.comment, leave()),
+        match("#{", TOKENS.punctuation, enter("interpolation")),
+        fallback({ token: TOKENS.comment }),
+      ],
+    },
+    string_double: string_body('"'),
+    string_single: string_body("'"),
+    ...ESCAPES,
+    ...ESCAPE_STATES,
+  },
+});

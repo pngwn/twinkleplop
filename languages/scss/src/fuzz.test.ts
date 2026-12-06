@@ -1,0 +1,547 @@
+import { describe, expect, it } from "vitest";
+import { tokenize as core_tokenize } from "@twinkleplop/core";
+import { grammar, language, tokenize } from "./index.js";
+import fs from "node:fs";
+import path from "node:path";
+
+const read = tokenize();
+
+// seeded, so a failure names the input that made it
+function random(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const PIECES = [
+  "a",
+  "color",
+  "margin-top",
+  "-moz-x",
+  "_b",
+  "12",
+  "1.5",
+  ".5em",
+  "10px",
+  "50%",
+  "#fff",
+  "$x",
+  "$map-1",
+  "math.div",
+  "map.$x",
+  "true",
+  "null",
+  "and",
+  "not",
+  "in",
+  "!default",
+  "!important",
+  "@use",
+  "@include",
+  "@mixin",
+  "@if",
+  "@else",
+  "@each",
+  "@for",
+  "@extend",
+  "@at-root",
+  "@media",
+  "@return",
+  "@content",
+  "using",
+  "as",
+  "with",
+  "from",
+  "through",
+  " ",
+  " ",
+  "\t",
+  "\n",
+  "\n",
+  "\r\n",
+  "\r",
+  ":",
+  "::",
+  ";",
+  ",",
+  ".",
+  "&",
+  "%",
+  "#",
+  "{",
+  "}",
+  "(",
+  ")",
+  "[",
+  "]",
+  ">",
+  "+",
+  "~",
+  "*",
+  "/",
+  "-",
+  "=",
+  "==",
+  "!",
+  "#{",
+  '"',
+  "'",
+  "\\",
+  '\\"',
+  "\\41 ",
+  "//",
+  "/*",
+  "*/",
+  "--",
+  "url(",
+  "é",
+  "😀",
+];
+
+function generate(rand: () => number, size: number, pieces = PIECES) {
+  let out = "";
+  for (let i = 0; i < size; i++) out += pieces[Math.floor(rand() * pieces.length)];
+  return out;
+}
+
+const decode = (html: string) =>
+  html
+    .replace(/<[^>]*>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&");
+
+const test_dir = path.join(import.meta.dirname, "..", "test");
+const FIXTURES = fs
+  .readdirSync(test_dir)
+  .filter((f) => f.endsWith(".scss"))
+  .map((f) => fs.readFileSync(path.join(test_dir, f), "utf8"));
+
+// a fixture with slices cut, doubled, moved and pieces dropped in
+function mutate(rand: () => number, input: string) {
+  let out = input;
+  for (let n = 1 + Math.floor(rand() * 8); n > 0; n--) {
+    const at = Math.floor(rand() * (out.length + 1));
+    const size = Math.floor(rand() * 40);
+    const kind = Math.floor(rand() * 4);
+    if (kind === 0) out = out.slice(0, at) + out.slice(at + size);
+    else if (kind === 1)
+      out = out.slice(0, at) + out.slice(at, at + size).repeat(2) + out.slice(at + size);
+    else if (kind === 2) out = out.slice(0, at) + generate(rand, 1 + (size % 4)) + out.slice(at);
+    else {
+      const from = Math.floor(rand() * out.length);
+      out = out.slice(0, at) + out.slice(from, from + size) + out.slice(at);
+    }
+  }
+  return out;
+}
+
+function check_tokens(label: string, input: string) {
+  const result = read(input);
+  let end = 0;
+  for (let t = 0; t < result.tokens.length; t += 3) {
+    const start = result.tokens[t + 1];
+    const stop = result.tokens[t + 2];
+    if (start < end || stop <= start || stop > input.length) {
+      throw new Error(`${label}: token ${t / 3} [${start}, ${stop}) in ${JSON.stringify(input)}`);
+    }
+    end = stop;
+  }
+}
+
+const SPACE_CHARS = " \t\n\r\f";
+const HEX_CHARS = "0123456789abcdefABCDEF";
+const at_line_end = (input: string, k: number) => "\n\r\f".includes(input[k]);
+
+// comments, strings and interpolations as dart-sass reads them, for input
+// without `url(` and `--`, whose contents Sass reads raw. a `\` escapes the
+// character after it in code, and a `*/` unwinds the interpolations a loud
+// comment holds, as the grammar's nests give it back
+function reference_extents(input: string) {
+  const out = new Array<string>(input.length).fill("code");
+  type Frame = "comment" | "interpolation" | '"' | "'";
+  const stack: Frame[] = [];
+  let i = 0;
+  const top = () => stack[stack.length - 1];
+  const in_code = () => stack.length === 0 || top() === "interpolation";
+  while (i < input.length) {
+    const frame = top();
+    if (frame === "comment") {
+      if (input.startsWith("*/", i)) {
+        out[i++] = "comment";
+        out[i++] = "comment";
+        stack.pop();
+      } else if (input.startsWith("#{", i)) {
+        i += 2;
+        stack.push("interpolation");
+      } else out[i++] = "comment";
+    } else if (frame === '"' || frame === "'") {
+      if (input[i] === "\\") {
+        out[i++] = "string";
+        if (input.startsWith("\r\n", i)) {
+          out[i++] = "string";
+          out[i++] = "string";
+        } else if (i < input.length && HEX_CHARS.includes(input[i])) {
+          for (let n = 0; n < 6 && i < input.length && HEX_CHARS.includes(input[i]); n++) {
+            out[i++] = "string";
+          }
+          if (i < input.length && SPACE_CHARS.includes(input[i])) out[i++] = "string";
+        } else if (i < input.length) out[i++] = "string";
+      } else if (input[i] === frame) {
+        out[i++] = "string";
+        stack.pop();
+      } else if (input.startsWith("#{", i)) {
+        i += 2;
+        stack.push("interpolation");
+      } else if (at_line_end(input, i)) {
+        stack.pop();
+      } else out[i++] = "string";
+    } else if (in_code()) {
+      if (input[i] === "\\") {
+        // an escape, the character after it starts nothing
+        i += i + 1 < input.length && !at_line_end(input, i + 1) ? 2 : 1;
+      } else if (input.startsWith("*/", i) && frame === "interpolation") {
+        // the nests unwind to the comment or string that holds them
+        while (top() === "interpolation") stack.pop();
+        if (stack.length === 0) i++;
+      } else if (input.startsWith("//", i)) {
+        while (i < input.length && !at_line_end(input, i)) out[i++] = "comment";
+      } else if (input.startsWith("/*", i)) {
+        out[i++] = "comment";
+        out[i++] = "comment";
+        stack.push("comment");
+      } else if (input.startsWith("#{", i)) {
+        i += 2;
+        stack.push("interpolation");
+      } else if (input[i] === "}" && frame === "interpolation") {
+        i++;
+        stack.pop();
+      } else if (input[i] === '"' || input[i] === "'") {
+        out[i] = "string";
+        stack.push(input[i++] as Frame);
+      } else i++;
+    }
+  }
+  return out;
+}
+
+function extents(input: string) {
+  const out = new Array<string>(input.length).fill("code");
+  const result = read(input);
+  for (let t = 0; t < result.tokens.length; t += 3) {
+    const type = result.token_types[result.tokens[t]];
+    const kind = type === "comment" ? "comment" : type.startsWith("string") ? "string" : "code";
+    for (let k = result.tokens[t + 1]; k < result.tokens[t + 2]; k++) out[k] = kind;
+  }
+  return out;
+}
+
+// the tokenizer's reads of the input, a count of its work at any stack depth.
+// core gets a stand-in for the string that counts each character a member
+// reads, and a member that is a function it does not know throws with the
+// member's name, so a change in how core reads cannot make the count miss reads
+const counted_read = (input: string) => {
+  let reads = 0;
+  const members: Record<string, unknown> = {
+    length: input.length,
+    charCodeAt: (index: number) => {
+      reads++;
+      return input.charCodeAt(index);
+    },
+    codePointAt: (index: number) => {
+      reads++;
+      return input.codePointAt(index);
+    },
+    charAt: (index: number) => {
+      reads++;
+      return input.charAt(index);
+    },
+    startsWith: (search: string, from?: number) => {
+      reads += search.length;
+      return input.startsWith(search, from);
+    },
+    indexOf: (search: string, from = 0) => {
+      const at = input.indexOf(search, from);
+      reads += (at < 0 ? input.length : at + search.length) - from;
+      return at;
+    },
+    lastIndexOf: (search: string, from = input.length) => {
+      const at = input.lastIndexOf(search, from);
+      reads += from - (at < 0 ? 0 : at) + 1;
+      return at;
+    },
+    includes: (search: string, from = 0) => {
+      const at = input.indexOf(search, from);
+      reads += (at < 0 ? input.length : at + search.length) - from;
+      return at >= 0;
+    },
+    // copies of text the tokenizer has read already
+    substring: (start: number, end?: number) => input.substring(start, end),
+    slice: (start?: number, end?: number) => input.slice(start, end),
+  };
+  const counted = new Proxy(members, {
+    get(target, key) {
+      if (typeof key === "string" && Object.hasOwn(target, key)) return target[key];
+      if (typeof key === "string" && /^\d+$/.test(key)) {
+        reads++;
+        return input[Number(key)];
+      }
+      const value = Reflect.get(Object(input), key);
+      if (typeof key === "symbol" || typeof value !== "function") return value;
+      throw new Error(`core read the input through ${key}, which steps does not count`);
+    },
+  });
+  const result = core_tokenize(counted as unknown as string, grammar);
+  return { reads, result };
+};
+const steps = (input: string) => counted_read(input).reads;
+
+const tokens_of = ({ tokens, token_types }: ReturnType<typeof read>) =>
+  Array.from({ length: tokens.length / 3 }, (_, i) => [
+    token_types[tokens[3 * i]],
+    tokens[3 * i + 1],
+    tokens[3 * i + 2],
+  ]);
+
+describe("fuzz", () => {
+  const render = language();
+
+  it("never throws, and keeps tokens in order and every character once", () => {
+    for (let seed = 1; seed <= 600; seed++) {
+      const input = generate(random(seed), 1 + (seed % 120));
+      check_tokens(`seed ${seed}`, input);
+      expect([seed, decode(render(input))]).toEqual([seed, input]);
+    }
+  });
+
+  it("never throws on mutated fixtures, and keeps every character once", () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const rand = random(seed);
+      const input = mutate(rand, FIXTURES[seed % FIXTURES.length]);
+      check_tokens(`seed ${seed}`, input);
+      expect([seed, decode(render(input))]).toEqual([seed, input]);
+    }
+  });
+
+  it("ends comments, strings and interpolations where Sass ends them", () => {
+    let checked = 0;
+    for (let seed = 1; checked < 600; seed++) {
+      const input = generate(random(seed), 1 + (seed % 80));
+      if (/url\(|--/.test(input)) continue;
+      checked++;
+      const want = reference_extents(input);
+      const got = extents(input);
+      for (let k = 0; k < input.length; k++) {
+        if (/\s/.test(input[k])) continue;
+        if (got[k] !== want[k]) {
+          throw new Error(
+            `seed ${seed}: offset ${k} is ${got[k]}, Sass reads ${want[k]} in ${JSON.stringify(input)}`,
+          );
+        }
+      }
+    }
+  });
+
+  it("never lets an unclosed string or line comment color the next line", () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      let prefix = generate(random(seed), 1 + (seed % 30));
+      while (/\/\*|#\{|url\(|--|\{/.test(prefix)) {
+        prefix = prefix.replace(/\/\*|#\{|url\(|--|\{/g, "");
+      }
+      const eol = ["\n", "\r\n", "\r"][seed % 3];
+      for (const opener of ['"open', "'open", "// open"]) {
+        // two line ends, as an escaped one carries a string on
+        const input = `${prefix}${eol}${eol}}}}}.r {${eol}a: ${opener}${eol};b: c;`;
+        const result = read(input);
+        const n = result.tokens.length;
+        const last = [n - 12, n - 9, n - 6, n - 3].map((t) => result.token_types[result.tokens[t]]);
+        expect([seed, opener, last]).toEqual([
+          seed,
+          opener,
+          ["property", "punctuation", "identifier", "punctuation"],
+        ]);
+      }
+    }
+  });
+
+  it("gives a block's closing brace back from any nest inside it", () => {
+    // text that opens nothing a line end or a closing brace would not end,
+    // also where two pieces meet
+    const opens = /\/\*|#\{|url\(|--|\{|\}/;
+    const pieces = PIECES.filter((p) => !opens.test(p));
+    for (let seed = 1; seed <= 300; seed++) {
+      const rand = random(seed);
+      let body = generate(rand, 1 + (seed % 40), pieces);
+      while (opens.test(body)) body = generate(rand, 1 + (seed % 40), pieces);
+      const input = `.a {\n${body}\n\n}\n.x { y: z; }`;
+      const result = read(input);
+      const n = result.tokens.length;
+      const last = Array.from({ length: 7 }, (_, i) => {
+        const t = n - 21 + 3 * i;
+        return [
+          result.token_types[result.tokens[t]],
+          input.slice(result.tokens[t + 1], result.tokens[t + 2]),
+        ];
+      });
+      expect([seed, body, last]).toEqual([
+        seed,
+        body,
+        [
+          ["selector_class", ".x"],
+          ["punctuation", "{"],
+          ["property", "y"],
+          ["punctuation", ":"],
+          ["identifier", "z"],
+          ["punctuation", ";"],
+          ["punctuation", "}"],
+        ],
+      ]);
+    }
+  });
+});
+
+describe("linear time", () => {
+  const units: Record<string, string> = {
+    rules: ".a { color: red; &:hover { b: c } }\n",
+    compact: "a{color:red;b:hover{x:y}}",
+    selector_words: "a b c d e f ",
+    selector_parts: "a.b c#d e:f g::h i>j k+l m~n o[p] &-q %r ",
+    ambiguous: "a:b c d ",
+    ambiguous_strings: "a:b \"x{\" 'y;' ",
+    ambiguous_interpolations: 'a:b #{c} #{"}"} ',
+    ambiguous_comments: "a:b /* { */ // ;\n",
+    ambiguous_string_interpolations: "a:b \"#{c}\" '#{d}' ",
+    colon_names: "a:",
+    colon_dashes: "a:-",
+    interpolated_names: "#{a}-b: c; ",
+    interpolated_name_strings: '#{"a"}-b: c; ',
+    declarations: "a: b; c : d; e:f; ",
+    open_interpolations: "#{",
+    open_interpolations_in_values: "a: #{",
+    open_strings: '"a\n',
+    open_strings_in_values: "a: 'b\n",
+    open_strings_in_interpolations: 'a: #{"b\n',
+    comments: "/* a */ // b\n",
+    open_comments: "/* a ",
+    open_parens: "a: b(",
+    open_brackets: "a: [",
+    values: "a: math.div(1px, 2) map.$x -$y -1 --z #fff 1.5e3 !important; ",
+    maps: "$m: (a: 1, 'b': (c: 2)); ",
+    keys_after_spaces: "a: (b    : c); ",
+    urls: "a: url(x.png) url( 'y' ) url($z) url(a;b); ",
+    open_urls: "a: url(",
+    url_words: "a: url(x y ",
+    url_interpolations: "a: url(#{x}/y.png) ",
+    dashes: "-",
+    minus_runs: "a: - - -1 -a -$b; ",
+    words_in_values: "a: b c d e; ",
+    pseudo_args: "a:not(b:not(c)) ",
+    open_pseudo_args: ":not(",
+    attributes: '[a="b"] ',
+    open_attributes: "[a",
+    parents: "&-x &__y &:hover & ",
+    at_rules:
+      "@use 'a' as b; @include c.d(1) using ($e) { } @if $a == b { } @else if c { } @else { } ",
+    loops: "@each $a, $b in $c { } @for $i from 1 through 3 { } @while $i > 0 { } ",
+    media: "@media screen and (min-width: $a + 1px) { a { b: c } } ",
+    forwards: '@forward "a" as b-* show c, $d hide e; ',
+    custom_properties: "--a: { b: c; } $d; ",
+    open_custom_braces: "--a: {",
+    comment_interpolations: "/* #{a} */ ",
+    open_comment_interpolations: "/* #{ ( ",
+    module_variables: "a.$b: c; ",
+    escapes: '.a\\:b "\\41 x\\"" ',
+    quotes: '"',
+    single_quotes: "'",
+    braces: "{",
+    closing_braces: "}",
+    semicolons: ";",
+    colons: ":",
+    hashes: "#",
+    dollars: "$",
+    dots: ".",
+    ats: "@",
+    bangs: "!",
+    backslashes: "\\",
+    non_ascii: "é ü 😀 ",
+  };
+  // runs that need text around them, [before, unit, after]
+  const framed: Record<string, [string, string, string]> = {
+    words_in_a_block: ["x {", "b c d ", "}"],
+    ambiguous_in_a_block: ["x {", "a:b ", "}"],
+    word_before_spaces: ["a: (b", " ", ": c)"],
+    name_before_spaces: ["x { a", " ", ": b }"],
+    name_before_comments: ["x { a", "/* c */", ": b }"],
+    colon_before_spaces: ["x { a:", " ", "b }"],
+    long_name: ["x { ", "a", ": b }"],
+    long_url: ["a: url(", "a", ")"],
+    long_value: ["a: ", "b ", ";"],
+    long_string: ['a: "', "b", '"'],
+    long_comment: ["/*", " ", "*/"],
+  };
+  // a run of units starts after 300 of them, so a unit that nests is past the
+  // state stack at every size, and the reads it adds are compared
+  const cases: Record<string, [string, string, string]> = {
+    ...Object.fromEntries(
+      Object.entries(units).map(([name, unit]) => [name, [unit.repeat(300), unit, ""]]),
+    ),
+    ...framed,
+  };
+  for (const [name, [before, unit, after]] of Object.entries(cases)) {
+    it(`grows linearly on ${name.replace(/_/g, " ")}`, () => {
+      const base = steps(before + after);
+      const run = (n: number) => steps(before + unit.repeat(n) + after) - base;
+      const one = run(64);
+      const four = run(256);
+      const sixteen = run(1024);
+      expect(four / one).toBeLessThan(4.2);
+      expect(sixteen / one).toBeLessThan(16.5);
+    });
+  }
+});
+
+// past core's 256 states a pop lands in no defined state, the start reads on
+// from there, so the tail reads as it would alone, in linear time
+describe("past the state stack", () => {
+  const tail = ".x { y: z; @include m(1) { a: b; } }\n// c\n$v: map.get($m, k);\n".repeat(80);
+  const shapes: Record<string, (depth: number) => string> = {
+    blocks: (d) => "a {".repeat(d) + "}".repeat(d),
+    selectors_and_declarations: (d) => "a { b: c; ".repeat(d) + "}".repeat(d),
+    interpolations: (d) => "a: " + "#{".repeat(d) + "}".repeat(d) + ";\n",
+    parens: (d) => "a: " + "(".repeat(d) + ")".repeat(d) + ";\n",
+    pseudo_args: (d) => "a" + ":not(".repeat(d) + ")".repeat(d) + " {}\n",
+    comment_interpolations: (d) => "/* " + "#{(".repeat(d) + ")}".repeat(d) + " */\n",
+    nested_properties: (d) => "a { " + "b: {".repeat(d) + "}".repeat(d) + " }\n",
+  };
+  for (const [name, shape] of Object.entries(shapes)) {
+    for (const depth of [256, 300]) {
+      it(`reads a tail after ${depth} nested ${name.replace(/_/g, " ")} as alone, in linear time`, () => {
+        const head = shape(depth);
+        const deep = counted_read(head + tail);
+        const alone = tokens_of(read(tail)).map(([type, start, end]) => [
+          type,
+          (start as number) + head.length,
+          (end as number) + head.length,
+        ]);
+        const all = tokens_of(deep.result);
+        expect(all.slice(all.length - alone.length)).toEqual(alone);
+        // four times the tail takes four times the reads
+        const more = steps(head + tail.repeat(4)) - steps(head);
+        expect(more / (deep.reads - steps(head))).toBeLessThan(4.4);
+      });
+    }
+  }
+
+  // a quote that closes a string past the state stack opens one where the pop
+  // lands, so the tail reads apart from the pops, still in linear time
+  it("reads a tail after 300 nested strings in interpolations in linear time", () => {
+    const head = 'a: "' + '#{"'.repeat(300) + '"}'.repeat(300) + '";\n';
+    const more = steps(head + tail.repeat(4)) - steps(head);
+    expect(more / (steps(head + tail) - steps(head))).toBeLessThan(4.4);
+  });
+});
