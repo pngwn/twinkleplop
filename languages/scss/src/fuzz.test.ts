@@ -554,6 +554,9 @@ describe("linear time", () => {
     parents: "&-x &__y &:hover & ",
     at_rules:
       "@use 'a' as b; @include c.d(1) using ($e) { } @if $a == b { } @else if c { } @else { } ",
+    if_chains: "@if a { } /* #{b} */ @else if c { } // d\n@else { } ",
+    comments_after_if_blocks: "@if a { } /* #{b} */ ",
+    open_comments_after_if_blocks: "@if a { } /* ",
     loops: "@each $a, $b in $c { } @for $i from 1 through 3 { } @while $i > 0 { } ",
     media: "@media screen and (min-width: $a + 1px) { a { b: c } } ",
     forwards: '@forward "a" as b-* show c, $d hide e; ',
@@ -604,6 +607,8 @@ describe("linear time", () => {
     property_hacks_before_names: ["x {", "*a .b #c :d ", "}"],
     long_custom_name: ["x { --", "a", ": b }"],
     custom_names_before_selectors: ["x {", "--a b ", "}"],
+    comments_before_else: ["x { @if a { } ", "/* #{b} */ // c\n", "@else { } }"],
+    comments_after_if_blocks_in_a_block: ["x { @if a { } ", "/* #{b} */ ", "}"],
     comment_ends_in_string_interpolations: ["x {", 'a:b "#{c(*/"{\'', "}"],
   };
   // a run of units starts after 300 of them, so a unit that nests is past the
@@ -664,6 +669,7 @@ describe("past the state stack", () => {
     pseudo_args: (d) => "a" + ":not(".repeat(d) + ")".repeat(d) + " {}\n",
     comment_interpolations: (d) => "/* " + "#{(".repeat(d) + ")}".repeat(d) + " */\n",
     nested_properties: (d) => "a { " + "b: {".repeat(d) + "}".repeat(d) + " }\n",
+    if_blocks: (d) => "@if a { ".repeat(d) + "} /* #{b} */ ".repeat(d) + "\n",
     strings_in_interpolations: (d) => 'a: "' + '#{"'.repeat(d) + '"}'.repeat(d) + '";\n',
   };
   for (const [name, shape] of Object.entries(shapes)) {
