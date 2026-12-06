@@ -1195,6 +1195,17 @@ const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink)
           k = n;
           break;
         }
+        // the outer loop starts a fresh scan at every `const` keyword (`as
+        // const` and `<const T>` included), and that scan promotes all this
+        // one would from here on, so this one can stop. this test must stay
+        // the outer loop's scan-start test: narrow that one alone and
+        // `const a = [1] as const, b = 2` loses `b` (typescript
+        // language.test.ts pins it). without a `;` this scan would otherwise
+        // run on to the end of the input from every `const`.
+        if (text === "const" && depth === 0) {
+          k = n;
+          break;
+        }
         at_binding_start = false;
         continue;
       }
