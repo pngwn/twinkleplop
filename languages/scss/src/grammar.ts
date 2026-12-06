@@ -789,6 +789,8 @@ export default define_grammar({
       ...comments_in("statement_url_body_interpolation"),
       on("}", goto("statement_url_body_interpolation_end")),
       on("*/", goto("statement_url_body")),
+      on('"', goto("statement_url_body_interpolation_double_open")),
+      on("'", goto("statement_url_body_interpolation_single_open")),
     ]),
     statement_url_body_interpolation_end: then(
       "property",
@@ -797,6 +799,18 @@ export default define_grammar({
       enter("property"),
     ),
     ...comment_states("statement_url_body_interpolation", "property"),
+    ...probe_string(
+      "statement_url_body_interpolation_double",
+      "property",
+      '"',
+      "statement_url_body_interpolation",
+    ),
+    ...probe_string(
+      "statement_url_body_interpolation_single",
+      "property",
+      "'",
+      "statement_url_body_interpolation",
+    ),
     ...probe_string(
       "statement_value_double",
       "property",
@@ -815,13 +829,41 @@ export default define_grammar({
     statement_value_double_interpolation: probe("property", [
       ...comments_in("statement_value_double_interpolation"),
       on(["}", "*/"], goto("statement_value_double")),
+      on('"', goto("statement_value_double_interpolation_double_open")),
+      on("'", goto("statement_value_double_interpolation_single_open")),
     ]),
     statement_value_single_interpolation: probe("property", [
       ...comments_in("statement_value_single_interpolation"),
       on(["}", "*/"], goto("statement_value_single")),
+      on('"', goto("statement_value_single_interpolation_double_open")),
+      on("'", goto("statement_value_single_interpolation_single_open")),
     ]),
     ...comment_states("statement_value_double_interpolation", "property"),
     ...comment_states("statement_value_single_interpolation", "property"),
+    ...probe_string(
+      "statement_value_double_interpolation_double",
+      "property",
+      '"',
+      "statement_value_double_interpolation",
+    ),
+    ...probe_string(
+      "statement_value_double_interpolation_single",
+      "property",
+      "'",
+      "statement_value_double_interpolation",
+    ),
+    ...probe_string(
+      "statement_value_single_interpolation_double",
+      "property",
+      '"',
+      "statement_value_single_interpolation",
+    ),
+    ...probe_string(
+      "statement_value_single_interpolation_single",
+      "property",
+      "'",
+      "statement_value_single_interpolation",
+    ),
     statement_value_comment: probe("property", [on("*/", goto("statement_value"))]),
     statement_value_line: probe("property", [on(LINE_END, goto("statement_value"))]),
     ...escaping("statement_value_interpolation", "property", [
