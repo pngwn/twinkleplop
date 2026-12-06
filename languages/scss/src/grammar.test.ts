@@ -514,6 +514,18 @@ describe("expressions", () => {
     ]);
   });
 
+  // dart-sass's _number reads one point, so a second one starts a number
+  it("reads a point after a number's decimals as a new number", () => {
+    expect(pairs("$a: .5.5 1.5.5 -.5.5;").slice(2, -1)).toEqual([
+      ["number", ".5"],
+      ["number", ".5"],
+      ["number", "1.5"],
+      ["number", ".5"],
+      ["number", "-.5"],
+      ["number", ".5"],
+    ]);
+  });
+
   // a `-` right after a number is subtraction, as the Sass docs read `1-2`
   it("reads a minus after a number and before a digit as an operator", () => {
     expect(pairs("$a: 1-2 1px-.5 10%-3 1 -2;").slice(2, -1)).toEqual([
