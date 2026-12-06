@@ -563,6 +563,19 @@ describe("expressions", () => {
     expect(of_type(".a { b:url(#c) { d: e } }", "property")).toEqual(["d"]);
   });
 
+  // a url's look-ahead passes a string in its interpolation, so a `}` in the
+  // string ends nothing
+  it("reads a url whose interpolation holds a string with a brace as a url", () => {
+    expect(of_type(`$a: url(#{"}"}/b.png) url(#{'}'}/c.png);`, "string")).toEqual([
+      '"}"',
+      "/b.png",
+      "'}'",
+      "/c.png",
+    ]);
+    expect(of_type('.x { a:url(#{"}"}) {z:1} }', "property")).toEqual(["z"]);
+    expect(of_type(".x { a:b;c:url(#{'}'}) {z:1} }", "property")).toEqual(["a", "z"]);
+  });
+
   // _tryUrlContents skips the spaces after `(` before it reads the url
   it("reads a url with spaces after its paren as one string", () => {
     expect(pairs("$a: url( a.png ) url( );").slice(2)).toEqual([
