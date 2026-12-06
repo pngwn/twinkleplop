@@ -77,7 +77,9 @@ import {
   ALNUM,
   DIGIT,
   HEX,
+  HIGH_SURROGATE,
   LETTER,
+  LOW_SURROGATE,
   enter,
   fallback,
   goto,
@@ -623,17 +625,23 @@ export default define_grammar({
     // `string` / `property` — enough for themeable contrast.
     // -----------------------------------------------------------------
     esc_simple: {
-      rules: [fallback({ token: TOKENS.string_escape, exit: true })],
+      rules: [
+        match(HIGH_SURROGATE, TOKENS.string_escape, goto("esc_low_surrogate")),
+        fallback({ token: TOKENS.string_escape, exit: true }),
+      ],
+    },
+
+    // an escaped astral char is one char, so its low surrogate is taken too
+    esc_low_surrogate: {
+      rules: [match(LOW_SURROGATE, TOKENS.string_escape, leave()), fallback(leave())],
     },
 
     // single-line basic strings have no line continuation, so a `\` before
-    // the break leaves it for the body, which ends the string there. an
-    // astral char is left whole for the body too, taking one half would
-    // split it
+    // the break leaves it for the body, which ends the string there
     esc_simple_line: {
       rules: [
         LINE_END,
-        on(range([[0xd800, 0xdfff]]), leave()),
+        match(HIGH_SURROGATE, TOKENS.string_escape, goto("esc_low_surrogate")),
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },

@@ -1,7 +1,19 @@
 {
   "name": "@twinkleplop/toml",
   "version": "0.1.10",
+  "homepage": "https://twinkleplop.pngwn.at",
+  "bugs": "https://github.com/pngwn/twinkleplop/issues",
   "license": "MIT",
+  "author": {
+    "name": "pngwn",
+    "email": "hello@pngwn.io",
+    "url": "https://pngwn.at"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pngwn/twinkleplop",
+    "directory": "languages/toml"
+  },
   "files": [
     "dist"
   ],
@@ -23,17 +35,5 @@
   },
   "dependencies": {
     "@twinkleplop/core": "workspace:*"
-  },
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/pngwn/twinkleplop",
-    "directory": "languages/toml"
-  },
-  "homepage": "https://twinkleplop.pngwn.at",
-  "bugs": "https://github.com/pngwn/twinkleplop/issues",
-  "author": {
-    "name": "pngwn",
-    "email": "hello@pngwn.io",
-    "url": "https://pngwn.at"
   }
 }
