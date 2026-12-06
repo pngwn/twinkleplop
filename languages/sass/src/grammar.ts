@@ -74,9 +74,9 @@
  *     linearly with the input
  *
  * limitations
- *   - indentation deeper than 32 blanks counts as 32, so a comment indented
- *     past that goes on over a line indented deeper than 32 but less than
- *     its own
+ *   - indentation deeper than 64 blanks counts as 64, so a comment indented
+ *     that deep or deeper ends at its line end, where dart-sass goes on over
+ *     the lines indented deeper than it
  *   - a tab and a space count alike, as dart-sass counts them; it refuses a
  *     file that mixes them
  *   - the statement look-ahead passes one level of `#{}`, a deeper nest
@@ -479,7 +479,7 @@ const gap = (value_state: string): GrammarState => ({
 
 // the indentation the grammar counts, in spaces or tabs, an even number. a
 // line indented deeper counts as indented this far
-const MAX_INDENT = 32;
+const MAX_INDENT = 64;
 const indents = [...Array(MAX_INDENT + 1).keys()];
 const deeper = (column: number) => Math.min(column + 1, MAX_INDENT);
 
@@ -629,19 +629,25 @@ const line_starts = (column: number): GrammarRule[] => [
 // a comment that starts a line goes on over the lines indented deeper than
 // it, as dart-sass's _silentComment and _loudComment read them. at a line
 // end the comment looks ahead: past blank lines, a line indented more than
-// `column` goes on with the comment, any other ends it
-const comment_lines = (column: number): Record<string, GrammarState> => ({
-  [`silent_${column}`]: {
-    rules: [match(NOT_LINE_END, TOKENS.comment), fallback(goto(`comment_end_${column}`))],
-  },
-  [`loud_${column}`]: {
-    rules: [
-      match("*/", TOKENS.comment, goto(column === 0 ? "stylesheet" : "block")),
-      match("#{", TOKENS.punctuation, enter("interpolation")),
-      match(NOT_LINE_END, TOKENS.comment),
-      fallback(goto(`comment_end_${column}`)),
-    ],
-  },
+// `column` goes on with the comment, any other ends it. a comment that
+// starts past the counted columns ends at its line end, as the grammar can
+// not tell a line deeper than it
+const comment_lines = (column: number): Record<string, GrammarState> => {
+  const end = column === MAX_INDENT ? goto("line_0") : goto(`comment_end_${column}`);
+  const lines: Record<string, GrammarState> = {
+    [`silent_${column}`]: { rules: [match(NOT_LINE_END, TOKENS.comment), fallback(end)] },
+    [`loud_${column}`]: {
+      rules: [
+        match("*/", TOKENS.comment, goto(column === 0 ? "stylesheet" : "block")),
+        match("#{", TOKENS.punctuation, enter("interpolation")),
+        match(NOT_LINE_END, TOKENS.comment),
+        fallback(end),
+      ],
+    },
+  };
+  return column === MAX_INDENT ? lines : { ...lines, ...comment_look_ahead(column) };
+};
+const comment_look_ahead = (column: number): Record<string, GrammarState> => ({
   // the look-ahead counts the next line's indentation down from `column`, two
   // blanks at a time, and a blank line comes back here to count the line
   // after it
