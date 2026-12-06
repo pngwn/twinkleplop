@@ -476,6 +476,13 @@ describe("comment ends in plus cal", () => {
     "*)",
     "end algorithm",
     "print",
+    "[",
+    ",",
+    "\\E ",
+    "PICK ",
+    "LAMBDA y ",
+    "EXTENDS ",
+    "INSTANCE ",
   ];
   it("closes the comment where the translator does, whatever strings and \\* hold", () => {
     for (let seed = 1; seed <= 400; seed++) {
@@ -500,12 +507,16 @@ describe("comment ends in plus cal", () => {
           }
         } else k++;
       }
-      // `self` is a keyword in an algorithm and a plain name after it
-      const input = `${text.slice(0, cut)}${" *)".repeat(depth)}\nInit == self`;
+      // `====` is two `==` in an algorithm and the footer after it
+      const input = `${text.slice(0, cut)}${" *)".repeat(depth)}\nInit == self\n====`;
       const result = read(input);
       const n = result.tokens.length;
-      const last = [n - 9, n - 6, n - 3].map((t) => result.token_types[result.tokens[t]]);
-      expect([seed, input, last]).toEqual([seed, input, ["function", "operator", "identifier"]]);
+      const last = [n - 12, n - 9, n - 6, n - 3].map((t) => result.token_types[result.tokens[t]]);
+      expect([seed, input, last]).toEqual([
+        seed,
+        input,
+        ["function", "operator", "identifier", "comment"],
+      ]);
     }
   });
 
@@ -798,6 +809,9 @@ describe("linear time", () => {
     plus_cal_runs: "(* --algorithm a { _x 1x \\* *)\n",
     plus_cal_p_line_comments: "(* --algorithm a\nbegin x \\* *)\n(* c *)\n",
     plus_cal_comment_in_line_comment: "(* --algorithm a { x \\* (* c *) *)\n",
+    plus_cal_bound_closes: "(* --algorithm a { x := \\E y, \\*)\n(* --algorithm a { PICK *)\n",
+    plus_cal_field_closes: "(* --algorithm a { x := [a |-> 1, \\*)\n(* --algorithm a { [ *)\n",
+    plus_cal_module_name_closes: "(* --algorithm a { EXTENDS A, \\*)\n(* --algorithm a { INSTANCE \\*)\n",
     paren_namespaces: "I(x)!Op F(x)!1 G(x)!__ H(x) (* c *) !_a ",
     footer_parens: "f(x\n====\n",
     footer_brackets: "f[x ==== ",

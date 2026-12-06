@@ -1016,6 +1016,34 @@ describe("plus cal", () => {
     expect(of_type(c, "comment")).toEqual(["(* ", "\\* note ", "*)"]);
   });
 
+  it("closes the comment at *) and \\*) where a bound name, a field or a module name can start", () => {
+    // in an open algorithm `====` reads as two `==`, after its comment as the footer
+    const places = [
+      "x := [ ",
+      "x := [a |-> 1, ",
+      "x := y, ",
+      "<<1, ",
+      "f[ ",
+      "x := \\E ",
+      "x := \\E y ",
+      "x := \\A y, ",
+      "x := PICK ",
+      "x := LAMBDA y ",
+      "EXTENDS ",
+      "EXTENDS A ",
+      "EXTENDS A, ",
+      "INSTANCE ",
+    ];
+    for (const head of ["(* --algorithm A {\n", "(* --algorithm A\nbegin "]) {
+      for (const place of places) {
+        for (const close of ["*)", "\\*)"]) {
+          const input = `${head}${place}${close}\n====`;
+          expect([input, of_type(input, "comment").at(-1)]).toEqual([input, "===="]);
+        }
+      }
+    }
+  });
+
   it("nests a comment opened inside a string or a line comment", () => {
     const s = '(* --algorithm A {\n { l: print "(* "; skip; *) more\n} } *)\nInit == 1';
     expect(of_type(s, "function")).toEqual(["Init"]);
