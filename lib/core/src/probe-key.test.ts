@@ -106,6 +106,34 @@ describe("a failed probe skips only its own rule", () => {
     ]);
   });
 
+  test("when two probes fail at the same position", () => {
+    // at each "a" the "ab" probe fails at the end, then the "a" probe does too.
+    // neither may reopen, so every "b" after them reads as a plain "b"
+    const grammar: Grammar = {
+      name: "twice",
+      states: {
+        main: {
+          rules: [
+            { match: "ab", state: "probing" },
+            { match: "a", state: "probing" },
+            { match: "b", token: "bee" },
+            { any: true, token: "other" },
+          ],
+        },
+        probing: { mode: "probe", rules: [{ match: "!", state: "found" }, { any: true }] },
+        found: { rules: [{ any: true, token: "found", state: "main" }] },
+      },
+    };
+    const compiled = compile(grammar);
+    for (const input of ["abq", "zabq ab"]) {
+      const tokens = values(tokenize(input, compiled), input);
+      expect(tokens.filter((t) => t.value === "b")).toEqual(
+        [...input].filter((c) => c === "b").map(() => ({ type: "bee", value: "b" })),
+      );
+      expect(tokens.some((t) => t.type === "found")).toBe(false);
+    }
+  });
+
   test("in an input longer than 65536 chars", () => {
     // the probe from pos 0 runs into "#" and fails at the end of the input. the
     // same rule at pos 65536 sees "!" first and opens
