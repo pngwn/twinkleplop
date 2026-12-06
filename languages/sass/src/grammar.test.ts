@@ -240,6 +240,32 @@ describe("comments", () => {
       ["identifier", "h"],
     ]);
   });
+
+  // a comment inside a statement is no loud comment, dart-sass skips it as
+  // space and reads no interpolation in it
+  it("reads no interpolation in a comment inside a statement", () => {
+    expect(in_rule('b: c /* #{"x */ d')).toEqual([
+      ["property", "b"],
+      ["punctuation", ":"],
+      ["identifier", "c"],
+      ["comment", '/* #{"x '],
+      ["comment", "*/"],
+      ["identifier", "d"],
+    ]);
+    for (const input of [
+      ".a\n  b: c /* #{$x} */ d",
+      ".a\n  b: c; /* #{$x} */\n  e: f",
+      ".a\n  b: c /* a\n  #{$x} */ d",
+      ".a /* #{$x} */\n  b: c",
+      "$v: 1 /* #{$x} */",
+      ".a\n  +m /* #{$x} */",
+      "@media screen /* #{$x} */\n  .a\n    b: c",
+      '@use "a" /* #{$x} */',
+    ]) {
+      expect([input, of_type(input, "variable").includes("$x")]).toEqual([input, false]);
+    }
+    expect(of_type(".a\n  /* #{$x} */\n  b: c", "variable")).toEqual(["$x"]);
+  });
 });
 
 describe("declarations and style rules", () => {
