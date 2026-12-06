@@ -880,9 +880,9 @@ describe("at-rules", () => {
       ["selector_class", "__x"],
       ["punctuation", "{"],
     ]);
-    expect(of_type(".a { #{ & }-b, #{&}.c { } }", "selector_class")).toEqual(["-b", ".c"]);
-    expect(of_type(".a { #{& + x}-b { } }", "selector_class")).toEqual([]);
-    expect(of_type(".a { #{$p}__x { } }", "selector_class")).toEqual([]);
+    expect(of_type(".a { #{ & }-b, #{&}.c { } }", "selector_class")).toEqual([".a", "-b", ".c"]);
+    expect(of_type(".a { #{& + x}-b { } }", "selector_class")).toEqual([".a"]);
+    expect(of_type(".a { #{$p}__x { } }", "selector_class")).toEqual([".a"]);
   });
 
   it("reads CSS at-rules with Sass expressions in their preludes", () => {
