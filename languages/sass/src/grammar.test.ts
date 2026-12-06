@@ -335,6 +335,13 @@ describe("declarations and style rules", () => {
     expect(in_rule("#{$a}-b")[3]).toEqual(["selector", "-b"]);
   });
 
+  it("passes an interpolation nested in a name's interpolation", () => {
+    expect(of_type(".a\n  #{a#{b}c}: d", "identifier")).toEqual(["a", "b", "c", "d"]);
+    expect(of_type(".a\n  #{#{$a} b}: d", "identifier")).toEqual(["b", "d"]);
+    expect(type_of(".a\n  x#{a#{b}c}y: d", "x")).toBe("property");
+    expect(type_of(".a\n  x#{a#{b}c}y d", "x")).toBe("selector");
+  });
+
   it("reads `--` and a name as a custom property only before a colon", () => {
     expect(in_rule("--a: b $c // d")).toEqual([
       ["css_variable", "--a"],
