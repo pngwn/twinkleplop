@@ -980,3 +980,19 @@ describe("emphasis of the same kind nests in emphasis (#220)", () => {
     expect(emphasis(input)).toBe(marks);
   });
 });
+
+// a cr before a line feed is part of the line break, not url text
+describe("a crlf ends a link destination or title as an lf does", () => {
+  const read = (input: string) =>
+    get_tokens(input).map((token) => [token.type, token.match.replace(/\r\n/g, "\n")]);
+  it.each([
+    ['[a](u "t\nx\n\nc'],
+    ['[a](u "t\n\n# c'],
+    ["[a](u\nc"],
+    ["[a](u \nc"],
+    ['[a]: u "t\n\nc'],
+    ['> [a](u "t\n> x\n\nc'],
+  ])("%j", (input) => {
+    expect(read(input.replace(/\n/g, "\r\n"))).toEqual(read(input));
+  });
+});
