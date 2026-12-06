@@ -1251,3 +1251,59 @@ describe("stack balance", () => {
     });
   }
 });
+
+describe("an open input", () => {
+  // the tokens that end at or before `end`
+  const settled = (input: string, end: number) => {
+    const result = read(input);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length && result.tokens[i + 2] <= end; i += 3) {
+      out.push(`${result.token_types[result.tokens[i]]} ${result.tokens[i + 1]}`);
+    }
+    return out;
+  };
+  const holds = (source: string, from = 0) => {
+    for (let cut = from + 1; cut < source.length; cut++) {
+      const open = read(source.slice(0, cut), { open: true });
+      const end = open.stable_end!;
+      expect(end, `cut at ${cut}`).toBeLessThanOrEqual(cut);
+      const tokens: string[] = [];
+      for (let i = 0; i < open.tokens.length && open.tokens[i + 2] <= end; i += 3) {
+        tokens.push(`${open.token_types[open.tokens[i]]} ${open.tokens[i + 1]}`);
+      }
+      expect(tokens, `cut at ${cut}`).toEqual(settled(source, end));
+    }
+  };
+
+  it("shows the finished lines of a fragment with no module header", () => {
+    const input = "Init == x = 0\nNext == x' = x + 1\n";
+    expect(read(input, { open: true }).stable_end).toBe(input.length);
+    const html = language()(input, { open: true, held_tail: "hide" });
+    expect(html).toContain("Init");
+    expect(html).toContain("Next");
+  });
+
+  it("holds the tokens before stable_end at every cut of a fragment", () => {
+    holds(fs.readFileSync(path.join(test_dir, "fragment.tla"), "utf8"));
+  });
+
+  it("holds the tokens before stable_end at every cut of a module", () => {
+    holds(fs.readFileSync(path.join(test_dir, "literals.tla"), "utf8"));
+    holds(fs.readFileSync(path.join(test_dir, "pluscal.tla"), "utf8"));
+  });
+
+  it("holds the tokens before stable_end at every cut once the header has come", () => {
+    const source = fs.readFileSync(path.join(test_dir, "module.tla"), "utf8");
+    holds(source, source.indexOf("MODULE") + "MODULE".length);
+  });
+
+  // SANY skips the text before a module header, so the header is the one
+  // continuation that changes the tokens before stable_end
+  it("reads the text before a header that comes later as plain", () => {
+    const fragment = "IF a THEN b\n";
+    const open = read(fragment, { open: true });
+    expect(open.stable_end).toBe(fragment.length);
+    expect(settled(fragment, fragment.length)).not.toEqual([]);
+    expect(settled(fragment + "---- MODULE M ----\n", fragment.length)).toEqual([]);
+  });
+});
