@@ -27,7 +27,8 @@
  *   - `#{}` reads anywhere in a selector, a name, a property name, a value,
  *     a string, a media query, a url and a loud comment, one that starts a
  *     statement. a comment inside a statement is space to dart-sass, which
- *     reads no `#{}` in it
+ *     reads no `#{}` in it, as is one between an `@if` or `@else if` block
+ *     and `@else`
  *   - `url(` where a name may start reads as in a value, as dart-sass reads
  *     the selector's text
  *
@@ -557,10 +558,8 @@ const AT_RULES = [
   keyword(["@use", "@forward"], enter("module_prelude")),
   keyword(["@mixin", "@function"], enter("callable_prelude")),
   keyword(["@include"], enter("include_prelude")),
-  keyword(
-    ["@if", "@elseif", "@while", "@return", "@debug", "@warn", "@error", "@content"],
-    enter("value"),
-  ),
+  keyword(["@if", "@elseif"], enter("if_value")),
+  keyword(["@while", "@return", "@debug", "@warn", "@error", "@content"], enter("value")),
   keyword(["@else"], enter("else_prelude")),
   keyword(["@each", "@for"], enter("loop_prelude")),
   keyword(["@extend"], enter("selector")),
@@ -626,6 +625,21 @@ const VALUE_LOOK_AHEAD = [
   on("#{", goto("statement_value_interpolation")),
 ];
 
+// a block, where a statement is a declaration or a style rule, and what its
+// `}` does
+const block_state = (close: Partial<GrammarRule>): GrammarState => ({
+  rules: [
+    ...STATEMENTS,
+    match("}", TOKENS.punctuation, close),
+    on(HACKS, enter("statement_hack")),
+    on("#{", enter("statement_interpolation")),
+    on("--", enter("custom_probe")),
+    on(["-", ...START], enter("statement_plain_name")),
+    // an escape starts a name, as css-syntax reads it
+    on("\\", enter("statement_plain_name_escape")),
+  ],
+});
+
 export default define_grammar({
   name: "scss",
   states: {
@@ -653,18 +667,39 @@ export default define_grammar({
     ...escape_start("stylesheet_name", "selector", enter("selector")),
 
     // a block, where a statement is a declaration or a style rule
-    block: {
+    block: block_state(leave()),
+    // an `@if` or `@else if` block, which dart-sass's scanElse looks past for
+    // `@else` at its end
+    if_block: block_state(goto("if_end")),
+    if_value: {
       rules: [
-        ...STATEMENTS,
-        match("}", TOKENS.punctuation, leave()),
-        on(HACKS, enter("statement_hack")),
-        on("#{", enter("statement_interpolation")),
-        on("--", enter("custom_probe")),
-        on(["-", ...START], enter("statement_plain_name")),
-        // an escape starts a name, as css-syntax reads it
-        on("\\", enter("statement_plain_name_escape")),
+        match("{", TOKENS.punctuation, goto("if_block")),
+        match(";", TOKENS.punctuation, leave()),
+        on("}", leave()),
+        ...expression(true),
       ],
     },
+    // scanElse skips spaces and comments, a loud one too, so a comment is
+    // loud only when no `@else` follows the run of them as a whole word. the
+    // look-ahead reads the run once, and the state it decides reads all of it
+    if_end: {
+      rules: [on(SPACE), LINE_COMMENT, on("/*", goto("if_end_comment")), fallback(leave())],
+    },
+    if_end_comment: probe("if_end_loud", [on("*/", goto("if_end_gap"))]),
+    if_end_line: probe("if_end_loud", [on(LINE_END, goto("if_end_gap"))]),
+    if_end_gap: probe("if_end_loud", [
+      on(SPACE),
+      on("/*", goto("if_end_comment")),
+      on("//", goto("if_end_line")),
+      on("@else", goto("if_end_else")),
+      fallback(goto("if_end_loud")),
+    ]),
+    if_end_else: probe("if_end_quiet", [
+      on([...NAME, "\\"], goto("if_end_loud")),
+      fallback(goto("if_end_quiet")),
+    ]),
+    if_end_quiet: { rules: [on(SPACE), ...COMMENTS, fallback(leave())] },
+    if_end_loud: { rules: [on(SPACE), LINE_COMMENT, LOUD_COMMENT, fallback(leave())] },
 
     // -----------------------------------------------------------------
     // the statement look-ahead, a declaration or a selector
@@ -1295,7 +1330,7 @@ export default define_grammar({
         ...ENDS_IN_BLOCK,
         on(SPACE),
         ...COMMENTS,
-        keyword(["if"], goto("value")),
+        keyword(["if"], goto("if_value")),
         fallback(goto("value")),
       ],
     },
