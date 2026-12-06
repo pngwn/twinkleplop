@@ -195,9 +195,9 @@ function string_end(input: string, at: number, out: string[]) {
   return i;
 }
 
-// where `important` follows the `!` at `at` past spaces, line ends and
-// comments, as dart-sass's _importantExpression reads them, when a line end
-// comes before it, else -1
+// where `important`, `IMPORTANT` or `Important` follows the `!` at `at` past
+// spaces, line ends and comments, as dart-sass's _importantExpression reads
+// them, when a line end comes before it, else -1
 function important_after(input: string, at: number) {
   let k = at + 1;
   let lines = false;
@@ -214,7 +214,8 @@ function important_after(input: string, at: number) {
       while (k < input.length && !at_line_end(input, k)) k++;
     } else break;
   }
-  return lines && input.startsWith("important", k) ? k : -1;
+  const word = ["important", "IMPORTANT", "Important"].some((w) => input.startsWith(w, k));
+  return lines && word ? k : -1;
 }
 
 // `#{` and a plain name and `}`, the one interpolation the reference reads,
@@ -301,6 +302,21 @@ function reference_extents(input: string) {
         while (blank(input[after])) after++;
         if (after < input.length && !at_line_end(input, after)) return null;
         i = closed;
+        // and the lines indented deeper than the comment, past blank lines,
+        // hold only spaces and comments, which read no `#{}`
+        for (;;) {
+          let next = i;
+          while (next < input.length && (blank(input[next]) || at_line_end(input, next))) next++;
+          const start = input.lastIndexOf("\n", next - 1) + 1;
+          if (next >= input.length || start <= i || next - start <= column) break;
+          if (/[\r\f]/.test(input.slice(i, next))) return null;
+          const line_end = input.slice(next).search(/[\n\r\f]/);
+          const stop = line_end < 0 ? input.length : next + line_end;
+          const text = input.slice(next, stop);
+          if (!/^(?:[ \t]|\/\*(?:(?!\*\/)[^])*\*\/|\/\/.*)*$/.test(text)) return null;
+          for (let n = next; n < stop; n++) out[n] = "comment";
+          i = stop;
+        }
       }
       continue;
     }
@@ -492,7 +508,7 @@ describe("fuzz", () => {
           "/* #{x}",
         ]);
       }
-      out += pick(rand, ["important", "importanta", "e: f", "IMPORTANT", ""]) + "\n";
+      out += pick(rand, ["important", "importanta", "e: f", "IMPORTANT", "Important", ""]) + "\n";
     }
     return out;
   };
