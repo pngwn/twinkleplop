@@ -582,6 +582,27 @@ describe("linear time", () => {
   }
 });
 
+// a look-ahead passes an escape in a step or two, whatever character follows
+// the `\`, so text full of escapes costs about what plain text does
+describe("escapes in a look-ahead", () => {
+  const runs: Record<string, [string, string, string]> = {
+    names: ["x {", "e\\", "}"],
+    top_level_names: ["", "e\\", ""],
+    names_before_colons: ["x {", "a\\a:b ", "}"],
+    words_in_values: ["x { a:b ", "c\\~", "}"],
+    urls: ["x {", "b:url(\\x:y", "}"],
+    strings: ["x { a:b ", '"\\~\\41 " ', "}"],
+    interpolations: ["x {", "#{\\~", "}"],
+    words_in_expressions: ["x { a: ", "b\\~ ", "}"],
+  };
+  for (const [name, [before, unit, after]] of Object.entries(runs)) {
+    it(`reads escapes in ${name.replace(/_/g, " ")} in a few reads a character`, () => {
+      const input = before + unit.repeat(Math.ceil(8000 / unit.length)) + after;
+      expect(steps(input) / input.length).toBeLessThan(12);
+    });
+  }
+});
+
 // core's state stack starts with 256 states and grows, so deep nesting closes
 // back to where it opened and the tail reads as it would alone
 describe("past the state stack", () => {
