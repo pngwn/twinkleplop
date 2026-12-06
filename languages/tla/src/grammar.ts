@@ -384,11 +384,15 @@ const word_on = (words: string[], transition: Partial<GrammarRule>): GrammarRule
 });
 
 // `p` names the plus cal states, where `*)` ends the comment that holds the
-// algorithm even inside a string or a `\*` comment, as the translator counts
-// only `(*` and `*)` to find that end
+// algorithm even inside a string or a `\*` comment, as SANY ends a comment
+// at its first unnested `*)`
 type Context = "" | "pluscal_";
 
+// every plus cal state that is not a look-ahead reads comments with these, so
+// each one, from the first, unwinds to the state that holds the algorithm at
+// `*)` and `\*)`, which closes the comment there
 const comments = (p: Context) => [
+  ...(p ? [on(["*)", "\\*)"], leave())] : []),
   match("\\*", TOKENS.comment, enter(`${p}line_comment`)),
   match("(*", TOKENS.comment, enter(p ? "pluscal_comment" : "block_comment")),
 ];
@@ -931,7 +935,6 @@ export default define_grammar({
     // syntax a statement can follow `}` with no `;`, so a label can too
     pluscal_block: {
       rules: [
-        on(["*)", "\\*)"], leave()),
         match("}", TOKENS.punctuation, goto("pluscal_statement")),
         ...PLUSCAL_BODY,
       ],
