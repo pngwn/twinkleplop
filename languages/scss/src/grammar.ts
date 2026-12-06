@@ -38,6 +38,8 @@
  *     `!optional`
  *   - `url(`, in any case, with contents a url may hold reads as one string,
  *     as dart-sass's _tryUrlContents reads it, else as a function call
+ *   - `#` and a digit start a hex color, `#` and a name is one when it is
+ *     three, four, six or eight hex digits and a name else
  *   - strings end at their quote or the line end, escapes are CSS's
  *
  * at-rules
@@ -361,7 +363,7 @@ const expression = (sass: boolean, words: GrammarRule[] = []): GrammarRule[] => 
   ...(sass ? [match("$", TOKENS.variable, enter("variable_ref"))] : []),
   match(["==", "!=", "<=", ">=", "..."], TOKENS.operator),
   match("!", TOKENS.keyword, enter("flag")),
-  match("#", TOKENS.number, enter("hex_color")),
+  on("#", enter("hash")),
   URL,
   match(["U+", "u+"], TOKENS.number, enter("unicode_range")),
   ...words,
@@ -462,6 +464,37 @@ const probe_string = (
   [`${name}_open`]: then(fallback_state, quote, name, goto(back)),
   [`${name}_close`]: then(fallback_state, quote, back, goto(name)),
 });
+
+const NAME_BUT_HEX = [
+  "-",
+  "_",
+  range([
+    ["g", "z"],
+    ["G", "Z"],
+  ]),
+  NON_ASCII,
+  "\\",
+  "#{",
+];
+const hash_states = (): Record<string, GrammarState> => {
+  const decide = (digits: number) => ([3, 4, 6, 8].includes(digits) ? "hash_color" : "hash_word");
+  const states: Record<string, GrammarState> = {
+    hash: probe("hash_color", [
+      on(DIGIT, enter("hash_color")),
+      on(HEX, enter("hash_1")),
+      on(NAME_BUT_HEX, enter("hash_word")),
+      fallback(enter("hash_color")),
+    ]),
+  };
+  for (let digits = 1; digits <= 8; digits++) {
+    states[`hash_${digits}`] = probe(decide(digits), [
+      on(HEX, enter(digits < 8 ? `hash_${digits + 1}` : "hash_word")),
+      on(NAME_BUT_HEX, enter("hash_word")),
+      fallback(enter(decide(digits))),
+    ]);
+  }
+  return states;
+};
 
 // one character at a time, so the digits after the point join the number. a
 // name after it is its unit, as dart-sass's _number reads it
@@ -708,7 +741,13 @@ export default define_grammar({
       goto("statement_value"),
     ),
     statement_value_hash: then("property", "#", "statement_value_hex", goto("statement_value_hex")),
-    statement_value_hex: probe("property", [on(HEX), fallback(goto("statement_value"))]),
+    // a digit after `#` starts a hex color, a name after it is one word
+    statement_value_hex: probe("property", [
+      on(DIGIT, goto("statement_value_digits")),
+      on(["-", "_", LETTER, NON_ASCII, "\\"], goto("statement_value_word")),
+      fallback(goto("statement_value")),
+    ]),
+    statement_value_digits: probe("property", [on(HEX), fallback(goto("statement_value"))]),
     // a url as url_probe decides it, read whole, and a call read on as the
     // value from the sign that makes it one. a `;` in a call ends the
     // statement, so a call after one is a declaration
@@ -918,7 +957,15 @@ export default define_grammar({
       ],
     },
     flag_word: { rules: [match(LETTER, TOKENS.keyword), fallback(leave())] },
+    // `#` and a name, as dart-sass's _hashExpression reads it: a digit after
+    // `#` starts a hex color, and a name is one when it is three, four, six
+    // or eight hex digits, else an unquoted string. the look-ahead counts the
+    // digits a state each, so it adds no more than eight states
+    ...hash_states(),
+    hash_color: { rules: [match("#", TOKENS.number, goto("hex_color"))] },
     hex_color: { rules: [match(HEX, TOKENS.number), fallback(leave())] },
+    hash_word: { rules: [match("#", TOKENS.identifier, goto("hash_name"))] },
+    hash_name: name_state(TOKENS.identifier),
     number: number_state([match(".", TOKENS.number, goto("fraction"))]),
     fraction: number_state([]),
     unit: {
