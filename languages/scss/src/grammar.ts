@@ -57,9 +57,6 @@
  *     it, a deeper nest decides as if the interpolation closed
  *   - a url's `{` and `}` end it, so the statement look-ahead and the url
  *     agree on where a statement ends
- *   - core's state stack holds 256 states, past that a pop lands in no
- *     defined state, which core reads with the start state's character table,
- *     and the start goes to the block, so the text after reads as statements
  *   - the indented syntax (.sass) is not read
  */
 import {
@@ -334,7 +331,6 @@ const AT_RULES = [
 const STATEMENTS = [
   on(SPACE),
   ...COMMENTS,
-  match("}", TOKENS.punctuation, leave()),
   match("{", TOKENS.punctuation, enter("block")),
   match(";", TOKENS.punctuation),
   ...STRINGS,
@@ -350,21 +346,14 @@ const STATEMENTS = [
 export default define_grammar({
   name: "scss",
   states: {
-    // a pop past core's 256 states lands in no defined state, which core
-    // reads with this state's character table, so it goes on at the top level
-    start: { rules: [fallback(goto("stylesheet"))] },
-
     // the top level holds style rules, not declarations, as dart-sass reads
     // it (_variableDeclarationOrStyleRule), so it looks ahead no further than
-    // a name. a pop past the state stack lands here, so the text after it
-    // reads in linear time. at the top `}` has nothing to close, and core
-    // leaves an empty stack as it is
+    // a name
     stylesheet: {
       rules: [
+        // a closer with nothing open is punctuation
+        match(["}", ")", "]"], TOKENS.punctuation),
         ...STATEMENTS,
-        // a closer pops, so a pop past the state stack gets back to the
-        // states below it
-        match([")", "]"], TOKENS.punctuation, leave()),
         on("#{", enter("selector_probe")),
         on(["-", ...START], enter("stylesheet_name")),
       ],
@@ -381,6 +370,7 @@ export default define_grammar({
     block: {
       rules: [
         ...STATEMENTS,
+        match("}", TOKENS.punctuation, leave()),
         on("#{", enter("statement_interpolation")),
         on(["-", ...START], enter("statement_name")),
       ],

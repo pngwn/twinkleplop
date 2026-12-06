@@ -489,7 +489,7 @@ describe("linear time", () => {
     escaped_interpolations_in_ambiguous_strings: ["x {", "a:b '\\#{' ; ", "}"],
   };
   // a run of units starts after 300 of them, so a unit that nests is past the
-  // state stack at every size, and the reads it adds are compared
+  // first 256 states at every size, and the reads it adds are compared
   const cases: Record<string, [string, string, string]> = {
     ...Object.fromEntries(
       Object.entries(units).map(([name, unit]) => [name, [unit.repeat(300), unit, ""]]),
@@ -509,8 +509,8 @@ describe("linear time", () => {
   }
 });
 
-// past core's 256 states a pop lands in no defined state, the start reads on
-// from there, so the tail reads as it would alone, in linear time
+// core's state stack starts with 256 states and grows, so deep nesting closes
+// back to where it opened and the tail reads as it would alone
 describe("past the state stack", () => {
   const tail = ".x { y: z; @include m(1) { a: b; } }\n// c\n$v: map.get($m, k);\n".repeat(80);
   const shapes: Record<string, (depth: number) => string> = {
@@ -521,6 +521,7 @@ describe("past the state stack", () => {
     pseudo_args: (d) => "a" + ":not(".repeat(d) + ")".repeat(d) + " {}\n",
     comment_interpolations: (d) => "/* " + "#{(".repeat(d) + ")}".repeat(d) + " */\n",
     nested_properties: (d) => "a { " + "b: {".repeat(d) + "}".repeat(d) + " }\n",
+    strings_in_interpolations: (d) => 'a: "' + '#{"'.repeat(d) + '"}'.repeat(d) + '";\n',
   };
   for (const [name, shape] of Object.entries(shapes)) {
     for (const depth of [256, 300]) {
@@ -540,12 +541,4 @@ describe("past the state stack", () => {
       });
     }
   }
-
-  // a quote that closes a string past the state stack opens one where the pop
-  // lands, so the tail reads apart from the pops, still in linear time
-  it("reads a tail after 300 nested strings in interpolations in linear time", () => {
-    const head = 'a: "' + '#{"'.repeat(300) + '"}'.repeat(300) + '";\n';
-    const more = steps(head + tail.repeat(4)) - steps(head);
-    expect(more / (steps(head + tail) - steps(head))).toBeLessThan(4.4);
-  });
 });
