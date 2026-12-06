@@ -1650,20 +1650,31 @@ function removed_around(input: string, skips: SkipRange[], verbatim: number[]): 
 }
 
 // true when the char ending at `before` or the char starting at `after` is
-// punctuation or a symbol, which reads apart from its neighbour without a gap
+// punctuation or a symbol, which reads apart from its neighbour without a gap.
+// `_` and `$` join words in code, so they count as word chars. marks such as a
+// variation selector belong to the char before them
 function touches_punctuation(input: string, before: number, after: number): boolean {
-  let start = before - 1;
-  const low = input.charCodeAt(start);
-  if (low >= 0xdc00 && low <= 0xdfff && start > 0) {
-    const high = input.charCodeAt(start - 1);
-    if (high >= 0xd800 && high <= 0xdbff) start--;
-  }
+  let start = before;
+  do {
+    start--;
+    const low = input.charCodeAt(start);
+    if (low >= 0xdc00 && low <= 0xdfff && start > 0) {
+      const high = input.charCodeAt(start - 1);
+      if (high >= 0xd800 && high <= 0xdbff) start--;
+    }
+  } while (start > 0 && MARK.test(input.slice(start, start + 2)));
   return (
-    PUNCTUATION.test(input.slice(start, before)) || PUNCTUATION.test(input.slice(after, after + 2))
+    is_punctuation(input.slice(start, start + 2)) || is_punctuation(input.slice(after, after + 2))
   );
 }
 
+function is_punctuation(chars: string): boolean {
+  const c = chars.charCodeAt(0);
+  return c !== 95 && c !== 36 && PUNCTUATION.test(chars);
+}
+
 const PUNCTUATION = /^[\p{P}\p{S}]/u;
+const MARK = /^\p{M}/u;
 
 // a carriage return is whitespace only as part of a line break, a lone one stays
 function is_run_space(input: string, pos: number): boolean {
