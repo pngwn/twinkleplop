@@ -595,6 +595,22 @@ describe("quotes end where they should", () => {
     },
   );
 
+  // mdsvex blocks and script or style tags start a block, which ends the
+  // paragraph and the title in it
+  it.each([["{#if x}"], ["{:else}"], ["{/if}"], ["::note"], ["<script>"], ["<style>"]])(
+    "an unclosed title stops at a line that starts with %j",
+    (start) => {
+      for (const head of ["[a](/u ", "> [a](/u ", '[a](/u"x" ', "[a]: /u "]) {
+        for (const eol of ["\n", "\r\n"]) {
+          const next = `${start}${eol}*e*`;
+          const input = `${head}"t${eol}x${eol}${next}`;
+          expect(titles(input), input).toEqual([`"t${eol}x`]);
+          expect(from(input, input.length - next.length), input).toEqual(pairs(next));
+        }
+      }
+    },
+  );
+
   it.each([
     ["[a](http://x/it's) after", "http://x/it's"],
     ['[a](/u"t") after', '/u"t"'],
