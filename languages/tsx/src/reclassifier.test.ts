@@ -632,3 +632,11 @@ describe("TSX keywords only match whole names", () => {
     expect(regexes(src)).toEqual(["/re/"]);
   });
 });
+
+describe("TSX tag names holding a keyword", () => {
+  it("a tag name ending in extends is a tag, not a type parameter list", () => {
+    expect(type_of("const a = <Aextends />;", "Aextends")).toBe("tag_name");
+    expect(type_of("const a = <Aextends x={1} />;", "<")).toBe("punctuation");
+    expect(type_of("const f = <T extends X>(a: T) => a;", "<")).toBe("operator");
+  });
+});

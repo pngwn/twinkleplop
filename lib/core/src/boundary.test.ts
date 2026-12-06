@@ -294,7 +294,7 @@ describe("Boundary flag", () => {
   });
 });
 
-describe("a boundary rule matches a whole word", () => {
+describe("a boundary rule ends where a name does", () => {
   // a state that reads names one char at a time beside its keywords, so a
   // keyword rule is tried at every char of a name
   const compiled = compile({
@@ -330,26 +330,25 @@ describe("a boundary rule matches a whole word", () => {
   };
 
   it.each([
-    ["elapsed_min", []],
-    ["main", []],
-    ["xreturn", []],
-    ["$return", []],
-    ["_in", []],
-    ["9in", []],
-    ["éreturn", []],
     ["returné", []],
-    ["ϰin", []],
+    ["inϰ", []],
     ["in𝑥", []],
-    ["𝑥in", []],
-    ["a‍x", []],
+    ["in\u200db", []],
+    ["in\u0301", []],
+    ["xé", []],
+    ["in_", []],
+    ["in$", []],
+    ["in9", []],
     ["a in b", ["in"]],
     ["(return)", ["return"]],
-    ["-in-", ["in"]],
+    ["in\u00a0b", ["in"]],
+    ["in→", ["in"]],
+    ["in😀", ["in"]],
     ["x", ["x"]],
-    ["ax", []],
-    ["xé", []],
-    ["éx", []],
     ["x+x", ["x", "x"]],
+    // the char before is the grammar's to rule out, as a number suffix
+    // (rust's `42u8`) is a boundary rule right after a name char
+    ["9in", ["in"]],
   ])("%j reads keywords %j", (input, expected) => {
     expect(keywords(input)).toEqual(expected);
   });
