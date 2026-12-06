@@ -125,6 +125,7 @@ const ESCAPED: string[] = [
   TOKENS.namespace,
   TOKENS.keyword,
   TOKENS.string,
+  TOKENS.unit,
 ];
 // a line end is no escape, the `\` stands alone
 const ESCAPE_STATES: Record<string, GrammarState> = Object.fromEntries(
@@ -317,17 +318,17 @@ const probe_string = (
   ),
 });
 
-const MINUS_AFTER_NUMBER = on("-", enter("number_minus"));
-
-// one character at a time, so the digits after the point join the number
+// one character at a time, so the digits after the point join the number. a
+// name after it is its unit, as dart-sass's _number reads it
 const number_state = (point: GrammarRule[]): GrammarState => ({
   rules: [
     match(DIGIT, TOKENS.number),
     ...point,
     match(EXPONENTS, TOKENS.number),
     match("%", TOKENS.unit, goto("number_end")),
-    match(LETTER, TOKENS.unit, goto("unit")),
-    MINUS_AFTER_NUMBER,
+    match(["_", LETTER, NON_ASCII], TOKENS.unit, goto("unit")),
+    on("\\", goto("unit")),
+    on("-", enter("number_minus")),
     fallback(leave()),
   ],
 });
@@ -661,11 +662,31 @@ export default define_grammar({
     hex_color: { rules: [match(HEX, TOKENS.number), fallback(leave())] },
     number: number_state([match(".", TOKENS.number, goto("fraction"))]),
     fraction: number_state([]),
-    unit: { rules: [match(LETTER, TOKENS.unit), MINUS_AFTER_NUMBER, fallback(leave())] },
-    number_end: { rules: [MINUS_AFTER_NUMBER, fallback(leave())] },
+    unit: {
+      rules: [
+        match(["_", ALNUM, NON_ASCII], TOKENS.unit),
+        escape(TOKENS.unit),
+        on("-", enter("unit_minus")),
+        fallback(leave()),
+      ],
+    },
+    number_end: { rules: [on("-", enter("operand_minus")), fallback(leave())] },
     // `-` right after a number and before a digit is subtraction, as `1-2` is
-    // in the Sass docs, before anything else it starts what follows
+    // in the Sass docs, before a name it starts the unit, before anything else
+    // it starts what follows
     number_minus: probe("minus_operator", [
+      on([DIGIT, ...DECIMALS], goto("minus_operator")),
+      on(["_", LETTER, NON_ASCII, "\\"], goto("unit_dash")),
+      fallback(goto("number_done")),
+    ]),
+    // a unit's `-` before a digit or `.` ends it, as in `1px-2`
+    unit_minus: probe("unit_dash", [
+      on([DIGIT, "."], goto("minus_operator")),
+      fallback(goto("unit_dash")),
+    ]),
+    unit_dash: { rules: [match("-", TOKENS.unit, goto("unit"))] },
+    // `-` right after an operand and before a digit is subtraction
+    operand_minus: probe("minus_operator", [
       on([DIGIT, ...DECIMALS], goto("minus_operator")),
       fallback(goto("number_done")),
     ]),
