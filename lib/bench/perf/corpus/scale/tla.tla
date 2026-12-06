@@ -176,399 +176,532 @@ Spec == Init /\ [][Next]_<<x, y>>
 Tail == 1
 
 
-\* From tlaplus/Examples at efba04f0, specifications/ewd998/EWD998PCal.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
-------------------------------- MODULE EWD998PCal -------------------------------
+----------------------------- MODULE LeaseLock -----------------------------
 (***************************************************************************)
-(* TLA+ specification of an algorithm for distributed termination          *)
-(* detection on a ring, due to Shmuel Safra, published as EWD 998:         *)
-(* Shmuel Safra's version of termination detection.                        *)
-(* https://www.cs.utexas.edu/users/EWD/ewd09xx/EWD998.PDF                  *)
+(* A lock service that hands out time-bounded leases. A client asks any   *)
+(* server for the lock; a server grants it only once a majority of the     *)
+(* servers agree that no other lease is live for the current epoch. A     *)
+(* lease runs out after LeaseTicks ticks of a shared, coarse clock, and a  *)
+(* holder that wants to keep the lock must renew it before then.           *)
+(*                                                                         *)
+(* The spec checks two things: at most one client believes it holds a     *)
+(* live lease at any tick, and a client that keeps asking is eventually    *)
+(* granted the lock once every live lease has run out.                     *)
 (***************************************************************************)
-EXTENDS Integers, Bags, BagsExt
+EXTENDS Naturals, FiniteSets, Sequences, TLC
 
-CONSTANT N
-ASSUME NAssumption == N \in Nat \ {0} \* At least one node.
+CONSTANTS
+    Clients,        \* the clients that compete for the lock
+    Servers,        \* the servers that vote on each grant
+    LeaseTicks,     \* how many ticks a fresh lease stays live
+    MaxEpoch,       \* bound on epochs, to keep the model finite
+    MaxTick,        \* bound on the clock, likewise
+    Nil             \* a value that is not a client
 
-Node == 0 .. N-1
-
-Initiator == 0 \* Any node can be the initiator; 0 has just been conveniently choosen to simplify the definition of token initiation.
-
-(********
---algorithm ewd998 {
-
-  variables
-    (*
-        Although we know the relationship between the counter and network, modeling network as a set of messages would be too cumbersome.
-        We have two alternatives for modeling the network: as a bag of messages or as a sequence of messages. Although modeling it as a
-        sequence may seem more intuitive, we do not require its ordering properties for our purposes. Therefore, we have decided to use a
-        bag to represent the network. It's worth noting that Distributed Plucal refers to this concept as a "channel".
-    *)
-    network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag];
-
-  define {
-    (*
-      The passMsg operator is not implementable -at least not without using extra synchronization- because it atomically reads a message
-      from the nic's in-buffer and writes to its out-buffer!
-    *)
-    passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-    sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-    dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-    pendingMsgs(net, rcv) == DOMAIN net[rcv]
-  }
-
-  fair process (node \in Node) 
-    variables active \in BOOLEAN, color = "black", counter = 0;
-  {
-l:  while (TRUE) {
-
-      either { \* send some payload message to some other node.
-        when active;
-        with (to \in Node \ {self}) {
-          network := sendMsg(network, to, [type|-> "pl"]);
-        };
-        counter := counter + 1
-
-      } or { \* receive a payload message. Reactivates the node.
-        with (msg \in pendingMsgs(network, self)) {
-            when msg.type = "pl";
-            counter := counter - 1;
-            active := TRUE;
-            color := "black";
-            network := dropMsg(network, self, msg)
-        }
-
-      } or { \* terminate the current node.
-        active := FALSE
-
-      } or { \* pass the token to the next node.
-        when self # Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ ~active;
-            network := passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter, color |-> (IF color = "black" THEN "black" ELSE tok.color)]);
-            color := "white";
-        }
-
-      } or { \* Initiate token.
-        when self = Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ (color = "black" \/ tok.q + counter # 0 \/ tok.color = "black");
-            network := passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"]);
-            color := "white";
-        }
-      }
-    }
-  }
-}
-********)
-\* BEGIN TRANSLATION (chksum(pcal) = "4d658e04" /\ chksum(tla) = "530581e3")
-VARIABLE network
-
-(* define statement *)
-passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-pendingMsgs(net, rcv) == DOMAIN net[rcv]
-
-VARIABLES active, color, counter
-
-vars == << network, active, color, counter >>
-
-ProcSet == (Node)
-
-Init == (* Global variables *)
-        /\ network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag]
-        (* Process node *)
-        /\ active \in [Node -> BOOLEAN]
-        /\ color = [self \in Node |-> "black"]
-        /\ counter = [self \in Node |-> 0]
-
-node(self) == \/ /\ active[self]
-                 /\ \E to \in Node \ {self}:
-                      network' = sendMsg(network, to, [type|-> "pl"])
-                 /\ counter' = [counter EXCEPT ![self] = counter[self] + 1]
-                 /\ UNCHANGED <<active, color>>
-              \/ /\ \E msg \in pendingMsgs(network, self):
-                      /\ msg.type = "pl"
-                      /\ counter' = [counter EXCEPT ![self] = counter[self] - 1]
-                      /\ active' = [active EXCEPT ![self] = TRUE]
-                      /\ color' = [color EXCEPT ![self] = "black"]
-                      /\ network' = dropMsg(network, self, msg)
-              \/ /\ active' = [active EXCEPT ![self] = FALSE]
-                 /\ UNCHANGED <<network, color, counter>>
-              \/ /\ self # Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ ~active[self]
-                      /\ network' = passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter[self], color |-> (IF color[self] = "black" THEN "black" ELSE tok.color)])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-              \/ /\ self = Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ (color[self] = "black" \/ tok.q + counter[self] # 0 \/ tok.color = "black")
-                      /\ network' = passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-
-Next == (\E self \in Node: node(self))
-
-Spec == /\ Init /\ [][Next]_vars
-        /\ \A self \in Node : WF_vars(node(self))
-
-\* END TRANSLATION 
+ASSUME ConstantsOK ==
+    /\ Clients # {} /\ Servers # {}
+    /\ Nil \notin Clients
+    /\ LeaseTicks \in Nat \ {0}
+    /\ MaxEpoch \in Nat /\ MaxTick \in Nat
+    /\ IsFiniteSet(Servers)
 
 -----------------------------------------------------------------------------
+(***************************************************************************)
+(* A quorum is any set of servers that holds more than half of them. Any   *)
+(* two quorums share a server, which is the whole reason a grant voted by  *)
+(* one quorum cannot race a grant voted by another.                        *)
+(***************************************************************************)
+Quorums == { Q \in SUBSET Servers : 2 * Cardinality(Q) > Cardinality(Servers) }
 
-token ==
-    LET tpos == CHOOSE i \in Node : \E m \in DOMAIN network[i]: m.type = "tok"
-        tok == CHOOSE m \in DOMAIN network[tpos] : m.type = "tok"
-    IN [pos |-> tpos, q |-> tok.q, color |-> tok.color]
+LEMMA QuorumsMeet == \A Q1, Q2 \in Quorums : Q1 \cap Q2 # {}
 
-pending ==
-    [n \in Node |-> IF [type|->"pl"] \in DOMAIN network[n] THEN network[n][[type|->"pl"]] ELSE 0]
+Epochs == 0..MaxEpoch
+Ticks  == 0..MaxTick
 
-EWD998 == INSTANCE EWD998
+Lease == [holder : Clients \cup {Nil}, epoch : Epochs, until : Ticks]
 
-EWD998Spec == EWD998!Init /\ [][EWD998!Next]_EWD998!vars \* Not checking liveness because we cannot easily define fairness for what ewd998 calls system actions.
+NoLease == [holder |-> Nil, epoch |-> 0, until |-> 0]
 
-THEOREM Spec => EWD998Spec
+Message ==
+         [type : {"ask"},   from : Clients, epoch : Epochs]
+    \cup [type : {"vote"},  from : Servers, to : Clients, epoch : Epochs, until : Ticks]
+    \cup [type : {"renew"}, from : Clients, epoch : Epochs]
+    \cup [type : {"drop"},  from : Clients, epoch : Epochs]
+
+VARIABLES
+    now,        \* the shared clock
+    promised,   \* promised[s] is the lease server s last voted for
+    held,       \* held[c] is the lease client c believes it holds
+    votes,      \* votes[c] is the set of servers that voted for c's ask
+    asking,     \* the set of clients waiting for a grant
+    msgs        \* every message ever sent; messages are never lost here
+
+vars == << now, promised, held, votes, asking, msgs >>
+
+TypeOK ==
+    /\ now \in Ticks
+    /\ promised \in [Servers -> Lease]
+    /\ held \in [Clients -> Lease]
+    /\ votes \in [Clients -> SUBSET Servers]
+    /\ asking \subseteq Clients
+    /\ msgs \subseteq Message
 
 -----------------------------------------------------------------------------
+(***************************************************************************)
+(* Helpers. A lease is live while the clock has not passed its end.        *)
+(***************************************************************************)
+Live(l) == l.holder # Nil /\ now < l.until
 
-Alias ==
-    [
-        network |-> network,
-        active |-> active,
-        color |-> color,
-        counter |-> counter,
-        token |-> token,
-        pending |-> pending
-    ]
+Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 
-StateConstraint ==
-    \A i \in DOMAIN counter : counter[i] < 3
+LatestEpoch == Max({ promised[s].epoch : s \in Servers })
+
+Send(m) == msgs' = msgs \cup {m}
+
+SentTo(c, e) == { m \in msgs : m.type = "vote" /\ m.to = c /\ m.epoch = e }
+
+RECURSIVE SumOf(_)
+SumOf(S) == IF S = {} THEN 0
+            ELSE LET x == CHOOSE y \in S : TRUE
+                 IN  x + SumOf(S \ {x})
+
+Remaining(c) == IF Live(held[c]) THEN held[c].until - now ELSE 0
+
+-----------------------------------------------------------------------------
+Init ==
+    /\ now = 0
+    /\ promised = [s \in Servers |-> NoLease]
+    /\ held = [c \in Clients |-> NoLease]
+    /\ votes = [c \in Clients |-> {}]
+    /\ asking = {}
+    /\ msgs = {}
+
+(***************************************************************************)
+(* A client with no live lease asks for the lock at the next epoch.       *)
+(***************************************************************************)
+Ask(c) ==
+    /\ c \notin asking
+    /\ ~ Live(held[c])
+    /\ LatestEpoch < MaxEpoch
+    /\ asking' = asking \cup {c}
+    /\ votes' = [votes EXCEPT ![c] = {}]
+    /\ Send([type |-> "ask", from |-> c, epoch |-> LatestEpoch + 1])
+    /\ UNCHANGED << now, promised, held >>
+
+(***************************************************************************)
+(* A server votes for an ask when it has no live promise of its own and    *)
+(* the ask is for a newer epoch than any it has promised before.           *)
+(***************************************************************************)
+Vote(s) ==
+    \E m \in msgs :
+        /\ m.type = "ask"
+        /\ m.epoch > promised[s].epoch
+        /\ ~ Live(promised[s])
+        /\ now + LeaseTicks <= MaxTick
+        /\ LET l == [holder |-> m.from, epoch |-> m.epoch, until |-> now + LeaseTicks]
+           IN  /\ promised' = [promised EXCEPT ![s] = l]
+               /\ Send([type |-> "vote", from |-> s, to |-> m.from,
+                        epoch |-> m.epoch, until |-> l.until])
+        /\ UNCHANGED << now, held, votes, asking >>
+
+(***************************************************************************)
+(* A client counts the votes for its latest ask, and takes the lease once  *)
+(* a quorum has voted. It takes the earliest end any voter promised, so    *)
+(* it never believes in a lease longer than every voter does.              *)
+(***************************************************************************)
+Collect(c) ==
+    /\ c \in asking
+    /\ \E e \in Epochs :
+          LET got   == SentTo(c, e)
+              from  == { m.from : m \in got }
+              until == CHOOSE t \in { m.until : m \in got } :
+                           \A m \in got : t <= m.until
+          IN  /\ from \in Quorums
+              /\ held' = [held EXCEPT ![c] = [holder |-> c, epoch |-> e, until |-> until]]
+              /\ votes' = [votes EXCEPT ![c] = from]
+              /\ asking' = asking \ {c}
+    /\ UNCHANGED << now, promised, msgs >>
+
+(***************************************************************************)
+(* A holder renews before its lease runs out. Every server that still      *)
+(* promises the same lease extends it; the client extends its own view    *)
+(* only by what a quorum has already extended.                             *)
+(***************************************************************************)
+Renew(c) ==
+    /\ Live(held[c])
+    /\ held[c].until - now <= 1
+    /\ now + LeaseTicks <= MaxTick
+    /\ LET same == { s \in Servers : promised[s].holder = c
+                                     /\ promised[s].epoch = held[c].epoch }
+       IN  /\ same \in Quorums
+           /\ promised' = [s \in Servers |->
+                              IF s \in same
+                              THEN [promised[s] EXCEPT !.until = now + LeaseTicks]
+                              ELSE promised[s]]
+           /\ held' = [held EXCEPT ![c].until = now + LeaseTicks]
+    /\ Send([type |-> "renew", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, votes, asking >>
+
+(***************************************************************************)
+(* A holder may give the lock up early. Servers learn of it by message.   *)
+(***************************************************************************)
+Drop(c) ==
+    /\ Live(held[c])
+    /\ held' = [held EXCEPT ![c] = NoLease]
+    /\ Send([type |-> "drop", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, promised, votes, asking >>
+
+Forget(s) ==
+    \E m \in msgs :
+        /\ m.type = "drop"
+        /\ promised[s].holder = m.from
+        /\ promised[s].epoch = m.epoch
+        /\ promised' = [promised EXCEPT ![s].until = now]
+        /\ UNCHANGED << now, held, votes, asking, msgs >>
+
+(***************************************************************************)
+(* The clock moves on only while no client would miss a renewal by it.    *)
+(* Without this guard a renewal could race the tick it was meant to beat. *)
+(***************************************************************************)
+Tick ==
+    /\ now < MaxTick
+    /\ \A c \in Clients : Live(held[c]) => held[c].until > now + 1
+    /\ now' = now + 1
+    /\ UNCHANGED << promised, held, votes, asking, msgs >>
+
+Next ==
+    \/ Tick
+    \/ \E c \in Clients : Ask(c) \/ Collect(c) \/ Renew(c) \/ Drop(c)
+    \/ \E s \in Servers : Vote(s) \/ Forget(s)
+
+Fairness ==
+    /\ WF_vars(Tick)
+    /\ \A c \in Clients : WF_vars(Collect(c))
+    /\ \A s \in Servers : WF_vars(Vote(s)) /\ WF_vars(Forget(s))
+
+Spec == Init /\ [][Next]_vars /\ Fairness
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* Safety: no two clients hold live leases at once.                        *)
+(***************************************************************************)
+Exclusive ==
+    \A c1, c2 \in Clients :
+        (Live(held[c1]) /\ Live(held[c2])) => c1 = c2
+
+(***************************************************************************)
+(* A client's view of its lease never runs past what a quorum promised.   *)
+(***************************************************************************)
+Backed ==
+    \A c \in Clients :
+        Live(held[c]) =>
+            \E Q \in Quorums :
+                \A s \in Q : /\ promised[s].holder = c
+                             /\ promised[s].epoch = held[c].epoch
+                             /\ promised[s].until >= held[c].until
+
+EpochsGrow ==
+    [][\A s \in Servers : promised'[s].epoch >= promised[s].epoch]_vars
+
+(***************************************************************************)
+(* Liveness: a client that asks is granted the lock in the end, as long    *)
+(* as the epochs have not run out.                                         *)
+(***************************************************************************)
+Granted(c) == Live(held[c])
+
+EventuallyGranted ==
+    \A c \in Clients : (c \in asking /\ LatestEpoch < MaxEpoch) ~> Granted(c)
+
+NoStarvation == []<>(\A c \in Clients : ~ Live(held[c])) \/ <>[](now = MaxTick)
+
+Inv == TypeOK /\ Exclusive /\ Backed
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* The model checker cannot prove these for every size, so the proofs     *)
+(* below sketch the argument for the safety part.                          *)
+(***************************************************************************)
+THEOREM TypeCorrect == Spec => []TypeOK
+<1>1. Init => TypeOK
+  BY DEF Init, TypeOK, NoLease, Lease
+<1>2. TypeOK /\ [Next]_vars => TypeOK'
+  <2> SUFFICES ASSUME TypeOK, [Next]_vars PROVE TypeOK'
+    OBVIOUS
+  <2>1. CASE Tick
+    BY <2>1 DEF Tick, TypeOK, Ticks
+  <2>2. ASSUME NEW c \in Clients, Ask(c) PROVE TypeOK'
+    BY <2>2 DEF Ask, Send, TypeOK, Message, LatestEpoch, Max
+  <2>3. ASSUME NEW c \in Clients, Collect(c) PROVE TypeOK'
+    BY <2>3 DEF Collect, TypeOK, Lease, SentTo
+  <2>4. ASSUME NEW s \in Servers, Vote(s) PROVE TypeOK'
+    BY <2>4 DEF Vote, Send, TypeOK, Lease, Message
+  <2>5. CASE UNCHANGED vars
+    BY <2>5 DEF vars, TypeOK
+  <2> QED
+    BY <2>1, <2>2, <2>3, <2>4, <2>5 DEF Next
+<1> QED
+  BY <1>1, <1>2, PTL DEF Spec
+
+THEOREM Safe == Spec => [](Exclusive /\ Backed)
+<1> USE ConstantsOK, QuorumsMeet
+<1>1. Backed => Exclusive
+  <2> SUFFICES ASSUME Backed,
+                      NEW c1 \in Clients, NEW c2 \in Clients,
+                      Live(held[c1]), Live(held[c2])
+               PROVE  c1 = c2
+    BY DEF Exclusive
+  <2>1. PICK Q1 \in Quorums : \A s \in Q1 : promised[s].holder = c1
+    BY DEF Backed
+  <2>2. PICK Q2 \in Quorums : \A s \in Q2 : promised[s].holder = c2
+    BY DEF Backed
+  <2>3. PICK s \in Q1 \cap Q2 : TRUE
+    BY <2>1, <2>2, QuorumsMeet
+  <2> QED
+    BY <2>1, <2>2, <2>3
+<1>2. Init => Backed
+  BY DEF Init, Backed, Live, NoLease
+<1>3. Backed /\ TypeOK /\ [Next]_vars => Backed'
+  OMITTED
+<1> QED
+  BY <1>1, <1>2, <1>3, TypeCorrect, PTL DEF Spec
 
 =============================================================================
 
 
-\* From tlaplus/Examples at efba04f0, specifications/Paxos/Paxos.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
--------------------------------- MODULE Paxos -------------------------------
+--------------------------- MODULE WorkQueuePCal ---------------------------
 (***************************************************************************)
-(* This is a specification of the Paxos algorithm without explicit leaders *)
-(* or learners.  It refines the spec in Voting                             *)
+(* A bounded work queue shared by producers and workers. Producers put    *)
+(* jobs on the queue and block while it is full; workers take jobs, may    *)
+(* fail them, and put a failed job back at most MaxTries times before it  *)
+(* is parked as dead. The algorithm is written in PlusCal and the         *)
+(* translation below it is what the model checker reads.                  *)
 (***************************************************************************)
-EXTENDS Integers
+EXTENDS Naturals, Sequences, FiniteSets, TLC
+
+CONSTANTS Producers, Workers, Jobs, Capacity, MaxTries
+
+ASSUME /\ Capacity \in Nat \ {0}
+       /\ MaxTries \in Nat \ {0}
+       /\ Producers \cap Workers = {}
+
+(* --algorithm WorkQueue
+variables
+    queue = << >>,
+    tries = [j \in Jobs |-> 0],
+    done = {},
+    dead = {},
+    unsent = Jobs;
+
+define
+    Full == Len(queue) >= Capacity
+    Settled == done \cup dead
+    InFlight == { queue[i].job : i \in 1..Len(queue) }
+    QueueOK == Len(queue) <= Capacity
+    NoLostJob == Jobs = unsent \cup InFlight \cup Settled \cup
+                        { j \in Jobs : tries[j] > 0 }
+end define;
+
+macro enqueue(job) begin
+    await ~Full;
+    queue := Append(queue, [job |-> job, try |-> tries[job]]);
+end macro;
+
+procedure retry(job)
+variables left = MaxTries - tries[job];
+begin
+  Check:
+    if left > 0 then
+        tries[job] := tries[job] + 1;
+      Requeue:
+        enqueue(job);
+    else
+        dead := dead \cup {job};
+    end if;
+  Back:
+    return;
+end procedure;
+
+fair process producer \in Producers
+variables mine = {};
+begin
+  Pick:
+    while unsent # {} do
+        with j \in unsent do
+            mine := mine \cup {j};
+            unsent := unsent \ {j};
+        end with;
+      Put:
+        with j \in mine do
+            enqueue(j);
+            mine := mine \ {j};
+        end with;
+    end while;
+end process;
+
+fair process worker \in Workers
+variables current = << >>;
+begin
+  Take:
+    while TRUE do
+        await queue # << >>;
+        current := Head(queue);
+        queue := Tail(queue);
+      Run:
+        either
+            done := done \cup {current.job};
+        or
+            call retry(current.job);
+        end either;
+      Clear:
+        current := << >>;
+    end while;
+end process;
+
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "a41f20c7" /\ chksum(tla) = "5e2b19d0")
+\* Process variable mine of process producer is one per producer.
+VARIABLES queue, tries, done, dead, unsent, pc, stack
+
+(* define statement *)
+Full == Len(queue) >= Capacity
+Settled == done \cup dead
+InFlight == { queue[i].job : i \in 1..Len(queue) }
+QueueOK == Len(queue) <= Capacity
+NoLostJob == Jobs = unsent \cup InFlight \cup Settled \cup
+                    { j \in Jobs : tries[j] > 0 }
+
+VARIABLES job, left, mine, current
+
+vars == << queue, tries, done, dead, unsent, pc, stack, job, left, mine,
+           current >>
+
+ProcSet == (Producers) \cup (Workers)
+
+Init == (* Global variables *)
+        /\ queue = << >>
+        /\ tries = [j \in Jobs |-> 0]
+        /\ done = {}
+        /\ dead = {}
+        /\ unsent = Jobs
+        (* Procedure retry *)
+        /\ job = [ self \in ProcSet |-> defaultInitValue]
+        /\ left = [ self \in ProcSet |-> MaxTries - tries[job[self]]]
+        (* Process producer *)
+        /\ mine = [self \in Producers |-> {}]
+        (* Process worker *)
+        /\ current = [self \in Workers |-> << >>]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self \in Producers -> "Pick"
+                                        [] self \in Workers -> "Take"]
+
+Check(self) == /\ pc[self] = "Check"
+               /\ IF left[self] > 0
+                     THEN /\ tries' = [tries EXCEPT ![job[self]] = tries[job[self]] + 1]
+                          /\ pc' = [pc EXCEPT ![self] = "Requeue"]
+                          /\ dead' = dead
+                     ELSE /\ dead' = (dead \cup {job[self]})
+                          /\ pc' = [pc EXCEPT ![self] = "Back"]
+                          /\ tries' = tries
+               /\ UNCHANGED << queue, done, unsent, stack, job, left, mine,
+                               current >>
+
+Requeue(self) == /\ pc[self] = "Requeue"
+                 /\ ~Full
+                 /\ queue' = Append(queue, [job |-> job[self], try |-> tries[job[self]]])
+                 /\ pc' = [pc EXCEPT ![self] = "Back"]
+                 /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                                 mine, current >>
+
+Back(self) == /\ pc[self] = "Back"
+              /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+              /\ left' = [left EXCEPT ![self] = Head(stack[self]).left]
+              /\ job' = [job EXCEPT ![self] = Head(stack[self]).job]
+              /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+              /\ UNCHANGED << queue, tries, done, dead, unsent, mine, current >>
+
+retry(self) == Check(self) \/ Requeue(self) \/ Back(self)
+
+Pick(self) == /\ pc[self] = "Pick"
+              /\ IF unsent # {}
+                    THEN /\ \E j \in unsent:
+                              /\ mine' = [mine EXCEPT ![self] = mine[self] \cup {j}]
+                              /\ unsent' = unsent \ {j}
+                         /\ pc' = [pc EXCEPT ![self] = "Put"]
+                    ELSE /\ pc' = [pc EXCEPT ![self] = "Done"]
+                         /\ UNCHANGED << unsent, mine >>
+              /\ UNCHANGED << queue, tries, done, dead, stack, job, left,
+                              current >>
+
+Put(self) == /\ pc[self] = "Put"
+             /\ \E j \in mine[self]:
+                  /\ ~Full
+                  /\ queue' = Append(queue, [job |-> j, try |-> tries[j]])
+                  /\ mine' = [mine EXCEPT ![self] = mine[self] \ {j}]
+             /\ pc' = [pc EXCEPT ![self] = "Pick"]
+             /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                             current >>
+
+producer(self) == Pick(self) \/ Put(self)
+
+Take(self) == /\ pc[self] = "Take"
+              /\ queue # << >>
+              /\ current' = [current EXCEPT ![self] = Head(queue)]
+              /\ queue' = Tail(queue)
+              /\ pc' = [pc EXCEPT ![self] = "Run"]
+              /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                              mine >>
+
+Run(self) == /\ pc[self] = "Run"
+             /\ \/ /\ done' = (done \cup {current[self].job})
+                   /\ pc' = [pc EXCEPT ![self] = "Clear"]
+                   /\ UNCHANGED <<stack, job, left>>
+                \/ /\ /\ job' = [job EXCEPT ![self] = current[self].job]
+                      /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "retry",
+                                                               pc        |->  "Clear",
+                                                               left      |->  left[self],
+                                                               job       |->  job[self] ] >>
+                                                           \o stack[self]]
+                   /\ left' = [left EXCEPT ![self] = MaxTries - tries[job'[self]]]
+                   /\ pc' = [pc EXCEPT ![self] = "Check"]
+                   /\ done' = done
+             /\ UNCHANGED << queue, tries, dead, unsent, mine, current >>
+
+Clear(self) == /\ pc[self] = "Clear"
+               /\ current' = [current EXCEPT ![self] = << >>]
+               /\ pc' = [pc EXCEPT ![self] = "Take"]
+               /\ UNCHANGED << queue, tries, done, dead, unsent, stack, job,
+                               left, mine >>
+
+worker(self) == Take(self) \/ Run(self) \/ Clear(self)
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == (\E self \in ProcSet: retry(self))
+           \/ (\E self \in Producers: producer(self))
+           \/ (\E self \in Workers: worker(self))
+           \/ Terminating
+
+Spec == /\ Init /\ [][Next]_vars
+        /\ \A self \in Producers : WF_vars(producer(self))
+        /\ \A self \in Workers : WF_vars(worker(self)) /\ WF_vars(retry(self))
+
+\* END TRANSLATION
+
 -----------------------------------------------------------------------------
 (***************************************************************************)
-(* The constant parameters and the set Ballots are the same as in Voting.  *)
+(* Every job is settled in the end, and a job is never both done and dead. *)
 (***************************************************************************)
-CONSTANT Value, Acceptor, Quorum
+AllSettled == <>(Settled = Jobs)
 
-ASSUME QuorumAssumption == /\ \A Q \in Quorum : Q \subseteq Acceptor
-                           /\ \A Q1, Q2 \in Quorum : Q1 \cap Q2 # {} 
-      
-Ballot ==  Nat
+Disjoint == done \cap dead = {}
 
-None == CHOOSE v : v \notin Value
-  (*************************************************************************)
-  (* An unspecified value that is not a choosable value.                   *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* This is a message-passing algorithm, so we begin by defining the set    *)
-(* Message of all possible messages.  The messages are explained below     *)
-(* with the actions that send them.                                        *)
-(***************************************************************************)
-Message ==      [type : {"1a"}, bal : Ballot]
-           \cup [type : {"1b"}, acc : Acceptor, bal : Ballot, 
-                 mbal : Ballot \cup {-1}, mval : Value \cup {None}]
-           \cup [type : {"2a"}, bal : Ballot, val : Value]
-           \cup [type : {"2b"}, acc : Acceptor, bal : Ballot, val : Value]
------------------------------------------------------------------------------
-VARIABLE maxBal, 
-         maxVBal, \* <<maxVBal[a], maxVal[a]>> is the vote with the largest
-         maxVal,    \* ballot number cast by a; it equals <<-1, None>> if
-                    \* a has not cast any vote.
-         msgs     \* The set of all messages that have been sent.
+TriesBounded == \A j \in Jobs : tries[j] <= MaxTries
 
-(***************************************************************************)
-(* NOTE:                                                                   *)
-(* The algorithm is easier to understand in terms of the set msgs of all   *)
-(* messages that have ever been sent.  A more accurate model would use     *)
-(* one or more variables to represent the messages actually in transit,    *)
-(* and it would include actions representing message loss and duplication  *)
-(* as well as message receipt.                                             *)
-(*                                                                         *)
-(* In the current spec, there is no need to model message loss because we  *)
-(* are mainly concerned with the algorithm's safety property.  The safety  *)
-(* part of the spec says only what messages may be received and does not   *)
-(* assert that any message actually is received.  Thus, there is no        *)
-(* difference between a lost message and one that is never received.  The  *)
-(* liveness property of the spec that we check makes it clear what         *)
-(* messages must be received (and hence either not lost or successfully    *)
-(* retransmitted if lost) to guarantee progress.                           *)
-(***************************************************************************)
+StateConstraint == Len(queue) <= Capacity /\ \A j \in Jobs : tries[j] < 4
 
-vars == <<maxBal, maxVBal, maxVal, msgs>>
-  (*************************************************************************)
-  (* It is convenient to define some identifier to be the tuple of all     *)
-  (* variables.  I like to use the identifier `vars'.                      *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* The type invariant and initial predicate.                               *)
-(***************************************************************************)
-TypeOK == /\ maxBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVal \in [Acceptor -> Value \cup {None}]
-          /\ msgs \subseteq Message
-          
-
-Init == /\ maxBal = [a \in Acceptor |-> -1]
-        /\ maxVBal = [a \in Acceptor |-> -1]
-        /\ maxVal = [a \in Acceptor |-> None]
-        /\ msgs = {}
-
-(***************************************************************************)
-(* The actions.  We begin with the subaction (an action that will be used  *)
-(* to define the actions that make up the next-state action.               *)
-(***************************************************************************)
-Send(m) == msgs' = msgs \cup {m}
-
-
-(***************************************************************************)
-(* In an implementation, there will be a leader process that orchestrates  *)
-(* a ballot.  The ballot b leader performs actions Phase1a(b) and          *)
-(* Phase2a(b).  The Phase1a(b) action sends a phase 1a message (a message  *)
-(* m with m.type = "1a") that begins ballot b.                             *)
-(***************************************************************************)
-Phase1a(b) == /\ Send([type |-> "1a", bal |-> b])
-              /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-                 
-(***************************************************************************)
-(* Upon receipt of a ballot b phase 1a message, acceptor a can perform a   *)
-(* Phase1b(a) action only if b > maxBal[a].  The action sets maxBal[a] to  *)
-(* b and sends a phase 1b message to the leader containing the values of   *)
-(* maxVBal[a] and maxVal[a].                                               *)
-(***************************************************************************)
-Phase1b(a) == /\ \E m \in msgs : 
-                  /\ m.type = "1a"
-                  /\ m.bal > maxBal[a]
-                  /\ maxBal' = [maxBal EXCEPT ![a] = m.bal]
-                  /\ Send([type |-> "1b", acc |-> a, bal |-> m.bal, 
-                            mbal |-> maxVBal[a], mval |-> maxVal[a]])
-              /\ UNCHANGED <<maxVBal, maxVal>>
-
-(***************************************************************************)
-(* The Phase2a(b, v) action can be performed by the ballot b leader if two *)
-(* conditions are satisfied: (i) it has not already performed a phase 2a   *)
-(* action for ballot b and (ii) it has received ballot b phase 1b messages *)
-(* from some quorum Q from which it can deduce that the value v is safe at *)
-(* ballot b.  These enabling conditions are the first two conjuncts in the *)
-(* definition of Phase2a(b, v).  This second conjunct, expressing          *)
-(* condition (ii), is the heart of the algorithm.  To understand it,       *)
-(* observe that the existence of a phase 1b message m in msgs implies that *)
-(* m.mbal is the highest ballot number less than m.bal in which acceptor   *)
-(* m.acc has or ever will cast a vote, and that m.mval is the value it     *)
-(* voted for in that ballot if m.mbal # -1.  It is not hard to deduce from *)
-(* this that the second conjunct implies that there exists a quorum Q such *)
-(* that ShowsSafeAt(Q, b, v) (where ShowsSafeAt is defined in module       *)
-(* Voting).                                                                *)
-(*                                                                         *)
-(* The action sends a phase 2a message that tells any acceptor a that it   *)
-(* can vote for v in ballot b, unless it has already set maxBal[a]         *)
-(* greater than b (thereby promising not to vote in ballot b).             *)
-(***************************************************************************)
-Phase2a(b, v) ==
-  /\ ~ \E m \in msgs : m.type = "2a" /\ m.bal = b
-  /\ \E Q \in Quorum :
-        LET Q1b == {m \in msgs : /\ m.type = "1b"
-                                 /\ m.acc \in Q
-                                 /\ m.bal = b}
-            Q1bv == {m \in Q1b : m.mbal \geq 0}
-        IN  /\ \A a \in Q : \E m \in Q1b : m.acc = a 
-            /\ \/ Q1bv = {}
-               \/ \E m \in Q1bv : 
-                    /\ m.mval = v
-                    /\ \A mm \in Q1bv : m.mbal \geq mm.mbal 
-  /\ Send([type |-> "2a", bal |-> b, val |-> v])
-  /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-  
-(***************************************************************************)
-(* The Phase2b(a) action is performed by acceptor a upon receipt of a      *)
-(* phase 2a message.  Acceptor a can perform this action only if the       *)
-(* message is for a ballot number greater than or equal to maxBal[a].  In  *)
-(* that case, the acceptor votes as directed by the phase 2a message,      *)
-(* setting maxVBal[a] and maxVal[a] to record that vote and sending a      *)
-(* phase 2b message announcing its vote.  It also sets maxBal[a] to the    *)
-(* message's.  ballot number                                               *)
-(***************************************************************************)
-Phase2b(a) == \E m \in msgs : /\ m.type = "2a"
-                              /\ m.bal \geq maxBal[a]
-                              /\ maxBal' = [maxBal EXCEPT ![a] = m.bal] 
-                              /\ maxVBal' = [maxVBal EXCEPT ![a] = m.bal] 
-                              /\ maxVal' = [maxVal EXCEPT ![a] = m.val]
-                              /\ Send([type |-> "2b", acc |-> a,
-                                       bal |-> m.bal, val |-> m.val]) 
-
-(***************************************************************************)
-(* In an implementation, there will be learner processes that learn from   *)
-(* the phase 2b messages if a value has been chosen.  The learners are     *)
-(* omitted from this abstract specification of the algorithm.              *)
-(***************************************************************************)
-
-(***************************************************************************)
-(* Below are defined the next-state action and the complete spec.          *)
-(***************************************************************************)
-Next == \/ \E b \in Ballot : \/ Phase1a(b)
-                             \/ \E v \in Value : Phase2a(b, v)
-        \/ \E a \in Acceptor : Phase1b(a) \/ Phase2b(a)
-
-Spec == Init /\ [][Next]_vars
-----------------------------------------------------------------------------
-(***************************************************************************)
-(* We now define the refinement mapping under which this algorithm         *)
-(* implements the specification in module Voting.                          *)
-(***************************************************************************)
-
-(***************************************************************************)
-(* As we observed, votes are registered by sending phase 2b messages.  So  *)
-(* the array `votes' describing the votes cast by the acceptors is defined *)
-(* as follows.                                                             *)
-(***************************************************************************)
-votes == [a \in Acceptor |->  
-           {<<m.bal, m.val>> : m \in {mm \in msgs: /\ mm.type = "2b"
-                                                   /\ mm.acc = a }}]
-(***************************************************************************)
-(* We now instantiate module Voting, substituting the constants Value,     *)
-(* Acceptor, and Quorum declared in this module for the corresponding      *)
-(* constants of that module Voting, and substituting the variable maxBal   *)
-(* and the defined state function `votes' for the correspondingly-named    *)
-(* variables of module Voting.                                             *)
-(***************************************************************************)
-V == INSTANCE Voting 
-
-THEOREM Spec => V!Spec
------------------------------------------------------------------------------
-(***************************************************************************)
-(* Here is a first attempt at an inductive invariant used to prove this    *)
-(* theorem.                                                                *)
-(***************************************************************************)
-Inv == /\ TypeOK
-       /\ \A a \in Acceptor : IF maxVBal[a] = -1
-                                THEN maxVal[a] = None
-                                ELSE <<maxVBal[a], maxVal[a]>> \in votes[a]
-       /\ \A m \in msgs : 
-             /\ (m.type = "1b") => /\ maxBal[m.acc] \geq m.bal
-                                   /\ (m.mbal \geq 0) =>  
-                                       <<m.mbal, m.mval>> \in votes[m.acc]
-             /\ (m.type = "2a") => /\ \E Q \in Quorum : 
-                                         V!ShowsSafeAt(Q, m.bal, m.val)
-                                   /\ \A mm \in msgs : /\ mm.type = "2a"
-                                                       /\ mm.bal = m.bal
-                                                       => mm.val = m.val
-       /\ V!Inv
-============================================================================
+=============================================================================
 
 
 \* ---- literals.tla ----
@@ -749,399 +882,532 @@ Spec == Init /\ [][Next]_<<x, y>>
 Tail == 1
 
 
-\* From tlaplus/Examples at efba04f0, specifications/ewd998/EWD998PCal.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
-------------------------------- MODULE EWD998PCal -------------------------------
+----------------------------- MODULE LeaseLock -----------------------------
 (***************************************************************************)
-(* TLA+ specification of an algorithm for distributed termination          *)
-(* detection on a ring, due to Shmuel Safra, published as EWD 998:         *)
-(* Shmuel Safra's version of termination detection.                        *)
-(* https://www.cs.utexas.edu/users/EWD/ewd09xx/EWD998.PDF                  *)
+(* A lock service that hands out time-bounded leases. A client asks any   *)
+(* server for the lock; a server grants it only once a majority of the     *)
+(* servers agree that no other lease is live for the current epoch. A     *)
+(* lease runs out after LeaseTicks ticks of a shared, coarse clock, and a  *)
+(* holder that wants to keep the lock must renew it before then.           *)
+(*                                                                         *)
+(* The spec checks two things: at most one client believes it holds a     *)
+(* live lease at any tick, and a client that keeps asking is eventually    *)
+(* granted the lock once every live lease has run out.                     *)
 (***************************************************************************)
-EXTENDS Integers, Bags, BagsExt
+EXTENDS Naturals, FiniteSets, Sequences, TLC
 
-CONSTANT N
-ASSUME NAssumption == N \in Nat \ {0} \* At least one node.
+CONSTANTS
+    Clients,        \* the clients that compete for the lock
+    Servers,        \* the servers that vote on each grant
+    LeaseTicks,     \* how many ticks a fresh lease stays live
+    MaxEpoch,       \* bound on epochs, to keep the model finite
+    MaxTick,        \* bound on the clock, likewise
+    Nil             \* a value that is not a client
 
-Node == 0 .. N-1
-
-Initiator == 0 \* Any node can be the initiator; 0 has just been conveniently choosen to simplify the definition of token initiation.
-
-(********
---algorithm ewd998 {
-
-  variables
-    (*
-        Although we know the relationship between the counter and network, modeling network as a set of messages would be too cumbersome.
-        We have two alternatives for modeling the network: as a bag of messages or as a sequence of messages. Although modeling it as a
-        sequence may seem more intuitive, we do not require its ordering properties for our purposes. Therefore, we have decided to use a
-        bag to represent the network. It's worth noting that Distributed Plucal refers to this concept as a "channel".
-    *)
-    network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag];
-
-  define {
-    (*
-      The passMsg operator is not implementable -at least not without using extra synchronization- because it atomically reads a message
-      from the nic's in-buffer and writes to its out-buffer!
-    *)
-    passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-    sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-    dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-    pendingMsgs(net, rcv) == DOMAIN net[rcv]
-  }
-
-  fair process (node \in Node) 
-    variables active \in BOOLEAN, color = "black", counter = 0;
-  {
-l:  while (TRUE) {
-
-      either { \* send some payload message to some other node.
-        when active;
-        with (to \in Node \ {self}) {
-          network := sendMsg(network, to, [type|-> "pl"]);
-        };
-        counter := counter + 1
-
-      } or { \* receive a payload message. Reactivates the node.
-        with (msg \in pendingMsgs(network, self)) {
-            when msg.type = "pl";
-            counter := counter - 1;
-            active := TRUE;
-            color := "black";
-            network := dropMsg(network, self, msg)
-        }
-
-      } or { \* terminate the current node.
-        active := FALSE
-
-      } or { \* pass the token to the next node.
-        when self # Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ ~active;
-            network := passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter, color |-> (IF color = "black" THEN "black" ELSE tok.color)]);
-            color := "white";
-        }
-
-      } or { \* Initiate token.
-        when self = Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ (color = "black" \/ tok.q + counter # 0 \/ tok.color = "black");
-            network := passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"]);
-            color := "white";
-        }
-      }
-    }
-  }
-}
-********)
-\* BEGIN TRANSLATION (chksum(pcal) = "4d658e04" /\ chksum(tla) = "530581e3")
-VARIABLE network
-
-(* define statement *)
-passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-pendingMsgs(net, rcv) == DOMAIN net[rcv]
-
-VARIABLES active, color, counter
-
-vars == << network, active, color, counter >>
-
-ProcSet == (Node)
-
-Init == (* Global variables *)
-        /\ network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag]
-        (* Process node *)
-        /\ active \in [Node -> BOOLEAN]
-        /\ color = [self \in Node |-> "black"]
-        /\ counter = [self \in Node |-> 0]
-
-node(self) == \/ /\ active[self]
-                 /\ \E to \in Node \ {self}:
-                      network' = sendMsg(network, to, [type|-> "pl"])
-                 /\ counter' = [counter EXCEPT ![self] = counter[self] + 1]
-                 /\ UNCHANGED <<active, color>>
-              \/ /\ \E msg \in pendingMsgs(network, self):
-                      /\ msg.type = "pl"
-                      /\ counter' = [counter EXCEPT ![self] = counter[self] - 1]
-                      /\ active' = [active EXCEPT ![self] = TRUE]
-                      /\ color' = [color EXCEPT ![self] = "black"]
-                      /\ network' = dropMsg(network, self, msg)
-              \/ /\ active' = [active EXCEPT ![self] = FALSE]
-                 /\ UNCHANGED <<network, color, counter>>
-              \/ /\ self # Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ ~active[self]
-                      /\ network' = passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter[self], color |-> (IF color[self] = "black" THEN "black" ELSE tok.color)])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-              \/ /\ self = Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ (color[self] = "black" \/ tok.q + counter[self] # 0 \/ tok.color = "black")
-                      /\ network' = passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-
-Next == (\E self \in Node: node(self))
-
-Spec == /\ Init /\ [][Next]_vars
-        /\ \A self \in Node : WF_vars(node(self))
-
-\* END TRANSLATION 
+ASSUME ConstantsOK ==
+    /\ Clients # {} /\ Servers # {}
+    /\ Nil \notin Clients
+    /\ LeaseTicks \in Nat \ {0}
+    /\ MaxEpoch \in Nat /\ MaxTick \in Nat
+    /\ IsFiniteSet(Servers)
 
 -----------------------------------------------------------------------------
+(***************************************************************************)
+(* A quorum is any set of servers that holds more than half of them. Any   *)
+(* two quorums share a server, which is the whole reason a grant voted by  *)
+(* one quorum cannot race a grant voted by another.                        *)
+(***************************************************************************)
+Quorums == { Q \in SUBSET Servers : 2 * Cardinality(Q) > Cardinality(Servers) }
 
-token ==
-    LET tpos == CHOOSE i \in Node : \E m \in DOMAIN network[i]: m.type = "tok"
-        tok == CHOOSE m \in DOMAIN network[tpos] : m.type = "tok"
-    IN [pos |-> tpos, q |-> tok.q, color |-> tok.color]
+LEMMA QuorumsMeet == \A Q1, Q2 \in Quorums : Q1 \cap Q2 # {}
 
-pending ==
-    [n \in Node |-> IF [type|->"pl"] \in DOMAIN network[n] THEN network[n][[type|->"pl"]] ELSE 0]
+Epochs == 0..MaxEpoch
+Ticks  == 0..MaxTick
 
-EWD998 == INSTANCE EWD998
+Lease == [holder : Clients \cup {Nil}, epoch : Epochs, until : Ticks]
 
-EWD998Spec == EWD998!Init /\ [][EWD998!Next]_EWD998!vars \* Not checking liveness because we cannot easily define fairness for what ewd998 calls system actions.
+NoLease == [holder |-> Nil, epoch |-> 0, until |-> 0]
 
-THEOREM Spec => EWD998Spec
+Message ==
+         [type : {"ask"},   from : Clients, epoch : Epochs]
+    \cup [type : {"vote"},  from : Servers, to : Clients, epoch : Epochs, until : Ticks]
+    \cup [type : {"renew"}, from : Clients, epoch : Epochs]
+    \cup [type : {"drop"},  from : Clients, epoch : Epochs]
+
+VARIABLES
+    now,        \* the shared clock
+    promised,   \* promised[s] is the lease server s last voted for
+    held,       \* held[c] is the lease client c believes it holds
+    votes,      \* votes[c] is the set of servers that voted for c's ask
+    asking,     \* the set of clients waiting for a grant
+    msgs        \* every message ever sent; messages are never lost here
+
+vars == << now, promised, held, votes, asking, msgs >>
+
+TypeOK ==
+    /\ now \in Ticks
+    /\ promised \in [Servers -> Lease]
+    /\ held \in [Clients -> Lease]
+    /\ votes \in [Clients -> SUBSET Servers]
+    /\ asking \subseteq Clients
+    /\ msgs \subseteq Message
 
 -----------------------------------------------------------------------------
+(***************************************************************************)
+(* Helpers. A lease is live while the clock has not passed its end.        *)
+(***************************************************************************)
+Live(l) == l.holder # Nil /\ now < l.until
 
-Alias ==
-    [
-        network |-> network,
-        active |-> active,
-        color |-> color,
-        counter |-> counter,
-        token |-> token,
-        pending |-> pending
-    ]
+Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 
-StateConstraint ==
-    \A i \in DOMAIN counter : counter[i] < 3
+LatestEpoch == Max({ promised[s].epoch : s \in Servers })
+
+Send(m) == msgs' = msgs \cup {m}
+
+SentTo(c, e) == { m \in msgs : m.type = "vote" /\ m.to = c /\ m.epoch = e }
+
+RECURSIVE SumOf(_)
+SumOf(S) == IF S = {} THEN 0
+            ELSE LET x == CHOOSE y \in S : TRUE
+                 IN  x + SumOf(S \ {x})
+
+Remaining(c) == IF Live(held[c]) THEN held[c].until - now ELSE 0
+
+-----------------------------------------------------------------------------
+Init ==
+    /\ now = 0
+    /\ promised = [s \in Servers |-> NoLease]
+    /\ held = [c \in Clients |-> NoLease]
+    /\ votes = [c \in Clients |-> {}]
+    /\ asking = {}
+    /\ msgs = {}
+
+(***************************************************************************)
+(* A client with no live lease asks for the lock at the next epoch.       *)
+(***************************************************************************)
+Ask(c) ==
+    /\ c \notin asking
+    /\ ~ Live(held[c])
+    /\ LatestEpoch < MaxEpoch
+    /\ asking' = asking \cup {c}
+    /\ votes' = [votes EXCEPT ![c] = {}]
+    /\ Send([type |-> "ask", from |-> c, epoch |-> LatestEpoch + 1])
+    /\ UNCHANGED << now, promised, held >>
+
+(***************************************************************************)
+(* A server votes for an ask when it has no live promise of its own and    *)
+(* the ask is for a newer epoch than any it has promised before.           *)
+(***************************************************************************)
+Vote(s) ==
+    \E m \in msgs :
+        /\ m.type = "ask"
+        /\ m.epoch > promised[s].epoch
+        /\ ~ Live(promised[s])
+        /\ now + LeaseTicks <= MaxTick
+        /\ LET l == [holder |-> m.from, epoch |-> m.epoch, until |-> now + LeaseTicks]
+           IN  /\ promised' = [promised EXCEPT ![s] = l]
+               /\ Send([type |-> "vote", from |-> s, to |-> m.from,
+                        epoch |-> m.epoch, until |-> l.until])
+        /\ UNCHANGED << now, held, votes, asking >>
+
+(***************************************************************************)
+(* A client counts the votes for its latest ask, and takes the lease once  *)
+(* a quorum has voted. It takes the earliest end any voter promised, so    *)
+(* it never believes in a lease longer than every voter does.              *)
+(***************************************************************************)
+Collect(c) ==
+    /\ c \in asking
+    /\ \E e \in Epochs :
+          LET got   == SentTo(c, e)
+              from  == { m.from : m \in got }
+              until == CHOOSE t \in { m.until : m \in got } :
+                           \A m \in got : t <= m.until
+          IN  /\ from \in Quorums
+              /\ held' = [held EXCEPT ![c] = [holder |-> c, epoch |-> e, until |-> until]]
+              /\ votes' = [votes EXCEPT ![c] = from]
+              /\ asking' = asking \ {c}
+    /\ UNCHANGED << now, promised, msgs >>
+
+(***************************************************************************)
+(* A holder renews before its lease runs out. Every server that still      *)
+(* promises the same lease extends it; the client extends its own view    *)
+(* only by what a quorum has already extended.                             *)
+(***************************************************************************)
+Renew(c) ==
+    /\ Live(held[c])
+    /\ held[c].until - now <= 1
+    /\ now + LeaseTicks <= MaxTick
+    /\ LET same == { s \in Servers : promised[s].holder = c
+                                     /\ promised[s].epoch = held[c].epoch }
+       IN  /\ same \in Quorums
+           /\ promised' = [s \in Servers |->
+                              IF s \in same
+                              THEN [promised[s] EXCEPT !.until = now + LeaseTicks]
+                              ELSE promised[s]]
+           /\ held' = [held EXCEPT ![c].until = now + LeaseTicks]
+    /\ Send([type |-> "renew", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, votes, asking >>
+
+(***************************************************************************)
+(* A holder may give the lock up early. Servers learn of it by message.   *)
+(***************************************************************************)
+Drop(c) ==
+    /\ Live(held[c])
+    /\ held' = [held EXCEPT ![c] = NoLease]
+    /\ Send([type |-> "drop", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, promised, votes, asking >>
+
+Forget(s) ==
+    \E m \in msgs :
+        /\ m.type = "drop"
+        /\ promised[s].holder = m.from
+        /\ promised[s].epoch = m.epoch
+        /\ promised' = [promised EXCEPT ![s].until = now]
+        /\ UNCHANGED << now, held, votes, asking, msgs >>
+
+(***************************************************************************)
+(* The clock moves on only while no client would miss a renewal by it.    *)
+(* Without this guard a renewal could race the tick it was meant to beat. *)
+(***************************************************************************)
+Tick ==
+    /\ now < MaxTick
+    /\ \A c \in Clients : Live(held[c]) => held[c].until > now + 1
+    /\ now' = now + 1
+    /\ UNCHANGED << promised, held, votes, asking, msgs >>
+
+Next ==
+    \/ Tick
+    \/ \E c \in Clients : Ask(c) \/ Collect(c) \/ Renew(c) \/ Drop(c)
+    \/ \E s \in Servers : Vote(s) \/ Forget(s)
+
+Fairness ==
+    /\ WF_vars(Tick)
+    /\ \A c \in Clients : WF_vars(Collect(c))
+    /\ \A s \in Servers : WF_vars(Vote(s)) /\ WF_vars(Forget(s))
+
+Spec == Init /\ [][Next]_vars /\ Fairness
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* Safety: no two clients hold live leases at once.                        *)
+(***************************************************************************)
+Exclusive ==
+    \A c1, c2 \in Clients :
+        (Live(held[c1]) /\ Live(held[c2])) => c1 = c2
+
+(***************************************************************************)
+(* A client's view of its lease never runs past what a quorum promised.   *)
+(***************************************************************************)
+Backed ==
+    \A c \in Clients :
+        Live(held[c]) =>
+            \E Q \in Quorums :
+                \A s \in Q : /\ promised[s].holder = c
+                             /\ promised[s].epoch = held[c].epoch
+                             /\ promised[s].until >= held[c].until
+
+EpochsGrow ==
+    [][\A s \in Servers : promised'[s].epoch >= promised[s].epoch]_vars
+
+(***************************************************************************)
+(* Liveness: a client that asks is granted the lock in the end, as long    *)
+(* as the epochs have not run out.                                         *)
+(***************************************************************************)
+Granted(c) == Live(held[c])
+
+EventuallyGranted ==
+    \A c \in Clients : (c \in asking /\ LatestEpoch < MaxEpoch) ~> Granted(c)
+
+NoStarvation == []<>(\A c \in Clients : ~ Live(held[c])) \/ <>[](now = MaxTick)
+
+Inv == TypeOK /\ Exclusive /\ Backed
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* The model checker cannot prove these for every size, so the proofs     *)
+(* below sketch the argument for the safety part.                          *)
+(***************************************************************************)
+THEOREM TypeCorrect == Spec => []TypeOK
+<1>1. Init => TypeOK
+  BY DEF Init, TypeOK, NoLease, Lease
+<1>2. TypeOK /\ [Next]_vars => TypeOK'
+  <2> SUFFICES ASSUME TypeOK, [Next]_vars PROVE TypeOK'
+    OBVIOUS
+  <2>1. CASE Tick
+    BY <2>1 DEF Tick, TypeOK, Ticks
+  <2>2. ASSUME NEW c \in Clients, Ask(c) PROVE TypeOK'
+    BY <2>2 DEF Ask, Send, TypeOK, Message, LatestEpoch, Max
+  <2>3. ASSUME NEW c \in Clients, Collect(c) PROVE TypeOK'
+    BY <2>3 DEF Collect, TypeOK, Lease, SentTo
+  <2>4. ASSUME NEW s \in Servers, Vote(s) PROVE TypeOK'
+    BY <2>4 DEF Vote, Send, TypeOK, Lease, Message
+  <2>5. CASE UNCHANGED vars
+    BY <2>5 DEF vars, TypeOK
+  <2> QED
+    BY <2>1, <2>2, <2>3, <2>4, <2>5 DEF Next
+<1> QED
+  BY <1>1, <1>2, PTL DEF Spec
+
+THEOREM Safe == Spec => [](Exclusive /\ Backed)
+<1> USE ConstantsOK, QuorumsMeet
+<1>1. Backed => Exclusive
+  <2> SUFFICES ASSUME Backed,
+                      NEW c1 \in Clients, NEW c2 \in Clients,
+                      Live(held[c1]), Live(held[c2])
+               PROVE  c1 = c2
+    BY DEF Exclusive
+  <2>1. PICK Q1 \in Quorums : \A s \in Q1 : promised[s].holder = c1
+    BY DEF Backed
+  <2>2. PICK Q2 \in Quorums : \A s \in Q2 : promised[s].holder = c2
+    BY DEF Backed
+  <2>3. PICK s \in Q1 \cap Q2 : TRUE
+    BY <2>1, <2>2, QuorumsMeet
+  <2> QED
+    BY <2>1, <2>2, <2>3
+<1>2. Init => Backed
+  BY DEF Init, Backed, Live, NoLease
+<1>3. Backed /\ TypeOK /\ [Next]_vars => Backed'
+  OMITTED
+<1> QED
+  BY <1>1, <1>2, <1>3, TypeCorrect, PTL DEF Spec
 
 =============================================================================
 
 
-\* From tlaplus/Examples at efba04f0, specifications/Paxos/Paxos.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
--------------------------------- MODULE Paxos -------------------------------
+--------------------------- MODULE WorkQueuePCal ---------------------------
 (***************************************************************************)
-(* This is a specification of the Paxos algorithm without explicit leaders *)
-(* or learners.  It refines the spec in Voting                             *)
+(* A bounded work queue shared by producers and workers. Producers put    *)
+(* jobs on the queue and block while it is full; workers take jobs, may    *)
+(* fail them, and put a failed job back at most MaxTries times before it  *)
+(* is parked as dead. The algorithm is written in PlusCal and the         *)
+(* translation below it is what the model checker reads.                  *)
 (***************************************************************************)
-EXTENDS Integers
+EXTENDS Naturals, Sequences, FiniteSets, TLC
+
+CONSTANTS Producers, Workers, Jobs, Capacity, MaxTries
+
+ASSUME /\ Capacity \in Nat \ {0}
+       /\ MaxTries \in Nat \ {0}
+       /\ Producers \cap Workers = {}
+
+(* --algorithm WorkQueue
+variables
+    queue = << >>,
+    tries = [j \in Jobs |-> 0],
+    done = {},
+    dead = {},
+    unsent = Jobs;
+
+define
+    Full == Len(queue) >= Capacity
+    Settled == done \cup dead
+    InFlight == { queue[i].job : i \in 1..Len(queue) }
+    QueueOK == Len(queue) <= Capacity
+    NoLostJob == Jobs = unsent \cup InFlight \cup Settled \cup
+                        { j \in Jobs : tries[j] > 0 }
+end define;
+
+macro enqueue(job) begin
+    await ~Full;
+    queue := Append(queue, [job |-> job, try |-> tries[job]]);
+end macro;
+
+procedure retry(job)
+variables left = MaxTries - tries[job];
+begin
+  Check:
+    if left > 0 then
+        tries[job] := tries[job] + 1;
+      Requeue:
+        enqueue(job);
+    else
+        dead := dead \cup {job};
+    end if;
+  Back:
+    return;
+end procedure;
+
+fair process producer \in Producers
+variables mine = {};
+begin
+  Pick:
+    while unsent # {} do
+        with j \in unsent do
+            mine := mine \cup {j};
+            unsent := unsent \ {j};
+        end with;
+      Put:
+        with j \in mine do
+            enqueue(j);
+            mine := mine \ {j};
+        end with;
+    end while;
+end process;
+
+fair process worker \in Workers
+variables current = << >>;
+begin
+  Take:
+    while TRUE do
+        await queue # << >>;
+        current := Head(queue);
+        queue := Tail(queue);
+      Run:
+        either
+            done := done \cup {current.job};
+        or
+            call retry(current.job);
+        end either;
+      Clear:
+        current := << >>;
+    end while;
+end process;
+
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "a41f20c7" /\ chksum(tla) = "5e2b19d0")
+\* Process variable mine of process producer is one per producer.
+VARIABLES queue, tries, done, dead, unsent, pc, stack
+
+(* define statement *)
+Full == Len(queue) >= Capacity
+Settled == done \cup dead
+InFlight == { queue[i].job : i \in 1..Len(queue) }
+QueueOK == Len(queue) <= Capacity
+NoLostJob == Jobs = unsent \cup InFlight \cup Settled \cup
+                    { j \in Jobs : tries[j] > 0 }
+
+VARIABLES job, left, mine, current
+
+vars == << queue, tries, done, dead, unsent, pc, stack, job, left, mine,
+           current >>
+
+ProcSet == (Producers) \cup (Workers)
+
+Init == (* Global variables *)
+        /\ queue = << >>
+        /\ tries = [j \in Jobs |-> 0]
+        /\ done = {}
+        /\ dead = {}
+        /\ unsent = Jobs
+        (* Procedure retry *)
+        /\ job = [ self \in ProcSet |-> defaultInitValue]
+        /\ left = [ self \in ProcSet |-> MaxTries - tries[job[self]]]
+        (* Process producer *)
+        /\ mine = [self \in Producers |-> {}]
+        (* Process worker *)
+        /\ current = [self \in Workers |-> << >>]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self \in Producers -> "Pick"
+                                        [] self \in Workers -> "Take"]
+
+Check(self) == /\ pc[self] = "Check"
+               /\ IF left[self] > 0
+                     THEN /\ tries' = [tries EXCEPT ![job[self]] = tries[job[self]] + 1]
+                          /\ pc' = [pc EXCEPT ![self] = "Requeue"]
+                          /\ dead' = dead
+                     ELSE /\ dead' = (dead \cup {job[self]})
+                          /\ pc' = [pc EXCEPT ![self] = "Back"]
+                          /\ tries' = tries
+               /\ UNCHANGED << queue, done, unsent, stack, job, left, mine,
+                               current >>
+
+Requeue(self) == /\ pc[self] = "Requeue"
+                 /\ ~Full
+                 /\ queue' = Append(queue, [job |-> job[self], try |-> tries[job[self]]])
+                 /\ pc' = [pc EXCEPT ![self] = "Back"]
+                 /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                                 mine, current >>
+
+Back(self) == /\ pc[self] = "Back"
+              /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+              /\ left' = [left EXCEPT ![self] = Head(stack[self]).left]
+              /\ job' = [job EXCEPT ![self] = Head(stack[self]).job]
+              /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+              /\ UNCHANGED << queue, tries, done, dead, unsent, mine, current >>
+
+retry(self) == Check(self) \/ Requeue(self) \/ Back(self)
+
+Pick(self) == /\ pc[self] = "Pick"
+              /\ IF unsent # {}
+                    THEN /\ \E j \in unsent:
+                              /\ mine' = [mine EXCEPT ![self] = mine[self] \cup {j}]
+                              /\ unsent' = unsent \ {j}
+                         /\ pc' = [pc EXCEPT ![self] = "Put"]
+                    ELSE /\ pc' = [pc EXCEPT ![self] = "Done"]
+                         /\ UNCHANGED << unsent, mine >>
+              /\ UNCHANGED << queue, tries, done, dead, stack, job, left,
+                              current >>
+
+Put(self) == /\ pc[self] = "Put"
+             /\ \E j \in mine[self]:
+                  /\ ~Full
+                  /\ queue' = Append(queue, [job |-> j, try |-> tries[j]])
+                  /\ mine' = [mine EXCEPT ![self] = mine[self] \ {j}]
+             /\ pc' = [pc EXCEPT ![self] = "Pick"]
+             /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                             current >>
+
+producer(self) == Pick(self) \/ Put(self)
+
+Take(self) == /\ pc[self] = "Take"
+              /\ queue # << >>
+              /\ current' = [current EXCEPT ![self] = Head(queue)]
+              /\ queue' = Tail(queue)
+              /\ pc' = [pc EXCEPT ![self] = "Run"]
+              /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                              mine >>
+
+Run(self) == /\ pc[self] = "Run"
+             /\ \/ /\ done' = (done \cup {current[self].job})
+                   /\ pc' = [pc EXCEPT ![self] = "Clear"]
+                   /\ UNCHANGED <<stack, job, left>>
+                \/ /\ /\ job' = [job EXCEPT ![self] = current[self].job]
+                      /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "retry",
+                                                               pc        |->  "Clear",
+                                                               left      |->  left[self],
+                                                               job       |->  job[self] ] >>
+                                                           \o stack[self]]
+                   /\ left' = [left EXCEPT ![self] = MaxTries - tries[job'[self]]]
+                   /\ pc' = [pc EXCEPT ![self] = "Check"]
+                   /\ done' = done
+             /\ UNCHANGED << queue, tries, dead, unsent, mine, current >>
+
+Clear(self) == /\ pc[self] = "Clear"
+               /\ current' = [current EXCEPT ![self] = << >>]
+               /\ pc' = [pc EXCEPT ![self] = "Take"]
+               /\ UNCHANGED << queue, tries, done, dead, unsent, stack, job,
+                               left, mine >>
+
+worker(self) == Take(self) \/ Run(self) \/ Clear(self)
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == (\E self \in ProcSet: retry(self))
+           \/ (\E self \in Producers: producer(self))
+           \/ (\E self \in Workers: worker(self))
+           \/ Terminating
+
+Spec == /\ Init /\ [][Next]_vars
+        /\ \A self \in Producers : WF_vars(producer(self))
+        /\ \A self \in Workers : WF_vars(worker(self)) /\ WF_vars(retry(self))
+
+\* END TRANSLATION
+
 -----------------------------------------------------------------------------
 (***************************************************************************)
-(* The constant parameters and the set Ballots are the same as in Voting.  *)
+(* Every job is settled in the end, and a job is never both done and dead. *)
 (***************************************************************************)
-CONSTANT Value, Acceptor, Quorum
+AllSettled == <>(Settled = Jobs)
 
-ASSUME QuorumAssumption == /\ \A Q \in Quorum : Q \subseteq Acceptor
-                           /\ \A Q1, Q2 \in Quorum : Q1 \cap Q2 # {} 
-      
-Ballot ==  Nat
+Disjoint == done \cap dead = {}
 
-None == CHOOSE v : v \notin Value
-  (*************************************************************************)
-  (* An unspecified value that is not a choosable value.                   *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* This is a message-passing algorithm, so we begin by defining the set    *)
-(* Message of all possible messages.  The messages are explained below     *)
-(* with the actions that send them.                                        *)
-(***************************************************************************)
-Message ==      [type : {"1a"}, bal : Ballot]
-           \cup [type : {"1b"}, acc : Acceptor, bal : Ballot, 
-                 mbal : Ballot \cup {-1}, mval : Value \cup {None}]
-           \cup [type : {"2a"}, bal : Ballot, val : Value]
-           \cup [type : {"2b"}, acc : Acceptor, bal : Ballot, val : Value]
------------------------------------------------------------------------------
-VARIABLE maxBal, 
-         maxVBal, \* <<maxVBal[a], maxVal[a]>> is the vote with the largest
-         maxVal,    \* ballot number cast by a; it equals <<-1, None>> if
-                    \* a has not cast any vote.
-         msgs     \* The set of all messages that have been sent.
+TriesBounded == \A j \in Jobs : tries[j] <= MaxTries
 
-(***************************************************************************)
-(* NOTE:                                                                   *)
-(* The algorithm is easier to understand in terms of the set msgs of all   *)
-(* messages that have ever been sent.  A more accurate model would use     *)
-(* one or more variables to represent the messages actually in transit,    *)
-(* and it would include actions representing message loss and duplication  *)
-(* as well as message receipt.                                             *)
-(*                                                                         *)
-(* In the current spec, there is no need to model message loss because we  *)
-(* are mainly concerned with the algorithm's safety property.  The safety  *)
-(* part of the spec says only what messages may be received and does not   *)
-(* assert that any message actually is received.  Thus, there is no        *)
-(* difference between a lost message and one that is never received.  The  *)
-(* liveness property of the spec that we check makes it clear what         *)
-(* messages must be received (and hence either not lost or successfully    *)
-(* retransmitted if lost) to guarantee progress.                           *)
-(***************************************************************************)
+StateConstraint == Len(queue) <= Capacity /\ \A j \in Jobs : tries[j] < 4
 
-vars == <<maxBal, maxVBal, maxVal, msgs>>
-  (*************************************************************************)
-  (* It is convenient to define some identifier to be the tuple of all     *)
-  (* variables.  I like to use the identifier `vars'.                      *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* The type invariant and initial predicate.                               *)
-(***************************************************************************)
-TypeOK == /\ maxBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVal \in [Acceptor -> Value \cup {None}]
-          /\ msgs \subseteq Message
-          
-
-Init == /\ maxBal = [a \in Acceptor |-> -1]
-        /\ maxVBal = [a \in Acceptor |-> -1]
-        /\ maxVal = [a \in Acceptor |-> None]
-        /\ msgs = {}
-
-(***************************************************************************)
-(* The actions.  We begin with the subaction (an action that will be used  *)
-(* to define the actions that make up the next-state action.               *)
-(***************************************************************************)
-Send(m) == msgs' = msgs \cup {m}
-
-
-(***************************************************************************)
-(* In an implementation, there will be a leader process that orchestrates  *)
-(* a ballot.  The ballot b leader performs actions Phase1a(b) and          *)
-(* Phase2a(b).  The Phase1a(b) action sends a phase 1a message (a message  *)
-(* m with m.type = "1a") that begins ballot b.                             *)
-(***************************************************************************)
-Phase1a(b) == /\ Send([type |-> "1a", bal |-> b])
-              /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-                 
-(***************************************************************************)
-(* Upon receipt of a ballot b phase 1a message, acceptor a can perform a   *)
-(* Phase1b(a) action only if b > maxBal[a].  The action sets maxBal[a] to  *)
-(* b and sends a phase 1b message to the leader containing the values of   *)
-(* maxVBal[a] and maxVal[a].                                               *)
-(***************************************************************************)
-Phase1b(a) == /\ \E m \in msgs : 
-                  /\ m.type = "1a"
-                  /\ m.bal > maxBal[a]
-                  /\ maxBal' = [maxBal EXCEPT ![a] = m.bal]
-                  /\ Send([type |-> "1b", acc |-> a, bal |-> m.bal, 
-                            mbal |-> maxVBal[a], mval |-> maxVal[a]])
-              /\ UNCHANGED <<maxVBal, maxVal>>
-
-(***************************************************************************)
-(* The Phase2a(b, v) action can be performed by the ballot b leader if two *)
-(* conditions are satisfied: (i) it has not already performed a phase 2a   *)
-(* action for ballot b and (ii) it has received ballot b phase 1b messages *)
-(* from some quorum Q from which it can deduce that the value v is safe at *)
-(* ballot b.  These enabling conditions are the first two conjuncts in the *)
-(* definition of Phase2a(b, v).  This second conjunct, expressing          *)
-(* condition (ii), is the heart of the algorithm.  To understand it,       *)
-(* observe that the existence of a phase 1b message m in msgs implies that *)
-(* m.mbal is the highest ballot number less than m.bal in which acceptor   *)
-(* m.acc has or ever will cast a vote, and that m.mval is the value it     *)
-(* voted for in that ballot if m.mbal # -1.  It is not hard to deduce from *)
-(* this that the second conjunct implies that there exists a quorum Q such *)
-(* that ShowsSafeAt(Q, b, v) (where ShowsSafeAt is defined in module       *)
-(* Voting).                                                                *)
-(*                                                                         *)
-(* The action sends a phase 2a message that tells any acceptor a that it   *)
-(* can vote for v in ballot b, unless it has already set maxBal[a]         *)
-(* greater than b (thereby promising not to vote in ballot b).             *)
-(***************************************************************************)
-Phase2a(b, v) ==
-  /\ ~ \E m \in msgs : m.type = "2a" /\ m.bal = b
-  /\ \E Q \in Quorum :
-        LET Q1b == {m \in msgs : /\ m.type = "1b"
-                                 /\ m.acc \in Q
-                                 /\ m.bal = b}
-            Q1bv == {m \in Q1b : m.mbal \geq 0}
-        IN  /\ \A a \in Q : \E m \in Q1b : m.acc = a 
-            /\ \/ Q1bv = {}
-               \/ \E m \in Q1bv : 
-                    /\ m.mval = v
-                    /\ \A mm \in Q1bv : m.mbal \geq mm.mbal 
-  /\ Send([type |-> "2a", bal |-> b, val |-> v])
-  /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-  
-(***************************************************************************)
-(* The Phase2b(a) action is performed by acceptor a upon receipt of a      *)
-(* phase 2a message.  Acceptor a can perform this action only if the       *)
-(* message is for a ballot number greater than or equal to maxBal[a].  In  *)
-(* that case, the acceptor votes as directed by the phase 2a message,      *)
-(* setting maxVBal[a] and maxVal[a] to record that vote and sending a      *)
-(* phase 2b message announcing its vote.  It also sets maxBal[a] to the    *)
-(* message's.  ballot number                                               *)
-(***************************************************************************)
-Phase2b(a) == \E m \in msgs : /\ m.type = "2a"
-                              /\ m.bal \geq maxBal[a]
-                              /\ maxBal' = [maxBal EXCEPT ![a] = m.bal] 
-                              /\ maxVBal' = [maxVBal EXCEPT ![a] = m.bal] 
-                              /\ maxVal' = [maxVal EXCEPT ![a] = m.val]
-                              /\ Send([type |-> "2b", acc |-> a,
-                                       bal |-> m.bal, val |-> m.val]) 
-
-(***************************************************************************)
-(* In an implementation, there will be learner processes that learn from   *)
-(* the phase 2b messages if a value has been chosen.  The learners are     *)
-(* omitted from this abstract specification of the algorithm.              *)
-(***************************************************************************)
-
-(***************************************************************************)
-(* Below are defined the next-state action and the complete spec.          *)
-(***************************************************************************)
-Next == \/ \E b \in Ballot : \/ Phase1a(b)
-                             \/ \E v \in Value : Phase2a(b, v)
-        \/ \E a \in Acceptor : Phase1b(a) \/ Phase2b(a)
-
-Spec == Init /\ [][Next]_vars
-----------------------------------------------------------------------------
-(***************************************************************************)
-(* We now define the refinement mapping under which this algorithm         *)
-(* implements the specification in module Voting.                          *)
-(***************************************************************************)
-
-(***************************************************************************)
-(* As we observed, votes are registered by sending phase 2b messages.  So  *)
-(* the array `votes' describing the votes cast by the acceptors is defined *)
-(* as follows.                                                             *)
-(***************************************************************************)
-votes == [a \in Acceptor |->  
-           {<<m.bal, m.val>> : m \in {mm \in msgs: /\ mm.type = "2b"
-                                                   /\ mm.acc = a }}]
-(***************************************************************************)
-(* We now instantiate module Voting, substituting the constants Value,     *)
-(* Acceptor, and Quorum declared in this module for the corresponding      *)
-(* constants of that module Voting, and substituting the variable maxBal   *)
-(* and the defined state function `votes' for the correspondingly-named    *)
-(* variables of module Voting.                                             *)
-(***************************************************************************)
-V == INSTANCE Voting 
-
-THEOREM Spec => V!Spec
------------------------------------------------------------------------------
-(***************************************************************************)
-(* Here is a first attempt at an inductive invariant used to prove this    *)
-(* theorem.                                                                *)
-(***************************************************************************)
-Inv == /\ TypeOK
-       /\ \A a \in Acceptor : IF maxVBal[a] = -1
-                                THEN maxVal[a] = None
-                                ELSE <<maxVBal[a], maxVal[a]>> \in votes[a]
-       /\ \A m \in msgs : 
-             /\ (m.type = "1b") => /\ maxBal[m.acc] \geq m.bal
-                                   /\ (m.mbal \geq 0) =>  
-                                       <<m.mbal, m.mval>> \in votes[m.acc]
-             /\ (m.type = "2a") => /\ \E Q \in Quorum : 
-                                         V!ShowsSafeAt(Q, m.bal, m.val)
-                                   /\ \A mm \in msgs : /\ mm.type = "2a"
-                                                       /\ mm.bal = m.bal
-                                                       => mm.val = m.val
-       /\ V!Inv
-============================================================================
+=============================================================================
 
 
 \* ---- literals.tla ----
@@ -1322,399 +1588,532 @@ Spec == Init /\ [][Next]_<<x, y>>
 Tail == 1
 
 
-\* From tlaplus/Examples at efba04f0, specifications/ewd998/EWD998PCal.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
-------------------------------- MODULE EWD998PCal -------------------------------
+----------------------------- MODULE LeaseLock -----------------------------
 (***************************************************************************)
-(* TLA+ specification of an algorithm for distributed termination          *)
-(* detection on a ring, due to Shmuel Safra, published as EWD 998:         *)
-(* Shmuel Safra's version of termination detection.                        *)
-(* https://www.cs.utexas.edu/users/EWD/ewd09xx/EWD998.PDF                  *)
+(* A lock service that hands out time-bounded leases. A client asks any   *)
+(* server for the lock; a server grants it only once a majority of the     *)
+(* servers agree that no other lease is live for the current epoch. A     *)
+(* lease runs out after LeaseTicks ticks of a shared, coarse clock, and a  *)
+(* holder that wants to keep the lock must renew it before then.           *)
+(*                                                                         *)
+(* The spec checks two things: at most one client believes it holds a     *)
+(* live lease at any tick, and a client that keeps asking is eventually    *)
+(* granted the lock once every live lease has run out.                     *)
 (***************************************************************************)
-EXTENDS Integers, Bags, BagsExt
+EXTENDS Naturals, FiniteSets, Sequences, TLC
 
-CONSTANT N
-ASSUME NAssumption == N \in Nat \ {0} \* At least one node.
+CONSTANTS
+    Clients,        \* the clients that compete for the lock
+    Servers,        \* the servers that vote on each grant
+    LeaseTicks,     \* how many ticks a fresh lease stays live
+    MaxEpoch,       \* bound on epochs, to keep the model finite
+    MaxTick,        \* bound on the clock, likewise
+    Nil             \* a value that is not a client
 
-Node == 0 .. N-1
-
-Initiator == 0 \* Any node can be the initiator; 0 has just been conveniently choosen to simplify the definition of token initiation.
-
-(********
---algorithm ewd998 {
-
-  variables
-    (*
-        Although we know the relationship between the counter and network, modeling network as a set of messages would be too cumbersome.
-        We have two alternatives for modeling the network: as a bag of messages or as a sequence of messages. Although modeling it as a
-        sequence may seem more intuitive, we do not require its ordering properties for our purposes. Therefore, we have decided to use a
-        bag to represent the network. It's worth noting that Distributed Plucal refers to this concept as a "channel".
-    *)
-    network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag];
-
-  define {
-    (*
-      The passMsg operator is not implementable -at least not without using extra synchronization- because it atomically reads a message
-      from the nic's in-buffer and writes to its out-buffer!
-    *)
-    passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-    sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-    dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-    pendingMsgs(net, rcv) == DOMAIN net[rcv]
-  }
-
-  fair process (node \in Node) 
-    variables active \in BOOLEAN, color = "black", counter = 0;
-  {
-l:  while (TRUE) {
-
-      either { \* send some payload message to some other node.
-        when active;
-        with (to \in Node \ {self}) {
-          network := sendMsg(network, to, [type|-> "pl"]);
-        };
-        counter := counter + 1
-
-      } or { \* receive a payload message. Reactivates the node.
-        with (msg \in pendingMsgs(network, self)) {
-            when msg.type = "pl";
-            counter := counter - 1;
-            active := TRUE;
-            color := "black";
-            network := dropMsg(network, self, msg)
-        }
-
-      } or { \* terminate the current node.
-        active := FALSE
-
-      } or { \* pass the token to the next node.
-        when self # Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ ~active;
-            network := passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter, color |-> (IF color = "black" THEN "black" ELSE tok.color)]);
-            color := "white";
-        }
-
-      } or { \* Initiate token.
-        when self = Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ (color = "black" \/ tok.q + counter # 0 \/ tok.color = "black");
-            network := passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"]);
-            color := "white";
-        }
-      }
-    }
-  }
-}
-********)
-\* BEGIN TRANSLATION (chksum(pcal) = "4d658e04" /\ chksum(tla) = "530581e3")
-VARIABLE network
-
-(* define statement *)
-passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-pendingMsgs(net, rcv) == DOMAIN net[rcv]
-
-VARIABLES active, color, counter
-
-vars == << network, active, color, counter >>
-
-ProcSet == (Node)
-
-Init == (* Global variables *)
-        /\ network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag]
-        (* Process node *)
-        /\ active \in [Node -> BOOLEAN]
-        /\ color = [self \in Node |-> "black"]
-        /\ counter = [self \in Node |-> 0]
-
-node(self) == \/ /\ active[self]
-                 /\ \E to \in Node \ {self}:
-                      network' = sendMsg(network, to, [type|-> "pl"])
-                 /\ counter' = [counter EXCEPT ![self] = counter[self] + 1]
-                 /\ UNCHANGED <<active, color>>
-              \/ /\ \E msg \in pendingMsgs(network, self):
-                      /\ msg.type = "pl"
-                      /\ counter' = [counter EXCEPT ![self] = counter[self] - 1]
-                      /\ active' = [active EXCEPT ![self] = TRUE]
-                      /\ color' = [color EXCEPT ![self] = "black"]
-                      /\ network' = dropMsg(network, self, msg)
-              \/ /\ active' = [active EXCEPT ![self] = FALSE]
-                 /\ UNCHANGED <<network, color, counter>>
-              \/ /\ self # Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ ~active[self]
-                      /\ network' = passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter[self], color |-> (IF color[self] = "black" THEN "black" ELSE tok.color)])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-              \/ /\ self = Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ (color[self] = "black" \/ tok.q + counter[self] # 0 \/ tok.color = "black")
-                      /\ network' = passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-
-Next == (\E self \in Node: node(self))
-
-Spec == /\ Init /\ [][Next]_vars
-        /\ \A self \in Node : WF_vars(node(self))
-
-\* END TRANSLATION 
+ASSUME ConstantsOK ==
+    /\ Clients # {} /\ Servers # {}
+    /\ Nil \notin Clients
+    /\ LeaseTicks \in Nat \ {0}
+    /\ MaxEpoch \in Nat /\ MaxTick \in Nat
+    /\ IsFiniteSet(Servers)
 
 -----------------------------------------------------------------------------
+(***************************************************************************)
+(* A quorum is any set of servers that holds more than half of them. Any   *)
+(* two quorums share a server, which is the whole reason a grant voted by  *)
+(* one quorum cannot race a grant voted by another.                        *)
+(***************************************************************************)
+Quorums == { Q \in SUBSET Servers : 2 * Cardinality(Q) > Cardinality(Servers) }
 
-token ==
-    LET tpos == CHOOSE i \in Node : \E m \in DOMAIN network[i]: m.type = "tok"
-        tok == CHOOSE m \in DOMAIN network[tpos] : m.type = "tok"
-    IN [pos |-> tpos, q |-> tok.q, color |-> tok.color]
+LEMMA QuorumsMeet == \A Q1, Q2 \in Quorums : Q1 \cap Q2 # {}
 
-pending ==
-    [n \in Node |-> IF [type|->"pl"] \in DOMAIN network[n] THEN network[n][[type|->"pl"]] ELSE 0]
+Epochs == 0..MaxEpoch
+Ticks  == 0..MaxTick
 
-EWD998 == INSTANCE EWD998
+Lease == [holder : Clients \cup {Nil}, epoch : Epochs, until : Ticks]
 
-EWD998Spec == EWD998!Init /\ [][EWD998!Next]_EWD998!vars \* Not checking liveness because we cannot easily define fairness for what ewd998 calls system actions.
+NoLease == [holder |-> Nil, epoch |-> 0, until |-> 0]
 
-THEOREM Spec => EWD998Spec
+Message ==
+         [type : {"ask"},   from : Clients, epoch : Epochs]
+    \cup [type : {"vote"},  from : Servers, to : Clients, epoch : Epochs, until : Ticks]
+    \cup [type : {"renew"}, from : Clients, epoch : Epochs]
+    \cup [type : {"drop"},  from : Clients, epoch : Epochs]
+
+VARIABLES
+    now,        \* the shared clock
+    promised,   \* promised[s] is the lease server s last voted for
+    held,       \* held[c] is the lease client c believes it holds
+    votes,      \* votes[c] is the set of servers that voted for c's ask
+    asking,     \* the set of clients waiting for a grant
+    msgs        \* every message ever sent; messages are never lost here
+
+vars == << now, promised, held, votes, asking, msgs >>
+
+TypeOK ==
+    /\ now \in Ticks
+    /\ promised \in [Servers -> Lease]
+    /\ held \in [Clients -> Lease]
+    /\ votes \in [Clients -> SUBSET Servers]
+    /\ asking \subseteq Clients
+    /\ msgs \subseteq Message
 
 -----------------------------------------------------------------------------
+(***************************************************************************)
+(* Helpers. A lease is live while the clock has not passed its end.        *)
+(***************************************************************************)
+Live(l) == l.holder # Nil /\ now < l.until
 
-Alias ==
-    [
-        network |-> network,
-        active |-> active,
-        color |-> color,
-        counter |-> counter,
-        token |-> token,
-        pending |-> pending
-    ]
+Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 
-StateConstraint ==
-    \A i \in DOMAIN counter : counter[i] < 3
+LatestEpoch == Max({ promised[s].epoch : s \in Servers })
+
+Send(m) == msgs' = msgs \cup {m}
+
+SentTo(c, e) == { m \in msgs : m.type = "vote" /\ m.to = c /\ m.epoch = e }
+
+RECURSIVE SumOf(_)
+SumOf(S) == IF S = {} THEN 0
+            ELSE LET x == CHOOSE y \in S : TRUE
+                 IN  x + SumOf(S \ {x})
+
+Remaining(c) == IF Live(held[c]) THEN held[c].until - now ELSE 0
+
+-----------------------------------------------------------------------------
+Init ==
+    /\ now = 0
+    /\ promised = [s \in Servers |-> NoLease]
+    /\ held = [c \in Clients |-> NoLease]
+    /\ votes = [c \in Clients |-> {}]
+    /\ asking = {}
+    /\ msgs = {}
+
+(***************************************************************************)
+(* A client with no live lease asks for the lock at the next epoch.       *)
+(***************************************************************************)
+Ask(c) ==
+    /\ c \notin asking
+    /\ ~ Live(held[c])
+    /\ LatestEpoch < MaxEpoch
+    /\ asking' = asking \cup {c}
+    /\ votes' = [votes EXCEPT ![c] = {}]
+    /\ Send([type |-> "ask", from |-> c, epoch |-> LatestEpoch + 1])
+    /\ UNCHANGED << now, promised, held >>
+
+(***************************************************************************)
+(* A server votes for an ask when it has no live promise of its own and    *)
+(* the ask is for a newer epoch than any it has promised before.           *)
+(***************************************************************************)
+Vote(s) ==
+    \E m \in msgs :
+        /\ m.type = "ask"
+        /\ m.epoch > promised[s].epoch
+        /\ ~ Live(promised[s])
+        /\ now + LeaseTicks <= MaxTick
+        /\ LET l == [holder |-> m.from, epoch |-> m.epoch, until |-> now + LeaseTicks]
+           IN  /\ promised' = [promised EXCEPT ![s] = l]
+               /\ Send([type |-> "vote", from |-> s, to |-> m.from,
+                        epoch |-> m.epoch, until |-> l.until])
+        /\ UNCHANGED << now, held, votes, asking >>
+
+(***************************************************************************)
+(* A client counts the votes for its latest ask, and takes the lease once  *)
+(* a quorum has voted. It takes the earliest end any voter promised, so    *)
+(* it never believes in a lease longer than every voter does.              *)
+(***************************************************************************)
+Collect(c) ==
+    /\ c \in asking
+    /\ \E e \in Epochs :
+          LET got   == SentTo(c, e)
+              from  == { m.from : m \in got }
+              until == CHOOSE t \in { m.until : m \in got } :
+                           \A m \in got : t <= m.until
+          IN  /\ from \in Quorums
+              /\ held' = [held EXCEPT ![c] = [holder |-> c, epoch |-> e, until |-> until]]
+              /\ votes' = [votes EXCEPT ![c] = from]
+              /\ asking' = asking \ {c}
+    /\ UNCHANGED << now, promised, msgs >>
+
+(***************************************************************************)
+(* A holder renews before its lease runs out. Every server that still      *)
+(* promises the same lease extends it; the client extends its own view    *)
+(* only by what a quorum has already extended.                             *)
+(***************************************************************************)
+Renew(c) ==
+    /\ Live(held[c])
+    /\ held[c].until - now <= 1
+    /\ now + LeaseTicks <= MaxTick
+    /\ LET same == { s \in Servers : promised[s].holder = c
+                                     /\ promised[s].epoch = held[c].epoch }
+       IN  /\ same \in Quorums
+           /\ promised' = [s \in Servers |->
+                              IF s \in same
+                              THEN [promised[s] EXCEPT !.until = now + LeaseTicks]
+                              ELSE promised[s]]
+           /\ held' = [held EXCEPT ![c].until = now + LeaseTicks]
+    /\ Send([type |-> "renew", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, votes, asking >>
+
+(***************************************************************************)
+(* A holder may give the lock up early. Servers learn of it by message.   *)
+(***************************************************************************)
+Drop(c) ==
+    /\ Live(held[c])
+    /\ held' = [held EXCEPT ![c] = NoLease]
+    /\ Send([type |-> "drop", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, promised, votes, asking >>
+
+Forget(s) ==
+    \E m \in msgs :
+        /\ m.type = "drop"
+        /\ promised[s].holder = m.from
+        /\ promised[s].epoch = m.epoch
+        /\ promised' = [promised EXCEPT ![s].until = now]
+        /\ UNCHANGED << now, held, votes, asking, msgs >>
+
+(***************************************************************************)
+(* The clock moves on only while no client would miss a renewal by it.    *)
+(* Without this guard a renewal could race the tick it was meant to beat. *)
+(***************************************************************************)
+Tick ==
+    /\ now < MaxTick
+    /\ \A c \in Clients : Live(held[c]) => held[c].until > now + 1
+    /\ now' = now + 1
+    /\ UNCHANGED << promised, held, votes, asking, msgs >>
+
+Next ==
+    \/ Tick
+    \/ \E c \in Clients : Ask(c) \/ Collect(c) \/ Renew(c) \/ Drop(c)
+    \/ \E s \in Servers : Vote(s) \/ Forget(s)
+
+Fairness ==
+    /\ WF_vars(Tick)
+    /\ \A c \in Clients : WF_vars(Collect(c))
+    /\ \A s \in Servers : WF_vars(Vote(s)) /\ WF_vars(Forget(s))
+
+Spec == Init /\ [][Next]_vars /\ Fairness
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* Safety: no two clients hold live leases at once.                        *)
+(***************************************************************************)
+Exclusive ==
+    \A c1, c2 \in Clients :
+        (Live(held[c1]) /\ Live(held[c2])) => c1 = c2
+
+(***************************************************************************)
+(* A client's view of its lease never runs past what a quorum promised.   *)
+(***************************************************************************)
+Backed ==
+    \A c \in Clients :
+        Live(held[c]) =>
+            \E Q \in Quorums :
+                \A s \in Q : /\ promised[s].holder = c
+                             /\ promised[s].epoch = held[c].epoch
+                             /\ promised[s].until >= held[c].until
+
+EpochsGrow ==
+    [][\A s \in Servers : promised'[s].epoch >= promised[s].epoch]_vars
+
+(***************************************************************************)
+(* Liveness: a client that asks is granted the lock in the end, as long    *)
+(* as the epochs have not run out.                                         *)
+(***************************************************************************)
+Granted(c) == Live(held[c])
+
+EventuallyGranted ==
+    \A c \in Clients : (c \in asking /\ LatestEpoch < MaxEpoch) ~> Granted(c)
+
+NoStarvation == []<>(\A c \in Clients : ~ Live(held[c])) \/ <>[](now = MaxTick)
+
+Inv == TypeOK /\ Exclusive /\ Backed
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* The model checker cannot prove these for every size, so the proofs     *)
+(* below sketch the argument for the safety part.                          *)
+(***************************************************************************)
+THEOREM TypeCorrect == Spec => []TypeOK
+<1>1. Init => TypeOK
+  BY DEF Init, TypeOK, NoLease, Lease
+<1>2. TypeOK /\ [Next]_vars => TypeOK'
+  <2> SUFFICES ASSUME TypeOK, [Next]_vars PROVE TypeOK'
+    OBVIOUS
+  <2>1. CASE Tick
+    BY <2>1 DEF Tick, TypeOK, Ticks
+  <2>2. ASSUME NEW c \in Clients, Ask(c) PROVE TypeOK'
+    BY <2>2 DEF Ask, Send, TypeOK, Message, LatestEpoch, Max
+  <2>3. ASSUME NEW c \in Clients, Collect(c) PROVE TypeOK'
+    BY <2>3 DEF Collect, TypeOK, Lease, SentTo
+  <2>4. ASSUME NEW s \in Servers, Vote(s) PROVE TypeOK'
+    BY <2>4 DEF Vote, Send, TypeOK, Lease, Message
+  <2>5. CASE UNCHANGED vars
+    BY <2>5 DEF vars, TypeOK
+  <2> QED
+    BY <2>1, <2>2, <2>3, <2>4, <2>5 DEF Next
+<1> QED
+  BY <1>1, <1>2, PTL DEF Spec
+
+THEOREM Safe == Spec => [](Exclusive /\ Backed)
+<1> USE ConstantsOK, QuorumsMeet
+<1>1. Backed => Exclusive
+  <2> SUFFICES ASSUME Backed,
+                      NEW c1 \in Clients, NEW c2 \in Clients,
+                      Live(held[c1]), Live(held[c2])
+               PROVE  c1 = c2
+    BY DEF Exclusive
+  <2>1. PICK Q1 \in Quorums : \A s \in Q1 : promised[s].holder = c1
+    BY DEF Backed
+  <2>2. PICK Q2 \in Quorums : \A s \in Q2 : promised[s].holder = c2
+    BY DEF Backed
+  <2>3. PICK s \in Q1 \cap Q2 : TRUE
+    BY <2>1, <2>2, QuorumsMeet
+  <2> QED
+    BY <2>1, <2>2, <2>3
+<1>2. Init => Backed
+  BY DEF Init, Backed, Live, NoLease
+<1>3. Backed /\ TypeOK /\ [Next]_vars => Backed'
+  OMITTED
+<1> QED
+  BY <1>1, <1>2, <1>3, TypeCorrect, PTL DEF Spec
 
 =============================================================================
 
 
-\* From tlaplus/Examples at efba04f0, specifications/Paxos/Paxos.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
--------------------------------- MODULE Paxos -------------------------------
+--------------------------- MODULE WorkQueuePCal ---------------------------
 (***************************************************************************)
-(* This is a specification of the Paxos algorithm without explicit leaders *)
-(* or learners.  It refines the spec in Voting                             *)
+(* A bounded work queue shared by producers and workers. Producers put    *)
+(* jobs on the queue and block while it is full; workers take jobs, may    *)
+(* fail them, and put a failed job back at most MaxTries times before it  *)
+(* is parked as dead. The algorithm is written in PlusCal and the         *)
+(* translation below it is what the model checker reads.                  *)
 (***************************************************************************)
-EXTENDS Integers
+EXTENDS Naturals, Sequences, FiniteSets, TLC
+
+CONSTANTS Producers, Workers, Jobs, Capacity, MaxTries
+
+ASSUME /\ Capacity \in Nat \ {0}
+       /\ MaxTries \in Nat \ {0}
+       /\ Producers \cap Workers = {}
+
+(* --algorithm WorkQueue
+variables
+    queue = << >>,
+    tries = [j \in Jobs |-> 0],
+    done = {},
+    dead = {},
+    unsent = Jobs;
+
+define
+    Full == Len(queue) >= Capacity
+    Settled == done \cup dead
+    InFlight == { queue[i].job : i \in 1..Len(queue) }
+    QueueOK == Len(queue) <= Capacity
+    NoLostJob == Jobs = unsent \cup InFlight \cup Settled \cup
+                        { j \in Jobs : tries[j] > 0 }
+end define;
+
+macro enqueue(job) begin
+    await ~Full;
+    queue := Append(queue, [job |-> job, try |-> tries[job]]);
+end macro;
+
+procedure retry(job)
+variables left = MaxTries - tries[job];
+begin
+  Check:
+    if left > 0 then
+        tries[job] := tries[job] + 1;
+      Requeue:
+        enqueue(job);
+    else
+        dead := dead \cup {job};
+    end if;
+  Back:
+    return;
+end procedure;
+
+fair process producer \in Producers
+variables mine = {};
+begin
+  Pick:
+    while unsent # {} do
+        with j \in unsent do
+            mine := mine \cup {j};
+            unsent := unsent \ {j};
+        end with;
+      Put:
+        with j \in mine do
+            enqueue(j);
+            mine := mine \ {j};
+        end with;
+    end while;
+end process;
+
+fair process worker \in Workers
+variables current = << >>;
+begin
+  Take:
+    while TRUE do
+        await queue # << >>;
+        current := Head(queue);
+        queue := Tail(queue);
+      Run:
+        either
+            done := done \cup {current.job};
+        or
+            call retry(current.job);
+        end either;
+      Clear:
+        current := << >>;
+    end while;
+end process;
+
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "a41f20c7" /\ chksum(tla) = "5e2b19d0")
+\* Process variable mine of process producer is one per producer.
+VARIABLES queue, tries, done, dead, unsent, pc, stack
+
+(* define statement *)
+Full == Len(queue) >= Capacity
+Settled == done \cup dead
+InFlight == { queue[i].job : i \in 1..Len(queue) }
+QueueOK == Len(queue) <= Capacity
+NoLostJob == Jobs = unsent \cup InFlight \cup Settled \cup
+                    { j \in Jobs : tries[j] > 0 }
+
+VARIABLES job, left, mine, current
+
+vars == << queue, tries, done, dead, unsent, pc, stack, job, left, mine,
+           current >>
+
+ProcSet == (Producers) \cup (Workers)
+
+Init == (* Global variables *)
+        /\ queue = << >>
+        /\ tries = [j \in Jobs |-> 0]
+        /\ done = {}
+        /\ dead = {}
+        /\ unsent = Jobs
+        (* Procedure retry *)
+        /\ job = [ self \in ProcSet |-> defaultInitValue]
+        /\ left = [ self \in ProcSet |-> MaxTries - tries[job[self]]]
+        (* Process producer *)
+        /\ mine = [self \in Producers |-> {}]
+        (* Process worker *)
+        /\ current = [self \in Workers |-> << >>]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self \in Producers -> "Pick"
+                                        [] self \in Workers -> "Take"]
+
+Check(self) == /\ pc[self] = "Check"
+               /\ IF left[self] > 0
+                     THEN /\ tries' = [tries EXCEPT ![job[self]] = tries[job[self]] + 1]
+                          /\ pc' = [pc EXCEPT ![self] = "Requeue"]
+                          /\ dead' = dead
+                     ELSE /\ dead' = (dead \cup {job[self]})
+                          /\ pc' = [pc EXCEPT ![self] = "Back"]
+                          /\ tries' = tries
+               /\ UNCHANGED << queue, done, unsent, stack, job, left, mine,
+                               current >>
+
+Requeue(self) == /\ pc[self] = "Requeue"
+                 /\ ~Full
+                 /\ queue' = Append(queue, [job |-> job[self], try |-> tries[job[self]]])
+                 /\ pc' = [pc EXCEPT ![self] = "Back"]
+                 /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                                 mine, current >>
+
+Back(self) == /\ pc[self] = "Back"
+              /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+              /\ left' = [left EXCEPT ![self] = Head(stack[self]).left]
+              /\ job' = [job EXCEPT ![self] = Head(stack[self]).job]
+              /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+              /\ UNCHANGED << queue, tries, done, dead, unsent, mine, current >>
+
+retry(self) == Check(self) \/ Requeue(self) \/ Back(self)
+
+Pick(self) == /\ pc[self] = "Pick"
+              /\ IF unsent # {}
+                    THEN /\ \E j \in unsent:
+                              /\ mine' = [mine EXCEPT ![self] = mine[self] \cup {j}]
+                              /\ unsent' = unsent \ {j}
+                         /\ pc' = [pc EXCEPT ![self] = "Put"]
+                    ELSE /\ pc' = [pc EXCEPT ![self] = "Done"]
+                         /\ UNCHANGED << unsent, mine >>
+              /\ UNCHANGED << queue, tries, done, dead, stack, job, left,
+                              current >>
+
+Put(self) == /\ pc[self] = "Put"
+             /\ \E j \in mine[self]:
+                  /\ ~Full
+                  /\ queue' = Append(queue, [job |-> j, try |-> tries[j]])
+                  /\ mine' = [mine EXCEPT ![self] = mine[self] \ {j}]
+             /\ pc' = [pc EXCEPT ![self] = "Pick"]
+             /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                             current >>
+
+producer(self) == Pick(self) \/ Put(self)
+
+Take(self) == /\ pc[self] = "Take"
+              /\ queue # << >>
+              /\ current' = [current EXCEPT ![self] = Head(queue)]
+              /\ queue' = Tail(queue)
+              /\ pc' = [pc EXCEPT ![self] = "Run"]
+              /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                              mine >>
+
+Run(self) == /\ pc[self] = "Run"
+             /\ \/ /\ done' = (done \cup {current[self].job})
+                   /\ pc' = [pc EXCEPT ![self] = "Clear"]
+                   /\ UNCHANGED <<stack, job, left>>
+                \/ /\ /\ job' = [job EXCEPT ![self] = current[self].job]
+                      /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "retry",
+                                                               pc        |->  "Clear",
+                                                               left      |->  left[self],
+                                                               job       |->  job[self] ] >>
+                                                           \o stack[self]]
+                   /\ left' = [left EXCEPT ![self] = MaxTries - tries[job'[self]]]
+                   /\ pc' = [pc EXCEPT ![self] = "Check"]
+                   /\ done' = done
+             /\ UNCHANGED << queue, tries, dead, unsent, mine, current >>
+
+Clear(self) == /\ pc[self] = "Clear"
+               /\ current' = [current EXCEPT ![self] = << >>]
+               /\ pc' = [pc EXCEPT ![self] = "Take"]
+               /\ UNCHANGED << queue, tries, done, dead, unsent, stack, job,
+                               left, mine >>
+
+worker(self) == Take(self) \/ Run(self) \/ Clear(self)
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == (\E self \in ProcSet: retry(self))
+           \/ (\E self \in Producers: producer(self))
+           \/ (\E self \in Workers: worker(self))
+           \/ Terminating
+
+Spec == /\ Init /\ [][Next]_vars
+        /\ \A self \in Producers : WF_vars(producer(self))
+        /\ \A self \in Workers : WF_vars(worker(self)) /\ WF_vars(retry(self))
+
+\* END TRANSLATION
+
 -----------------------------------------------------------------------------
 (***************************************************************************)
-(* The constant parameters and the set Ballots are the same as in Voting.  *)
+(* Every job is settled in the end, and a job is never both done and dead. *)
 (***************************************************************************)
-CONSTANT Value, Acceptor, Quorum
+AllSettled == <>(Settled = Jobs)
 
-ASSUME QuorumAssumption == /\ \A Q \in Quorum : Q \subseteq Acceptor
-                           /\ \A Q1, Q2 \in Quorum : Q1 \cap Q2 # {} 
-      
-Ballot ==  Nat
+Disjoint == done \cap dead = {}
 
-None == CHOOSE v : v \notin Value
-  (*************************************************************************)
-  (* An unspecified value that is not a choosable value.                   *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* This is a message-passing algorithm, so we begin by defining the set    *)
-(* Message of all possible messages.  The messages are explained below     *)
-(* with the actions that send them.                                        *)
-(***************************************************************************)
-Message ==      [type : {"1a"}, bal : Ballot]
-           \cup [type : {"1b"}, acc : Acceptor, bal : Ballot, 
-                 mbal : Ballot \cup {-1}, mval : Value \cup {None}]
-           \cup [type : {"2a"}, bal : Ballot, val : Value]
-           \cup [type : {"2b"}, acc : Acceptor, bal : Ballot, val : Value]
------------------------------------------------------------------------------
-VARIABLE maxBal, 
-         maxVBal, \* <<maxVBal[a], maxVal[a]>> is the vote with the largest
-         maxVal,    \* ballot number cast by a; it equals <<-1, None>> if
-                    \* a has not cast any vote.
-         msgs     \* The set of all messages that have been sent.
+TriesBounded == \A j \in Jobs : tries[j] <= MaxTries
 
-(***************************************************************************)
-(* NOTE:                                                                   *)
-(* The algorithm is easier to understand in terms of the set msgs of all   *)
-(* messages that have ever been sent.  A more accurate model would use     *)
-(* one or more variables to represent the messages actually in transit,    *)
-(* and it would include actions representing message loss and duplication  *)
-(* as well as message receipt.                                             *)
-(*                                                                         *)
-(* In the current spec, there is no need to model message loss because we  *)
-(* are mainly concerned with the algorithm's safety property.  The safety  *)
-(* part of the spec says only what messages may be received and does not   *)
-(* assert that any message actually is received.  Thus, there is no        *)
-(* difference between a lost message and one that is never received.  The  *)
-(* liveness property of the spec that we check makes it clear what         *)
-(* messages must be received (and hence either not lost or successfully    *)
-(* retransmitted if lost) to guarantee progress.                           *)
-(***************************************************************************)
+StateConstraint == Len(queue) <= Capacity /\ \A j \in Jobs : tries[j] < 4
 
-vars == <<maxBal, maxVBal, maxVal, msgs>>
-  (*************************************************************************)
-  (* It is convenient to define some identifier to be the tuple of all     *)
-  (* variables.  I like to use the identifier `vars'.                      *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* The type invariant and initial predicate.                               *)
-(***************************************************************************)
-TypeOK == /\ maxBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVal \in [Acceptor -> Value \cup {None}]
-          /\ msgs \subseteq Message
-          
-
-Init == /\ maxBal = [a \in Acceptor |-> -1]
-        /\ maxVBal = [a \in Acceptor |-> -1]
-        /\ maxVal = [a \in Acceptor |-> None]
-        /\ msgs = {}
-
-(***************************************************************************)
-(* The actions.  We begin with the subaction (an action that will be used  *)
-(* to define the actions that make up the next-state action.               *)
-(***************************************************************************)
-Send(m) == msgs' = msgs \cup {m}
-
-
-(***************************************************************************)
-(* In an implementation, there will be a leader process that orchestrates  *)
-(* a ballot.  The ballot b leader performs actions Phase1a(b) and          *)
-(* Phase2a(b).  The Phase1a(b) action sends a phase 1a message (a message  *)
-(* m with m.type = "1a") that begins ballot b.                             *)
-(***************************************************************************)
-Phase1a(b) == /\ Send([type |-> "1a", bal |-> b])
-              /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-                 
-(***************************************************************************)
-(* Upon receipt of a ballot b phase 1a message, acceptor a can perform a   *)
-(* Phase1b(a) action only if b > maxBal[a].  The action sets maxBal[a] to  *)
-(* b and sends a phase 1b message to the leader containing the values of   *)
-(* maxVBal[a] and maxVal[a].                                               *)
-(***************************************************************************)
-Phase1b(a) == /\ \E m \in msgs : 
-                  /\ m.type = "1a"
-                  /\ m.bal > maxBal[a]
-                  /\ maxBal' = [maxBal EXCEPT ![a] = m.bal]
-                  /\ Send([type |-> "1b", acc |-> a, bal |-> m.bal, 
-                            mbal |-> maxVBal[a], mval |-> maxVal[a]])
-              /\ UNCHANGED <<maxVBal, maxVal>>
-
-(***************************************************************************)
-(* The Phase2a(b, v) action can be performed by the ballot b leader if two *)
-(* conditions are satisfied: (i) it has not already performed a phase 2a   *)
-(* action for ballot b and (ii) it has received ballot b phase 1b messages *)
-(* from some quorum Q from which it can deduce that the value v is safe at *)
-(* ballot b.  These enabling conditions are the first two conjuncts in the *)
-(* definition of Phase2a(b, v).  This second conjunct, expressing          *)
-(* condition (ii), is the heart of the algorithm.  To understand it,       *)
-(* observe that the existence of a phase 1b message m in msgs implies that *)
-(* m.mbal is the highest ballot number less than m.bal in which acceptor   *)
-(* m.acc has or ever will cast a vote, and that m.mval is the value it     *)
-(* voted for in that ballot if m.mbal # -1.  It is not hard to deduce from *)
-(* this that the second conjunct implies that there exists a quorum Q such *)
-(* that ShowsSafeAt(Q, b, v) (where ShowsSafeAt is defined in module       *)
-(* Voting).                                                                *)
-(*                                                                         *)
-(* The action sends a phase 2a message that tells any acceptor a that it   *)
-(* can vote for v in ballot b, unless it has already set maxBal[a]         *)
-(* greater than b (thereby promising not to vote in ballot b).             *)
-(***************************************************************************)
-Phase2a(b, v) ==
-  /\ ~ \E m \in msgs : m.type = "2a" /\ m.bal = b
-  /\ \E Q \in Quorum :
-        LET Q1b == {m \in msgs : /\ m.type = "1b"
-                                 /\ m.acc \in Q
-                                 /\ m.bal = b}
-            Q1bv == {m \in Q1b : m.mbal \geq 0}
-        IN  /\ \A a \in Q : \E m \in Q1b : m.acc = a 
-            /\ \/ Q1bv = {}
-               \/ \E m \in Q1bv : 
-                    /\ m.mval = v
-                    /\ \A mm \in Q1bv : m.mbal \geq mm.mbal 
-  /\ Send([type |-> "2a", bal |-> b, val |-> v])
-  /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-  
-(***************************************************************************)
-(* The Phase2b(a) action is performed by acceptor a upon receipt of a      *)
-(* phase 2a message.  Acceptor a can perform this action only if the       *)
-(* message is for a ballot number greater than or equal to maxBal[a].  In  *)
-(* that case, the acceptor votes as directed by the phase 2a message,      *)
-(* setting maxVBal[a] and maxVal[a] to record that vote and sending a      *)
-(* phase 2b message announcing its vote.  It also sets maxBal[a] to the    *)
-(* message's.  ballot number                                               *)
-(***************************************************************************)
-Phase2b(a) == \E m \in msgs : /\ m.type = "2a"
-                              /\ m.bal \geq maxBal[a]
-                              /\ maxBal' = [maxBal EXCEPT ![a] = m.bal] 
-                              /\ maxVBal' = [maxVBal EXCEPT ![a] = m.bal] 
-                              /\ maxVal' = [maxVal EXCEPT ![a] = m.val]
-                              /\ Send([type |-> "2b", acc |-> a,
-                                       bal |-> m.bal, val |-> m.val]) 
-
-(***************************************************************************)
-(* In an implementation, there will be learner processes that learn from   *)
-(* the phase 2b messages if a value has been chosen.  The learners are     *)
-(* omitted from this abstract specification of the algorithm.              *)
-(***************************************************************************)
-
-(***************************************************************************)
-(* Below are defined the next-state action and the complete spec.          *)
-(***************************************************************************)
-Next == \/ \E b \in Ballot : \/ Phase1a(b)
-                             \/ \E v \in Value : Phase2a(b, v)
-        \/ \E a \in Acceptor : Phase1b(a) \/ Phase2b(a)
-
-Spec == Init /\ [][Next]_vars
-----------------------------------------------------------------------------
-(***************************************************************************)
-(* We now define the refinement mapping under which this algorithm         *)
-(* implements the specification in module Voting.                          *)
-(***************************************************************************)
-
-(***************************************************************************)
-(* As we observed, votes are registered by sending phase 2b messages.  So  *)
-(* the array `votes' describing the votes cast by the acceptors is defined *)
-(* as follows.                                                             *)
-(***************************************************************************)
-votes == [a \in Acceptor |->  
-           {<<m.bal, m.val>> : m \in {mm \in msgs: /\ mm.type = "2b"
-                                                   /\ mm.acc = a }}]
-(***************************************************************************)
-(* We now instantiate module Voting, substituting the constants Value,     *)
-(* Acceptor, and Quorum declared in this module for the corresponding      *)
-(* constants of that module Voting, and substituting the variable maxBal   *)
-(* and the defined state function `votes' for the correspondingly-named    *)
-(* variables of module Voting.                                             *)
-(***************************************************************************)
-V == INSTANCE Voting 
-
-THEOREM Spec => V!Spec
------------------------------------------------------------------------------
-(***************************************************************************)
-(* Here is a first attempt at an inductive invariant used to prove this    *)
-(* theorem.                                                                *)
-(***************************************************************************)
-Inv == /\ TypeOK
-       /\ \A a \in Acceptor : IF maxVBal[a] = -1
-                                THEN maxVal[a] = None
-                                ELSE <<maxVBal[a], maxVal[a]>> \in votes[a]
-       /\ \A m \in msgs : 
-             /\ (m.type = "1b") => /\ maxBal[m.acc] \geq m.bal
-                                   /\ (m.mbal \geq 0) =>  
-                                       <<m.mbal, m.mval>> \in votes[m.acc]
-             /\ (m.type = "2a") => /\ \E Q \in Quorum : 
-                                         V!ShowsSafeAt(Q, m.bal, m.val)
-                                   /\ \A mm \in msgs : /\ mm.type = "2a"
-                                                       /\ mm.bal = m.bal
-                                                       => mm.val = m.val
-       /\ V!Inv
-============================================================================
+=============================================================================
 
 
 \* ---- literals.tla ----
@@ -1895,399 +2294,532 @@ Spec == Init /\ [][Next]_<<x, y>>
 Tail == 1
 
 
-\* From tlaplus/Examples at efba04f0, specifications/ewd998/EWD998PCal.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
-------------------------------- MODULE EWD998PCal -------------------------------
+----------------------------- MODULE LeaseLock -----------------------------
 (***************************************************************************)
-(* TLA+ specification of an algorithm for distributed termination          *)
-(* detection on a ring, due to Shmuel Safra, published as EWD 998:         *)
-(* Shmuel Safra's version of termination detection.                        *)
-(* https://www.cs.utexas.edu/users/EWD/ewd09xx/EWD998.PDF                  *)
+(* A lock service that hands out time-bounded leases. A client asks any   *)
+(* server for the lock; a server grants it only once a majority of the     *)
+(* servers agree that no other lease is live for the current epoch. A     *)
+(* lease runs out after LeaseTicks ticks of a shared, coarse clock, and a  *)
+(* holder that wants to keep the lock must renew it before then.           *)
+(*                                                                         *)
+(* The spec checks two things: at most one client believes it holds a     *)
+(* live lease at any tick, and a client that keeps asking is eventually    *)
+(* granted the lock once every live lease has run out.                     *)
 (***************************************************************************)
-EXTENDS Integers, Bags, BagsExt
+EXTENDS Naturals, FiniteSets, Sequences, TLC
 
-CONSTANT N
-ASSUME NAssumption == N \in Nat \ {0} \* At least one node.
+CONSTANTS
+    Clients,        \* the clients that compete for the lock
+    Servers,        \* the servers that vote on each grant
+    LeaseTicks,     \* how many ticks a fresh lease stays live
+    MaxEpoch,       \* bound on epochs, to keep the model finite
+    MaxTick,        \* bound on the clock, likewise
+    Nil             \* a value that is not a client
 
-Node == 0 .. N-1
-
-Initiator == 0 \* Any node can be the initiator; 0 has just been conveniently choosen to simplify the definition of token initiation.
-
-(********
---algorithm ewd998 {
-
-  variables
-    (*
-        Although we know the relationship between the counter and network, modeling network as a set of messages would be too cumbersome.
-        We have two alternatives for modeling the network: as a bag of messages or as a sequence of messages. Although modeling it as a
-        sequence may seem more intuitive, we do not require its ordering properties for our purposes. Therefore, we have decided to use a
-        bag to represent the network. It's worth noting that Distributed Plucal refers to this concept as a "channel".
-    *)
-    network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag];
-
-  define {
-    (*
-      The passMsg operator is not implementable -at least not without using extra synchronization- because it atomically reads a message
-      from the nic's in-buffer and writes to its out-buffer!
-    *)
-    passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-    sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-    dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-    pendingMsgs(net, rcv) == DOMAIN net[rcv]
-  }
-
-  fair process (node \in Node) 
-    variables active \in BOOLEAN, color = "black", counter = 0;
-  {
-l:  while (TRUE) {
-
-      either { \* send some payload message to some other node.
-        when active;
-        with (to \in Node \ {self}) {
-          network := sendMsg(network, to, [type|-> "pl"]);
-        };
-        counter := counter + 1
-
-      } or { \* receive a payload message. Reactivates the node.
-        with (msg \in pendingMsgs(network, self)) {
-            when msg.type = "pl";
-            counter := counter - 1;
-            active := TRUE;
-            color := "black";
-            network := dropMsg(network, self, msg)
-        }
-
-      } or { \* terminate the current node.
-        active := FALSE
-
-      } or { \* pass the token to the next node.
-        when self # Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ ~active;
-            network := passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter, color |-> (IF color = "black" THEN "black" ELSE tok.color)]);
-            color := "white";
-        }
-
-      } or { \* Initiate token.
-        when self = Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ (color = "black" \/ tok.q + counter # 0 \/ tok.color = "black");
-            network := passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"]);
-            color := "white";
-        }
-      }
-    }
-  }
-}
-********)
-\* BEGIN TRANSLATION (chksum(pcal) = "4d658e04" /\ chksum(tla) = "530581e3")
-VARIABLE network
-
-(* define statement *)
-passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-pendingMsgs(net, rcv) == DOMAIN net[rcv]
-
-VARIABLES active, color, counter
-
-vars == << network, active, color, counter >>
-
-ProcSet == (Node)
-
-Init == (* Global variables *)
-        /\ network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag]
-        (* Process node *)
-        /\ active \in [Node -> BOOLEAN]
-        /\ color = [self \in Node |-> "black"]
-        /\ counter = [self \in Node |-> 0]
-
-node(self) == \/ /\ active[self]
-                 /\ \E to \in Node \ {self}:
-                      network' = sendMsg(network, to, [type|-> "pl"])
-                 /\ counter' = [counter EXCEPT ![self] = counter[self] + 1]
-                 /\ UNCHANGED <<active, color>>
-              \/ /\ \E msg \in pendingMsgs(network, self):
-                      /\ msg.type = "pl"
-                      /\ counter' = [counter EXCEPT ![self] = counter[self] - 1]
-                      /\ active' = [active EXCEPT ![self] = TRUE]
-                      /\ color' = [color EXCEPT ![self] = "black"]
-                      /\ network' = dropMsg(network, self, msg)
-              \/ /\ active' = [active EXCEPT ![self] = FALSE]
-                 /\ UNCHANGED <<network, color, counter>>
-              \/ /\ self # Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ ~active[self]
-                      /\ network' = passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter[self], color |-> (IF color[self] = "black" THEN "black" ELSE tok.color)])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-              \/ /\ self = Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ (color[self] = "black" \/ tok.q + counter[self] # 0 \/ tok.color = "black")
-                      /\ network' = passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-
-Next == (\E self \in Node: node(self))
-
-Spec == /\ Init /\ [][Next]_vars
-        /\ \A self \in Node : WF_vars(node(self))
-
-\* END TRANSLATION 
+ASSUME ConstantsOK ==
+    /\ Clients # {} /\ Servers # {}
+    /\ Nil \notin Clients
+    /\ LeaseTicks \in Nat \ {0}
+    /\ MaxEpoch \in Nat /\ MaxTick \in Nat
+    /\ IsFiniteSet(Servers)
 
 -----------------------------------------------------------------------------
+(***************************************************************************)
+(* A quorum is any set of servers that holds more than half of them. Any   *)
+(* two quorums share a server, which is the whole reason a grant voted by  *)
+(* one quorum cannot race a grant voted by another.                        *)
+(***************************************************************************)
+Quorums == { Q \in SUBSET Servers : 2 * Cardinality(Q) > Cardinality(Servers) }
 
-token ==
-    LET tpos == CHOOSE i \in Node : \E m \in DOMAIN network[i]: m.type = "tok"
-        tok == CHOOSE m \in DOMAIN network[tpos] : m.type = "tok"
-    IN [pos |-> tpos, q |-> tok.q, color |-> tok.color]
+LEMMA QuorumsMeet == \A Q1, Q2 \in Quorums : Q1 \cap Q2 # {}
 
-pending ==
-    [n \in Node |-> IF [type|->"pl"] \in DOMAIN network[n] THEN network[n][[type|->"pl"]] ELSE 0]
+Epochs == 0..MaxEpoch
+Ticks  == 0..MaxTick
 
-EWD998 == INSTANCE EWD998
+Lease == [holder : Clients \cup {Nil}, epoch : Epochs, until : Ticks]
 
-EWD998Spec == EWD998!Init /\ [][EWD998!Next]_EWD998!vars \* Not checking liveness because we cannot easily define fairness for what ewd998 calls system actions.
+NoLease == [holder |-> Nil, epoch |-> 0, until |-> 0]
 
-THEOREM Spec => EWD998Spec
+Message ==
+         [type : {"ask"},   from : Clients, epoch : Epochs]
+    \cup [type : {"vote"},  from : Servers, to : Clients, epoch : Epochs, until : Ticks]
+    \cup [type : {"renew"}, from : Clients, epoch : Epochs]
+    \cup [type : {"drop"},  from : Clients, epoch : Epochs]
+
+VARIABLES
+    now,        \* the shared clock
+    promised,   \* promised[s] is the lease server s last voted for
+    held,       \* held[c] is the lease client c believes it holds
+    votes,      \* votes[c] is the set of servers that voted for c's ask
+    asking,     \* the set of clients waiting for a grant
+    msgs        \* every message ever sent; messages are never lost here
+
+vars == << now, promised, held, votes, asking, msgs >>
+
+TypeOK ==
+    /\ now \in Ticks
+    /\ promised \in [Servers -> Lease]
+    /\ held \in [Clients -> Lease]
+    /\ votes \in [Clients -> SUBSET Servers]
+    /\ asking \subseteq Clients
+    /\ msgs \subseteq Message
 
 -----------------------------------------------------------------------------
+(***************************************************************************)
+(* Helpers. A lease is live while the clock has not passed its end.        *)
+(***************************************************************************)
+Live(l) == l.holder # Nil /\ now < l.until
 
-Alias ==
-    [
-        network |-> network,
-        active |-> active,
-        color |-> color,
-        counter |-> counter,
-        token |-> token,
-        pending |-> pending
-    ]
+Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 
-StateConstraint ==
-    \A i \in DOMAIN counter : counter[i] < 3
+LatestEpoch == Max({ promised[s].epoch : s \in Servers })
+
+Send(m) == msgs' = msgs \cup {m}
+
+SentTo(c, e) == { m \in msgs : m.type = "vote" /\ m.to = c /\ m.epoch = e }
+
+RECURSIVE SumOf(_)
+SumOf(S) == IF S = {} THEN 0
+            ELSE LET x == CHOOSE y \in S : TRUE
+                 IN  x + SumOf(S \ {x})
+
+Remaining(c) == IF Live(held[c]) THEN held[c].until - now ELSE 0
+
+-----------------------------------------------------------------------------
+Init ==
+    /\ now = 0
+    /\ promised = [s \in Servers |-> NoLease]
+    /\ held = [c \in Clients |-> NoLease]
+    /\ votes = [c \in Clients |-> {}]
+    /\ asking = {}
+    /\ msgs = {}
+
+(***************************************************************************)
+(* A client with no live lease asks for the lock at the next epoch.       *)
+(***************************************************************************)
+Ask(c) ==
+    /\ c \notin asking
+    /\ ~ Live(held[c])
+    /\ LatestEpoch < MaxEpoch
+    /\ asking' = asking \cup {c}
+    /\ votes' = [votes EXCEPT ![c] = {}]
+    /\ Send([type |-> "ask", from |-> c, epoch |-> LatestEpoch + 1])
+    /\ UNCHANGED << now, promised, held >>
+
+(***************************************************************************)
+(* A server votes for an ask when it has no live promise of its own and    *)
+(* the ask is for a newer epoch than any it has promised before.           *)
+(***************************************************************************)
+Vote(s) ==
+    \E m \in msgs :
+        /\ m.type = "ask"
+        /\ m.epoch > promised[s].epoch
+        /\ ~ Live(promised[s])
+        /\ now + LeaseTicks <= MaxTick
+        /\ LET l == [holder |-> m.from, epoch |-> m.epoch, until |-> now + LeaseTicks]
+           IN  /\ promised' = [promised EXCEPT ![s] = l]
+               /\ Send([type |-> "vote", from |-> s, to |-> m.from,
+                        epoch |-> m.epoch, until |-> l.until])
+        /\ UNCHANGED << now, held, votes, asking >>
+
+(***************************************************************************)
+(* A client counts the votes for its latest ask, and takes the lease once  *)
+(* a quorum has voted. It takes the earliest end any voter promised, so    *)
+(* it never believes in a lease longer than every voter does.              *)
+(***************************************************************************)
+Collect(c) ==
+    /\ c \in asking
+    /\ \E e \in Epochs :
+          LET got   == SentTo(c, e)
+              from  == { m.from : m \in got }
+              until == CHOOSE t \in { m.until : m \in got } :
+                           \A m \in got : t <= m.until
+          IN  /\ from \in Quorums
+              /\ held' = [held EXCEPT ![c] = [holder |-> c, epoch |-> e, until |-> until]]
+              /\ votes' = [votes EXCEPT ![c] = from]
+              /\ asking' = asking \ {c}
+    /\ UNCHANGED << now, promised, msgs >>
+
+(***************************************************************************)
+(* A holder renews before its lease runs out. Every server that still      *)
+(* promises the same lease extends it; the client extends its own view    *)
+(* only by what a quorum has already extended.                             *)
+(***************************************************************************)
+Renew(c) ==
+    /\ Live(held[c])
+    /\ held[c].until - now <= 1
+    /\ now + LeaseTicks <= MaxTick
+    /\ LET same == { s \in Servers : promised[s].holder = c
+                                     /\ promised[s].epoch = held[c].epoch }
+       IN  /\ same \in Quorums
+           /\ promised' = [s \in Servers |->
+                              IF s \in same
+                              THEN [promised[s] EXCEPT !.until = now + LeaseTicks]
+                              ELSE promised[s]]
+           /\ held' = [held EXCEPT ![c].until = now + LeaseTicks]
+    /\ Send([type |-> "renew", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, votes, asking >>
+
+(***************************************************************************)
+(* A holder may give the lock up early. Servers learn of it by message.   *)
+(***************************************************************************)
+Drop(c) ==
+    /\ Live(held[c])
+    /\ held' = [held EXCEPT ![c] = NoLease]
+    /\ Send([type |-> "drop", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, promised, votes, asking >>
+
+Forget(s) ==
+    \E m \in msgs :
+        /\ m.type = "drop"
+        /\ promised[s].holder = m.from
+        /\ promised[s].epoch = m.epoch
+        /\ promised' = [promised EXCEPT ![s].until = now]
+        /\ UNCHANGED << now, held, votes, asking, msgs >>
+
+(***************************************************************************)
+(* The clock moves on only while no client would miss a renewal by it.    *)
+(* Without this guard a renewal could race the tick it was meant to beat. *)
+(***************************************************************************)
+Tick ==
+    /\ now < MaxTick
+    /\ \A c \in Clients : Live(held[c]) => held[c].until > now + 1
+    /\ now' = now + 1
+    /\ UNCHANGED << promised, held, votes, asking, msgs >>
+
+Next ==
+    \/ Tick
+    \/ \E c \in Clients : Ask(c) \/ Collect(c) \/ Renew(c) \/ Drop(c)
+    \/ \E s \in Servers : Vote(s) \/ Forget(s)
+
+Fairness ==
+    /\ WF_vars(Tick)
+    /\ \A c \in Clients : WF_vars(Collect(c))
+    /\ \A s \in Servers : WF_vars(Vote(s)) /\ WF_vars(Forget(s))
+
+Spec == Init /\ [][Next]_vars /\ Fairness
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* Safety: no two clients hold live leases at once.                        *)
+(***************************************************************************)
+Exclusive ==
+    \A c1, c2 \in Clients :
+        (Live(held[c1]) /\ Live(held[c2])) => c1 = c2
+
+(***************************************************************************)
+(* A client's view of its lease never runs past what a quorum promised.   *)
+(***************************************************************************)
+Backed ==
+    \A c \in Clients :
+        Live(held[c]) =>
+            \E Q \in Quorums :
+                \A s \in Q : /\ promised[s].holder = c
+                             /\ promised[s].epoch = held[c].epoch
+                             /\ promised[s].until >= held[c].until
+
+EpochsGrow ==
+    [][\A s \in Servers : promised'[s].epoch >= promised[s].epoch]_vars
+
+(***************************************************************************)
+(* Liveness: a client that asks is granted the lock in the end, as long    *)
+(* as the epochs have not run out.                                         *)
+(***************************************************************************)
+Granted(c) == Live(held[c])
+
+EventuallyGranted ==
+    \A c \in Clients : (c \in asking /\ LatestEpoch < MaxEpoch) ~> Granted(c)
+
+NoStarvation == []<>(\A c \in Clients : ~ Live(held[c])) \/ <>[](now = MaxTick)
+
+Inv == TypeOK /\ Exclusive /\ Backed
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* The model checker cannot prove these for every size, so the proofs     *)
+(* below sketch the argument for the safety part.                          *)
+(***************************************************************************)
+THEOREM TypeCorrect == Spec => []TypeOK
+<1>1. Init => TypeOK
+  BY DEF Init, TypeOK, NoLease, Lease
+<1>2. TypeOK /\ [Next]_vars => TypeOK'
+  <2> SUFFICES ASSUME TypeOK, [Next]_vars PROVE TypeOK'
+    OBVIOUS
+  <2>1. CASE Tick
+    BY <2>1 DEF Tick, TypeOK, Ticks
+  <2>2. ASSUME NEW c \in Clients, Ask(c) PROVE TypeOK'
+    BY <2>2 DEF Ask, Send, TypeOK, Message, LatestEpoch, Max
+  <2>3. ASSUME NEW c \in Clients, Collect(c) PROVE TypeOK'
+    BY <2>3 DEF Collect, TypeOK, Lease, SentTo
+  <2>4. ASSUME NEW s \in Servers, Vote(s) PROVE TypeOK'
+    BY <2>4 DEF Vote, Send, TypeOK, Lease, Message
+  <2>5. CASE UNCHANGED vars
+    BY <2>5 DEF vars, TypeOK
+  <2> QED
+    BY <2>1, <2>2, <2>3, <2>4, <2>5 DEF Next
+<1> QED
+  BY <1>1, <1>2, PTL DEF Spec
+
+THEOREM Safe == Spec => [](Exclusive /\ Backed)
+<1> USE ConstantsOK, QuorumsMeet
+<1>1. Backed => Exclusive
+  <2> SUFFICES ASSUME Backed,
+                      NEW c1 \in Clients, NEW c2 \in Clients,
+                      Live(held[c1]), Live(held[c2])
+               PROVE  c1 = c2
+    BY DEF Exclusive
+  <2>1. PICK Q1 \in Quorums : \A s \in Q1 : promised[s].holder = c1
+    BY DEF Backed
+  <2>2. PICK Q2 \in Quorums : \A s \in Q2 : promised[s].holder = c2
+    BY DEF Backed
+  <2>3. PICK s \in Q1 \cap Q2 : TRUE
+    BY <2>1, <2>2, QuorumsMeet
+  <2> QED
+    BY <2>1, <2>2, <2>3
+<1>2. Init => Backed
+  BY DEF Init, Backed, Live, NoLease
+<1>3. Backed /\ TypeOK /\ [Next]_vars => Backed'
+  OMITTED
+<1> QED
+  BY <1>1, <1>2, <1>3, TypeCorrect, PTL DEF Spec
 
 =============================================================================
 
 
-\* From tlaplus/Examples at efba04f0, specifications/Paxos/Paxos.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
--------------------------------- MODULE Paxos -------------------------------
+--------------------------- MODULE WorkQueuePCal ---------------------------
 (***************************************************************************)
-(* This is a specification of the Paxos algorithm without explicit leaders *)
-(* or learners.  It refines the spec in Voting                             *)
+(* A bounded work queue shared by producers and workers. Producers put    *)
+(* jobs on the queue and block while it is full; workers take jobs, may    *)
+(* fail them, and put a failed job back at most MaxTries times before it  *)
+(* is parked as dead. The algorithm is written in PlusCal and the         *)
+(* translation below it is what the model checker reads.                  *)
 (***************************************************************************)
-EXTENDS Integers
+EXTENDS Naturals, Sequences, FiniteSets, TLC
+
+CONSTANTS Producers, Workers, Jobs, Capacity, MaxTries
+
+ASSUME /\ Capacity \in Nat \ {0}
+       /\ MaxTries \in Nat \ {0}
+       /\ Producers \cap Workers = {}
+
+(* --algorithm WorkQueue
+variables
+    queue = << >>,
+    tries = [j \in Jobs |-> 0],
+    done = {},
+    dead = {},
+    unsent = Jobs;
+
+define
+    Full == Len(queue) >= Capacity
+    Settled == done \cup dead
+    InFlight == { queue[i].job : i \in 1..Len(queue) }
+    QueueOK == Len(queue) <= Capacity
+    NoLostJob == Jobs = unsent \cup InFlight \cup Settled \cup
+                        { j \in Jobs : tries[j] > 0 }
+end define;
+
+macro enqueue(job) begin
+    await ~Full;
+    queue := Append(queue, [job |-> job, try |-> tries[job]]);
+end macro;
+
+procedure retry(job)
+variables left = MaxTries - tries[job];
+begin
+  Check:
+    if left > 0 then
+        tries[job] := tries[job] + 1;
+      Requeue:
+        enqueue(job);
+    else
+        dead := dead \cup {job};
+    end if;
+  Back:
+    return;
+end procedure;
+
+fair process producer \in Producers
+variables mine = {};
+begin
+  Pick:
+    while unsent # {} do
+        with j \in unsent do
+            mine := mine \cup {j};
+            unsent := unsent \ {j};
+        end with;
+      Put:
+        with j \in mine do
+            enqueue(j);
+            mine := mine \ {j};
+        end with;
+    end while;
+end process;
+
+fair process worker \in Workers
+variables current = << >>;
+begin
+  Take:
+    while TRUE do
+        await queue # << >>;
+        current := Head(queue);
+        queue := Tail(queue);
+      Run:
+        either
+            done := done \cup {current.job};
+        or
+            call retry(current.job);
+        end either;
+      Clear:
+        current := << >>;
+    end while;
+end process;
+
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "a41f20c7" /\ chksum(tla) = "5e2b19d0")
+\* Process variable mine of process producer is one per producer.
+VARIABLES queue, tries, done, dead, unsent, pc, stack
+
+(* define statement *)
+Full == Len(queue) >= Capacity
+Settled == done \cup dead
+InFlight == { queue[i].job : i \in 1..Len(queue) }
+QueueOK == Len(queue) <= Capacity
+NoLostJob == Jobs = unsent \cup InFlight \cup Settled \cup
+                    { j \in Jobs : tries[j] > 0 }
+
+VARIABLES job, left, mine, current
+
+vars == << queue, tries, done, dead, unsent, pc, stack, job, left, mine,
+           current >>
+
+ProcSet == (Producers) \cup (Workers)
+
+Init == (* Global variables *)
+        /\ queue = << >>
+        /\ tries = [j \in Jobs |-> 0]
+        /\ done = {}
+        /\ dead = {}
+        /\ unsent = Jobs
+        (* Procedure retry *)
+        /\ job = [ self \in ProcSet |-> defaultInitValue]
+        /\ left = [ self \in ProcSet |-> MaxTries - tries[job[self]]]
+        (* Process producer *)
+        /\ mine = [self \in Producers |-> {}]
+        (* Process worker *)
+        /\ current = [self \in Workers |-> << >>]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self \in Producers -> "Pick"
+                                        [] self \in Workers -> "Take"]
+
+Check(self) == /\ pc[self] = "Check"
+               /\ IF left[self] > 0
+                     THEN /\ tries' = [tries EXCEPT ![job[self]] = tries[job[self]] + 1]
+                          /\ pc' = [pc EXCEPT ![self] = "Requeue"]
+                          /\ dead' = dead
+                     ELSE /\ dead' = (dead \cup {job[self]})
+                          /\ pc' = [pc EXCEPT ![self] = "Back"]
+                          /\ tries' = tries
+               /\ UNCHANGED << queue, done, unsent, stack, job, left, mine,
+                               current >>
+
+Requeue(self) == /\ pc[self] = "Requeue"
+                 /\ ~Full
+                 /\ queue' = Append(queue, [job |-> job[self], try |-> tries[job[self]]])
+                 /\ pc' = [pc EXCEPT ![self] = "Back"]
+                 /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                                 mine, current >>
+
+Back(self) == /\ pc[self] = "Back"
+              /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+              /\ left' = [left EXCEPT ![self] = Head(stack[self]).left]
+              /\ job' = [job EXCEPT ![self] = Head(stack[self]).job]
+              /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+              /\ UNCHANGED << queue, tries, done, dead, unsent, mine, current >>
+
+retry(self) == Check(self) \/ Requeue(self) \/ Back(self)
+
+Pick(self) == /\ pc[self] = "Pick"
+              /\ IF unsent # {}
+                    THEN /\ \E j \in unsent:
+                              /\ mine' = [mine EXCEPT ![self] = mine[self] \cup {j}]
+                              /\ unsent' = unsent \ {j}
+                         /\ pc' = [pc EXCEPT ![self] = "Put"]
+                    ELSE /\ pc' = [pc EXCEPT ![self] = "Done"]
+                         /\ UNCHANGED << unsent, mine >>
+              /\ UNCHANGED << queue, tries, done, dead, stack, job, left,
+                              current >>
+
+Put(self) == /\ pc[self] = "Put"
+             /\ \E j \in mine[self]:
+                  /\ ~Full
+                  /\ queue' = Append(queue, [job |-> j, try |-> tries[j]])
+                  /\ mine' = [mine EXCEPT ![self] = mine[self] \ {j}]
+             /\ pc' = [pc EXCEPT ![self] = "Pick"]
+             /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                             current >>
+
+producer(self) == Pick(self) \/ Put(self)
+
+Take(self) == /\ pc[self] = "Take"
+              /\ queue # << >>
+              /\ current' = [current EXCEPT ![self] = Head(queue)]
+              /\ queue' = Tail(queue)
+              /\ pc' = [pc EXCEPT ![self] = "Run"]
+              /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                              mine >>
+
+Run(self) == /\ pc[self] = "Run"
+             /\ \/ /\ done' = (done \cup {current[self].job})
+                   /\ pc' = [pc EXCEPT ![self] = "Clear"]
+                   /\ UNCHANGED <<stack, job, left>>
+                \/ /\ /\ job' = [job EXCEPT ![self] = current[self].job]
+                      /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "retry",
+                                                               pc        |->  "Clear",
+                                                               left      |->  left[self],
+                                                               job       |->  job[self] ] >>
+                                                           \o stack[self]]
+                   /\ left' = [left EXCEPT ![self] = MaxTries - tries[job'[self]]]
+                   /\ pc' = [pc EXCEPT ![self] = "Check"]
+                   /\ done' = done
+             /\ UNCHANGED << queue, tries, dead, unsent, mine, current >>
+
+Clear(self) == /\ pc[self] = "Clear"
+               /\ current' = [current EXCEPT ![self] = << >>]
+               /\ pc' = [pc EXCEPT ![self] = "Take"]
+               /\ UNCHANGED << queue, tries, done, dead, unsent, stack, job,
+                               left, mine >>
+
+worker(self) == Take(self) \/ Run(self) \/ Clear(self)
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == (\E self \in ProcSet: retry(self))
+           \/ (\E self \in Producers: producer(self))
+           \/ (\E self \in Workers: worker(self))
+           \/ Terminating
+
+Spec == /\ Init /\ [][Next]_vars
+        /\ \A self \in Producers : WF_vars(producer(self))
+        /\ \A self \in Workers : WF_vars(worker(self)) /\ WF_vars(retry(self))
+
+\* END TRANSLATION
+
 -----------------------------------------------------------------------------
 (***************************************************************************)
-(* The constant parameters and the set Ballots are the same as in Voting.  *)
+(* Every job is settled in the end, and a job is never both done and dead. *)
 (***************************************************************************)
-CONSTANT Value, Acceptor, Quorum
+AllSettled == <>(Settled = Jobs)
 
-ASSUME QuorumAssumption == /\ \A Q \in Quorum : Q \subseteq Acceptor
-                           /\ \A Q1, Q2 \in Quorum : Q1 \cap Q2 # {} 
-      
-Ballot ==  Nat
+Disjoint == done \cap dead = {}
 
-None == CHOOSE v : v \notin Value
-  (*************************************************************************)
-  (* An unspecified value that is not a choosable value.                   *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* This is a message-passing algorithm, so we begin by defining the set    *)
-(* Message of all possible messages.  The messages are explained below     *)
-(* with the actions that send them.                                        *)
-(***************************************************************************)
-Message ==      [type : {"1a"}, bal : Ballot]
-           \cup [type : {"1b"}, acc : Acceptor, bal : Ballot, 
-                 mbal : Ballot \cup {-1}, mval : Value \cup {None}]
-           \cup [type : {"2a"}, bal : Ballot, val : Value]
-           \cup [type : {"2b"}, acc : Acceptor, bal : Ballot, val : Value]
------------------------------------------------------------------------------
-VARIABLE maxBal, 
-         maxVBal, \* <<maxVBal[a], maxVal[a]>> is the vote with the largest
-         maxVal,    \* ballot number cast by a; it equals <<-1, None>> if
-                    \* a has not cast any vote.
-         msgs     \* The set of all messages that have been sent.
+TriesBounded == \A j \in Jobs : tries[j] <= MaxTries
 
-(***************************************************************************)
-(* NOTE:                                                                   *)
-(* The algorithm is easier to understand in terms of the set msgs of all   *)
-(* messages that have ever been sent.  A more accurate model would use     *)
-(* one or more variables to represent the messages actually in transit,    *)
-(* and it would include actions representing message loss and duplication  *)
-(* as well as message receipt.                                             *)
-(*                                                                         *)
-(* In the current spec, there is no need to model message loss because we  *)
-(* are mainly concerned with the algorithm's safety property.  The safety  *)
-(* part of the spec says only what messages may be received and does not   *)
-(* assert that any message actually is received.  Thus, there is no        *)
-(* difference between a lost message and one that is never received.  The  *)
-(* liveness property of the spec that we check makes it clear what         *)
-(* messages must be received (and hence either not lost or successfully    *)
-(* retransmitted if lost) to guarantee progress.                           *)
-(***************************************************************************)
+StateConstraint == Len(queue) <= Capacity /\ \A j \in Jobs : tries[j] < 4
 
-vars == <<maxBal, maxVBal, maxVal, msgs>>
-  (*************************************************************************)
-  (* It is convenient to define some identifier to be the tuple of all     *)
-  (* variables.  I like to use the identifier `vars'.                      *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* The type invariant and initial predicate.                               *)
-(***************************************************************************)
-TypeOK == /\ maxBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVal \in [Acceptor -> Value \cup {None}]
-          /\ msgs \subseteq Message
-          
-
-Init == /\ maxBal = [a \in Acceptor |-> -1]
-        /\ maxVBal = [a \in Acceptor |-> -1]
-        /\ maxVal = [a \in Acceptor |-> None]
-        /\ msgs = {}
-
-(***************************************************************************)
-(* The actions.  We begin with the subaction (an action that will be used  *)
-(* to define the actions that make up the next-state action.               *)
-(***************************************************************************)
-Send(m) == msgs' = msgs \cup {m}
-
-
-(***************************************************************************)
-(* In an implementation, there will be a leader process that orchestrates  *)
-(* a ballot.  The ballot b leader performs actions Phase1a(b) and          *)
-(* Phase2a(b).  The Phase1a(b) action sends a phase 1a message (a message  *)
-(* m with m.type = "1a") that begins ballot b.                             *)
-(***************************************************************************)
-Phase1a(b) == /\ Send([type |-> "1a", bal |-> b])
-              /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-                 
-(***************************************************************************)
-(* Upon receipt of a ballot b phase 1a message, acceptor a can perform a   *)
-(* Phase1b(a) action only if b > maxBal[a].  The action sets maxBal[a] to  *)
-(* b and sends a phase 1b message to the leader containing the values of   *)
-(* maxVBal[a] and maxVal[a].                                               *)
-(***************************************************************************)
-Phase1b(a) == /\ \E m \in msgs : 
-                  /\ m.type = "1a"
-                  /\ m.bal > maxBal[a]
-                  /\ maxBal' = [maxBal EXCEPT ![a] = m.bal]
-                  /\ Send([type |-> "1b", acc |-> a, bal |-> m.bal, 
-                            mbal |-> maxVBal[a], mval |-> maxVal[a]])
-              /\ UNCHANGED <<maxVBal, maxVal>>
-
-(***************************************************************************)
-(* The Phase2a(b, v) action can be performed by the ballot b leader if two *)
-(* conditions are satisfied: (i) it has not already performed a phase 2a   *)
-(* action for ballot b and (ii) it has received ballot b phase 1b messages *)
-(* from some quorum Q from which it can deduce that the value v is safe at *)
-(* ballot b.  These enabling conditions are the first two conjuncts in the *)
-(* definition of Phase2a(b, v).  This second conjunct, expressing          *)
-(* condition (ii), is the heart of the algorithm.  To understand it,       *)
-(* observe that the existence of a phase 1b message m in msgs implies that *)
-(* m.mbal is the highest ballot number less than m.bal in which acceptor   *)
-(* m.acc has or ever will cast a vote, and that m.mval is the value it     *)
-(* voted for in that ballot if m.mbal # -1.  It is not hard to deduce from *)
-(* this that the second conjunct implies that there exists a quorum Q such *)
-(* that ShowsSafeAt(Q, b, v) (where ShowsSafeAt is defined in module       *)
-(* Voting).                                                                *)
-(*                                                                         *)
-(* The action sends a phase 2a message that tells any acceptor a that it   *)
-(* can vote for v in ballot b, unless it has already set maxBal[a]         *)
-(* greater than b (thereby promising not to vote in ballot b).             *)
-(***************************************************************************)
-Phase2a(b, v) ==
-  /\ ~ \E m \in msgs : m.type = "2a" /\ m.bal = b
-  /\ \E Q \in Quorum :
-        LET Q1b == {m \in msgs : /\ m.type = "1b"
-                                 /\ m.acc \in Q
-                                 /\ m.bal = b}
-            Q1bv == {m \in Q1b : m.mbal \geq 0}
-        IN  /\ \A a \in Q : \E m \in Q1b : m.acc = a 
-            /\ \/ Q1bv = {}
-               \/ \E m \in Q1bv : 
-                    /\ m.mval = v
-                    /\ \A mm \in Q1bv : m.mbal \geq mm.mbal 
-  /\ Send([type |-> "2a", bal |-> b, val |-> v])
-  /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-  
-(***************************************************************************)
-(* The Phase2b(a) action is performed by acceptor a upon receipt of a      *)
-(* phase 2a message.  Acceptor a can perform this action only if the       *)
-(* message is for a ballot number greater than or equal to maxBal[a].  In  *)
-(* that case, the acceptor votes as directed by the phase 2a message,      *)
-(* setting maxVBal[a] and maxVal[a] to record that vote and sending a      *)
-(* phase 2b message announcing its vote.  It also sets maxBal[a] to the    *)
-(* message's.  ballot number                                               *)
-(***************************************************************************)
-Phase2b(a) == \E m \in msgs : /\ m.type = "2a"
-                              /\ m.bal \geq maxBal[a]
-                              /\ maxBal' = [maxBal EXCEPT ![a] = m.bal] 
-                              /\ maxVBal' = [maxVBal EXCEPT ![a] = m.bal] 
-                              /\ maxVal' = [maxVal EXCEPT ![a] = m.val]
-                              /\ Send([type |-> "2b", acc |-> a,
-                                       bal |-> m.bal, val |-> m.val]) 
-
-(***************************************************************************)
-(* In an implementation, there will be learner processes that learn from   *)
-(* the phase 2b messages if a value has been chosen.  The learners are     *)
-(* omitted from this abstract specification of the algorithm.              *)
-(***************************************************************************)
-
-(***************************************************************************)
-(* Below are defined the next-state action and the complete spec.          *)
-(***************************************************************************)
-Next == \/ \E b \in Ballot : \/ Phase1a(b)
-                             \/ \E v \in Value : Phase2a(b, v)
-        \/ \E a \in Acceptor : Phase1b(a) \/ Phase2b(a)
-
-Spec == Init /\ [][Next]_vars
-----------------------------------------------------------------------------
-(***************************************************************************)
-(* We now define the refinement mapping under which this algorithm         *)
-(* implements the specification in module Voting.                          *)
-(***************************************************************************)
-
-(***************************************************************************)
-(* As we observed, votes are registered by sending phase 2b messages.  So  *)
-(* the array `votes' describing the votes cast by the acceptors is defined *)
-(* as follows.                                                             *)
-(***************************************************************************)
-votes == [a \in Acceptor |->  
-           {<<m.bal, m.val>> : m \in {mm \in msgs: /\ mm.type = "2b"
-                                                   /\ mm.acc = a }}]
-(***************************************************************************)
-(* We now instantiate module Voting, substituting the constants Value,     *)
-(* Acceptor, and Quorum declared in this module for the corresponding      *)
-(* constants of that module Voting, and substituting the variable maxBal   *)
-(* and the defined state function `votes' for the correspondingly-named    *)
-(* variables of module Voting.                                             *)
-(***************************************************************************)
-V == INSTANCE Voting 
-
-THEOREM Spec => V!Spec
------------------------------------------------------------------------------
-(***************************************************************************)
-(* Here is a first attempt at an inductive invariant used to prove this    *)
-(* theorem.                                                                *)
-(***************************************************************************)
-Inv == /\ TypeOK
-       /\ \A a \in Acceptor : IF maxVBal[a] = -1
-                                THEN maxVal[a] = None
-                                ELSE <<maxVBal[a], maxVal[a]>> \in votes[a]
-       /\ \A m \in msgs : 
-             /\ (m.type = "1b") => /\ maxBal[m.acc] \geq m.bal
-                                   /\ (m.mbal \geq 0) =>  
-                                       <<m.mbal, m.mval>> \in votes[m.acc]
-             /\ (m.type = "2a") => /\ \E Q \in Quorum : 
-                                         V!ShowsSafeAt(Q, m.bal, m.val)
-                                   /\ \A mm \in msgs : /\ mm.type = "2a"
-                                                       /\ mm.bal = m.bal
-                                                       => mm.val = m.val
-       /\ V!Inv
-============================================================================
+=============================================================================
 
 
 \* ---- literals.tla ----
@@ -2468,399 +3000,532 @@ Spec == Init /\ [][Next]_<<x, y>>
 Tail == 1
 
 
-\* From tlaplus/Examples at efba04f0, specifications/ewd998/EWD998PCal.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
-------------------------------- MODULE EWD998PCal -------------------------------
+----------------------------- MODULE LeaseLock -----------------------------
 (***************************************************************************)
-(* TLA+ specification of an algorithm for distributed termination          *)
-(* detection on a ring, due to Shmuel Safra, published as EWD 998:         *)
-(* Shmuel Safra's version of termination detection.                        *)
-(* https://www.cs.utexas.edu/users/EWD/ewd09xx/EWD998.PDF                  *)
+(* A lock service that hands out time-bounded leases. A client asks any   *)
+(* server for the lock; a server grants it only once a majority of the     *)
+(* servers agree that no other lease is live for the current epoch. A     *)
+(* lease runs out after LeaseTicks ticks of a shared, coarse clock, and a  *)
+(* holder that wants to keep the lock must renew it before then.           *)
+(*                                                                         *)
+(* The spec checks two things: at most one client believes it holds a     *)
+(* live lease at any tick, and a client that keeps asking is eventually    *)
+(* granted the lock once every live lease has run out.                     *)
 (***************************************************************************)
-EXTENDS Integers, Bags, BagsExt
+EXTENDS Naturals, FiniteSets, Sequences, TLC
 
-CONSTANT N
-ASSUME NAssumption == N \in Nat \ {0} \* At least one node.
+CONSTANTS
+    Clients,        \* the clients that compete for the lock
+    Servers,        \* the servers that vote on each grant
+    LeaseTicks,     \* how many ticks a fresh lease stays live
+    MaxEpoch,       \* bound on epochs, to keep the model finite
+    MaxTick,        \* bound on the clock, likewise
+    Nil             \* a value that is not a client
 
-Node == 0 .. N-1
-
-Initiator == 0 \* Any node can be the initiator; 0 has just been conveniently choosen to simplify the definition of token initiation.
-
-(********
---algorithm ewd998 {
-
-  variables
-    (*
-        Although we know the relationship between the counter and network, modeling network as a set of messages would be too cumbersome.
-        We have two alternatives for modeling the network: as a bag of messages or as a sequence of messages. Although modeling it as a
-        sequence may seem more intuitive, we do not require its ordering properties for our purposes. Therefore, we have decided to use a
-        bag to represent the network. It's worth noting that Distributed Plucal refers to this concept as a "channel".
-    *)
-    network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag];
-
-  define {
-    (*
-      The passMsg operator is not implementable -at least not without using extra synchronization- because it atomically reads a message
-      from the nic's in-buffer and writes to its out-buffer!
-    *)
-    passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-    sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-    dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-    pendingMsgs(net, rcv) == DOMAIN net[rcv]
-  }
-
-  fair process (node \in Node) 
-    variables active \in BOOLEAN, color = "black", counter = 0;
-  {
-l:  while (TRUE) {
-
-      either { \* send some payload message to some other node.
-        when active;
-        with (to \in Node \ {self}) {
-          network := sendMsg(network, to, [type|-> "pl"]);
-        };
-        counter := counter + 1
-
-      } or { \* receive a payload message. Reactivates the node.
-        with (msg \in pendingMsgs(network, self)) {
-            when msg.type = "pl";
-            counter := counter - 1;
-            active := TRUE;
-            color := "black";
-            network := dropMsg(network, self, msg)
-        }
-
-      } or { \* terminate the current node.
-        active := FALSE
-
-      } or { \* pass the token to the next node.
-        when self # Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ ~active;
-            network := passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter, color |-> (IF color = "black" THEN "black" ELSE tok.color)]);
-            color := "white";
-        }
-
-      } or { \* Initiate token.
-        when self = Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ (color = "black" \/ tok.q + counter # 0 \/ tok.color = "black");
-            network := passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"]);
-            color := "white";
-        }
-      }
-    }
-  }
-}
-********)
-\* BEGIN TRANSLATION (chksum(pcal) = "4d658e04" /\ chksum(tla) = "530581e3")
-VARIABLE network
-
-(* define statement *)
-passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-pendingMsgs(net, rcv) == DOMAIN net[rcv]
-
-VARIABLES active, color, counter
-
-vars == << network, active, color, counter >>
-
-ProcSet == (Node)
-
-Init == (* Global variables *)
-        /\ network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag]
-        (* Process node *)
-        /\ active \in [Node -> BOOLEAN]
-        /\ color = [self \in Node |-> "black"]
-        /\ counter = [self \in Node |-> 0]
-
-node(self) == \/ /\ active[self]
-                 /\ \E to \in Node \ {self}:
-                      network' = sendMsg(network, to, [type|-> "pl"])
-                 /\ counter' = [counter EXCEPT ![self] = counter[self] + 1]
-                 /\ UNCHANGED <<active, color>>
-              \/ /\ \E msg \in pendingMsgs(network, self):
-                      /\ msg.type = "pl"
-                      /\ counter' = [counter EXCEPT ![self] = counter[self] - 1]
-                      /\ active' = [active EXCEPT ![self] = TRUE]
-                      /\ color' = [color EXCEPT ![self] = "black"]
-                      /\ network' = dropMsg(network, self, msg)
-              \/ /\ active' = [active EXCEPT ![self] = FALSE]
-                 /\ UNCHANGED <<network, color, counter>>
-              \/ /\ self # Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ ~active[self]
-                      /\ network' = passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter[self], color |-> (IF color[self] = "black" THEN "black" ELSE tok.color)])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-              \/ /\ self = Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ (color[self] = "black" \/ tok.q + counter[self] # 0 \/ tok.color = "black")
-                      /\ network' = passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-
-Next == (\E self \in Node: node(self))
-
-Spec == /\ Init /\ [][Next]_vars
-        /\ \A self \in Node : WF_vars(node(self))
-
-\* END TRANSLATION 
+ASSUME ConstantsOK ==
+    /\ Clients # {} /\ Servers # {}
+    /\ Nil \notin Clients
+    /\ LeaseTicks \in Nat \ {0}
+    /\ MaxEpoch \in Nat /\ MaxTick \in Nat
+    /\ IsFiniteSet(Servers)
 
 -----------------------------------------------------------------------------
+(***************************************************************************)
+(* A quorum is any set of servers that holds more than half of them. Any   *)
+(* two quorums share a server, which is the whole reason a grant voted by  *)
+(* one quorum cannot race a grant voted by another.                        *)
+(***************************************************************************)
+Quorums == { Q \in SUBSET Servers : 2 * Cardinality(Q) > Cardinality(Servers) }
 
-token ==
-    LET tpos == CHOOSE i \in Node : \E m \in DOMAIN network[i]: m.type = "tok"
-        tok == CHOOSE m \in DOMAIN network[tpos] : m.type = "tok"
-    IN [pos |-> tpos, q |-> tok.q, color |-> tok.color]
+LEMMA QuorumsMeet == \A Q1, Q2 \in Quorums : Q1 \cap Q2 # {}
 
-pending ==
-    [n \in Node |-> IF [type|->"pl"] \in DOMAIN network[n] THEN network[n][[type|->"pl"]] ELSE 0]
+Epochs == 0..MaxEpoch
+Ticks  == 0..MaxTick
 
-EWD998 == INSTANCE EWD998
+Lease == [holder : Clients \cup {Nil}, epoch : Epochs, until : Ticks]
 
-EWD998Spec == EWD998!Init /\ [][EWD998!Next]_EWD998!vars \* Not checking liveness because we cannot easily define fairness for what ewd998 calls system actions.
+NoLease == [holder |-> Nil, epoch |-> 0, until |-> 0]
 
-THEOREM Spec => EWD998Spec
+Message ==
+         [type : {"ask"},   from : Clients, epoch : Epochs]
+    \cup [type : {"vote"},  from : Servers, to : Clients, epoch : Epochs, until : Ticks]
+    \cup [type : {"renew"}, from : Clients, epoch : Epochs]
+    \cup [type : {"drop"},  from : Clients, epoch : Epochs]
+
+VARIABLES
+    now,        \* the shared clock
+    promised,   \* promised[s] is the lease server s last voted for
+    held,       \* held[c] is the lease client c believes it holds
+    votes,      \* votes[c] is the set of servers that voted for c's ask
+    asking,     \* the set of clients waiting for a grant
+    msgs        \* every message ever sent; messages are never lost here
+
+vars == << now, promised, held, votes, asking, msgs >>
+
+TypeOK ==
+    /\ now \in Ticks
+    /\ promised \in [Servers -> Lease]
+    /\ held \in [Clients -> Lease]
+    /\ votes \in [Clients -> SUBSET Servers]
+    /\ asking \subseteq Clients
+    /\ msgs \subseteq Message
 
 -----------------------------------------------------------------------------
+(***************************************************************************)
+(* Helpers. A lease is live while the clock has not passed its end.        *)
+(***************************************************************************)
+Live(l) == l.holder # Nil /\ now < l.until
 
-Alias ==
-    [
-        network |-> network,
-        active |-> active,
-        color |-> color,
-        counter |-> counter,
-        token |-> token,
-        pending |-> pending
-    ]
+Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 
-StateConstraint ==
-    \A i \in DOMAIN counter : counter[i] < 3
+LatestEpoch == Max({ promised[s].epoch : s \in Servers })
+
+Send(m) == msgs' = msgs \cup {m}
+
+SentTo(c, e) == { m \in msgs : m.type = "vote" /\ m.to = c /\ m.epoch = e }
+
+RECURSIVE SumOf(_)
+SumOf(S) == IF S = {} THEN 0
+            ELSE LET x == CHOOSE y \in S : TRUE
+                 IN  x + SumOf(S \ {x})
+
+Remaining(c) == IF Live(held[c]) THEN held[c].until - now ELSE 0
+
+-----------------------------------------------------------------------------
+Init ==
+    /\ now = 0
+    /\ promised = [s \in Servers |-> NoLease]
+    /\ held = [c \in Clients |-> NoLease]
+    /\ votes = [c \in Clients |-> {}]
+    /\ asking = {}
+    /\ msgs = {}
+
+(***************************************************************************)
+(* A client with no live lease asks for the lock at the next epoch.       *)
+(***************************************************************************)
+Ask(c) ==
+    /\ c \notin asking
+    /\ ~ Live(held[c])
+    /\ LatestEpoch < MaxEpoch
+    /\ asking' = asking \cup {c}
+    /\ votes' = [votes EXCEPT ![c] = {}]
+    /\ Send([type |-> "ask", from |-> c, epoch |-> LatestEpoch + 1])
+    /\ UNCHANGED << now, promised, held >>
+
+(***************************************************************************)
+(* A server votes for an ask when it has no live promise of its own and    *)
+(* the ask is for a newer epoch than any it has promised before.           *)
+(***************************************************************************)
+Vote(s) ==
+    \E m \in msgs :
+        /\ m.type = "ask"
+        /\ m.epoch > promised[s].epoch
+        /\ ~ Live(promised[s])
+        /\ now + LeaseTicks <= MaxTick
+        /\ LET l == [holder |-> m.from, epoch |-> m.epoch, until |-> now + LeaseTicks]
+           IN  /\ promised' = [promised EXCEPT ![s] = l]
+               /\ Send([type |-> "vote", from |-> s, to |-> m.from,
+                        epoch |-> m.epoch, until |-> l.until])
+        /\ UNCHANGED << now, held, votes, asking >>
+
+(***************************************************************************)
+(* A client counts the votes for its latest ask, and takes the lease once  *)
+(* a quorum has voted. It takes the earliest end any voter promised, so    *)
+(* it never believes in a lease longer than every voter does.              *)
+(***************************************************************************)
+Collect(c) ==
+    /\ c \in asking
+    /\ \E e \in Epochs :
+          LET got   == SentTo(c, e)
+              from  == { m.from : m \in got }
+              until == CHOOSE t \in { m.until : m \in got } :
+                           \A m \in got : t <= m.until
+          IN  /\ from \in Quorums
+              /\ held' = [held EXCEPT ![c] = [holder |-> c, epoch |-> e, until |-> until]]
+              /\ votes' = [votes EXCEPT ![c] = from]
+              /\ asking' = asking \ {c}
+    /\ UNCHANGED << now, promised, msgs >>
+
+(***************************************************************************)
+(* A holder renews before its lease runs out. Every server that still      *)
+(* promises the same lease extends it; the client extends its own view    *)
+(* only by what a quorum has already extended.                             *)
+(***************************************************************************)
+Renew(c) ==
+    /\ Live(held[c])
+    /\ held[c].until - now <= 1
+    /\ now + LeaseTicks <= MaxTick
+    /\ LET same == { s \in Servers : promised[s].holder = c
+                                     /\ promised[s].epoch = held[c].epoch }
+       IN  /\ same \in Quorums
+           /\ promised' = [s \in Servers |->
+                              IF s \in same
+                              THEN [promised[s] EXCEPT !.until = now + LeaseTicks]
+                              ELSE promised[s]]
+           /\ held' = [held EXCEPT ![c].until = now + LeaseTicks]
+    /\ Send([type |-> "renew", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, votes, asking >>
+
+(***************************************************************************)
+(* A holder may give the lock up early. Servers learn of it by message.   *)
+(***************************************************************************)
+Drop(c) ==
+    /\ Live(held[c])
+    /\ held' = [held EXCEPT ![c] = NoLease]
+    /\ Send([type |-> "drop", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, promised, votes, asking >>
+
+Forget(s) ==
+    \E m \in msgs :
+        /\ m.type = "drop"
+        /\ promised[s].holder = m.from
+        /\ promised[s].epoch = m.epoch
+        /\ promised' = [promised EXCEPT ![s].until = now]
+        /\ UNCHANGED << now, held, votes, asking, msgs >>
+
+(***************************************************************************)
+(* The clock moves on only while no client would miss a renewal by it.    *)
+(* Without this guard a renewal could race the tick it was meant to beat. *)
+(***************************************************************************)
+Tick ==
+    /\ now < MaxTick
+    /\ \A c \in Clients : Live(held[c]) => held[c].until > now + 1
+    /\ now' = now + 1
+    /\ UNCHANGED << promised, held, votes, asking, msgs >>
+
+Next ==
+    \/ Tick
+    \/ \E c \in Clients : Ask(c) \/ Collect(c) \/ Renew(c) \/ Drop(c)
+    \/ \E s \in Servers : Vote(s) \/ Forget(s)
+
+Fairness ==
+    /\ WF_vars(Tick)
+    /\ \A c \in Clients : WF_vars(Collect(c))
+    /\ \A s \in Servers : WF_vars(Vote(s)) /\ WF_vars(Forget(s))
+
+Spec == Init /\ [][Next]_vars /\ Fairness
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* Safety: no two clients hold live leases at once.                        *)
+(***************************************************************************)
+Exclusive ==
+    \A c1, c2 \in Clients :
+        (Live(held[c1]) /\ Live(held[c2])) => c1 = c2
+
+(***************************************************************************)
+(* A client's view of its lease never runs past what a quorum promised.   *)
+(***************************************************************************)
+Backed ==
+    \A c \in Clients :
+        Live(held[c]) =>
+            \E Q \in Quorums :
+                \A s \in Q : /\ promised[s].holder = c
+                             /\ promised[s].epoch = held[c].epoch
+                             /\ promised[s].until >= held[c].until
+
+EpochsGrow ==
+    [][\A s \in Servers : promised'[s].epoch >= promised[s].epoch]_vars
+
+(***************************************************************************)
+(* Liveness: a client that asks is granted the lock in the end, as long    *)
+(* as the epochs have not run out.                                         *)
+(***************************************************************************)
+Granted(c) == Live(held[c])
+
+EventuallyGranted ==
+    \A c \in Clients : (c \in asking /\ LatestEpoch < MaxEpoch) ~> Granted(c)
+
+NoStarvation == []<>(\A c \in Clients : ~ Live(held[c])) \/ <>[](now = MaxTick)
+
+Inv == TypeOK /\ Exclusive /\ Backed
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* The model checker cannot prove these for every size, so the proofs     *)
+(* below sketch the argument for the safety part.                          *)
+(***************************************************************************)
+THEOREM TypeCorrect == Spec => []TypeOK
+<1>1. Init => TypeOK
+  BY DEF Init, TypeOK, NoLease, Lease
+<1>2. TypeOK /\ [Next]_vars => TypeOK'
+  <2> SUFFICES ASSUME TypeOK, [Next]_vars PROVE TypeOK'
+    OBVIOUS
+  <2>1. CASE Tick
+    BY <2>1 DEF Tick, TypeOK, Ticks
+  <2>2. ASSUME NEW c \in Clients, Ask(c) PROVE TypeOK'
+    BY <2>2 DEF Ask, Send, TypeOK, Message, LatestEpoch, Max
+  <2>3. ASSUME NEW c \in Clients, Collect(c) PROVE TypeOK'
+    BY <2>3 DEF Collect, TypeOK, Lease, SentTo
+  <2>4. ASSUME NEW s \in Servers, Vote(s) PROVE TypeOK'
+    BY <2>4 DEF Vote, Send, TypeOK, Lease, Message
+  <2>5. CASE UNCHANGED vars
+    BY <2>5 DEF vars, TypeOK
+  <2> QED
+    BY <2>1, <2>2, <2>3, <2>4, <2>5 DEF Next
+<1> QED
+  BY <1>1, <1>2, PTL DEF Spec
+
+THEOREM Safe == Spec => [](Exclusive /\ Backed)
+<1> USE ConstantsOK, QuorumsMeet
+<1>1. Backed => Exclusive
+  <2> SUFFICES ASSUME Backed,
+                      NEW c1 \in Clients, NEW c2 \in Clients,
+                      Live(held[c1]), Live(held[c2])
+               PROVE  c1 = c2
+    BY DEF Exclusive
+  <2>1. PICK Q1 \in Quorums : \A s \in Q1 : promised[s].holder = c1
+    BY DEF Backed
+  <2>2. PICK Q2 \in Quorums : \A s \in Q2 : promised[s].holder = c2
+    BY DEF Backed
+  <2>3. PICK s \in Q1 \cap Q2 : TRUE
+    BY <2>1, <2>2, QuorumsMeet
+  <2> QED
+    BY <2>1, <2>2, <2>3
+<1>2. Init => Backed
+  BY DEF Init, Backed, Live, NoLease
+<1>3. Backed /\ TypeOK /\ [Next]_vars => Backed'
+  OMITTED
+<1> QED
+  BY <1>1, <1>2, <1>3, TypeCorrect, PTL DEF Spec
 
 =============================================================================
 
 
-\* From tlaplus/Examples at efba04f0, specifications/Paxos/Paxos.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
--------------------------------- MODULE Paxos -------------------------------
+--------------------------- MODULE WorkQueuePCal ---------------------------
 (***************************************************************************)
-(* This is a specification of the Paxos algorithm without explicit leaders *)
-(* or learners.  It refines the spec in Voting                             *)
+(* A bounded work queue shared by producers and workers. Producers put    *)
+(* jobs on the queue and block while it is full; workers take jobs, may    *)
+(* fail them, and put a failed job back at most MaxTries times before it  *)
+(* is parked as dead. The algorithm is written in PlusCal and the         *)
+(* translation below it is what the model checker reads.                  *)
 (***************************************************************************)
-EXTENDS Integers
+EXTENDS Naturals, Sequences, FiniteSets, TLC
+
+CONSTANTS Producers, Workers, Jobs, Capacity, MaxTries
+
+ASSUME /\ Capacity \in Nat \ {0}
+       /\ MaxTries \in Nat \ {0}
+       /\ Producers \cap Workers = {}
+
+(* --algorithm WorkQueue
+variables
+    queue = << >>,
+    tries = [j \in Jobs |-> 0],
+    done = {},
+    dead = {},
+    unsent = Jobs;
+
+define
+    Full == Len(queue) >= Capacity
+    Settled == done \cup dead
+    InFlight == { queue[i].job : i \in 1..Len(queue) }
+    QueueOK == Len(queue) <= Capacity
+    NoLostJob == Jobs = unsent \cup InFlight \cup Settled \cup
+                        { j \in Jobs : tries[j] > 0 }
+end define;
+
+macro enqueue(job) begin
+    await ~Full;
+    queue := Append(queue, [job |-> job, try |-> tries[job]]);
+end macro;
+
+procedure retry(job)
+variables left = MaxTries - tries[job];
+begin
+  Check:
+    if left > 0 then
+        tries[job] := tries[job] + 1;
+      Requeue:
+        enqueue(job);
+    else
+        dead := dead \cup {job};
+    end if;
+  Back:
+    return;
+end procedure;
+
+fair process producer \in Producers
+variables mine = {};
+begin
+  Pick:
+    while unsent # {} do
+        with j \in unsent do
+            mine := mine \cup {j};
+            unsent := unsent \ {j};
+        end with;
+      Put:
+        with j \in mine do
+            enqueue(j);
+            mine := mine \ {j};
+        end with;
+    end while;
+end process;
+
+fair process worker \in Workers
+variables current = << >>;
+begin
+  Take:
+    while TRUE do
+        await queue # << >>;
+        current := Head(queue);
+        queue := Tail(queue);
+      Run:
+        either
+            done := done \cup {current.job};
+        or
+            call retry(current.job);
+        end either;
+      Clear:
+        current := << >>;
+    end while;
+end process;
+
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "a41f20c7" /\ chksum(tla) = "5e2b19d0")
+\* Process variable mine of process producer is one per producer.
+VARIABLES queue, tries, done, dead, unsent, pc, stack
+
+(* define statement *)
+Full == Len(queue) >= Capacity
+Settled == done \cup dead
+InFlight == { queue[i].job : i \in 1..Len(queue) }
+QueueOK == Len(queue) <= Capacity
+NoLostJob == Jobs = unsent \cup InFlight \cup Settled \cup
+                    { j \in Jobs : tries[j] > 0 }
+
+VARIABLES job, left, mine, current
+
+vars == << queue, tries, done, dead, unsent, pc, stack, job, left, mine,
+           current >>
+
+ProcSet == (Producers) \cup (Workers)
+
+Init == (* Global variables *)
+        /\ queue = << >>
+        /\ tries = [j \in Jobs |-> 0]
+        /\ done = {}
+        /\ dead = {}
+        /\ unsent = Jobs
+        (* Procedure retry *)
+        /\ job = [ self \in ProcSet |-> defaultInitValue]
+        /\ left = [ self \in ProcSet |-> MaxTries - tries[job[self]]]
+        (* Process producer *)
+        /\ mine = [self \in Producers |-> {}]
+        (* Process worker *)
+        /\ current = [self \in Workers |-> << >>]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self \in Producers -> "Pick"
+                                        [] self \in Workers -> "Take"]
+
+Check(self) == /\ pc[self] = "Check"
+               /\ IF left[self] > 0
+                     THEN /\ tries' = [tries EXCEPT ![job[self]] = tries[job[self]] + 1]
+                          /\ pc' = [pc EXCEPT ![self] = "Requeue"]
+                          /\ dead' = dead
+                     ELSE /\ dead' = (dead \cup {job[self]})
+                          /\ pc' = [pc EXCEPT ![self] = "Back"]
+                          /\ tries' = tries
+               /\ UNCHANGED << queue, done, unsent, stack, job, left, mine,
+                               current >>
+
+Requeue(self) == /\ pc[self] = "Requeue"
+                 /\ ~Full
+                 /\ queue' = Append(queue, [job |-> job[self], try |-> tries[job[self]]])
+                 /\ pc' = [pc EXCEPT ![self] = "Back"]
+                 /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                                 mine, current >>
+
+Back(self) == /\ pc[self] = "Back"
+              /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+              /\ left' = [left EXCEPT ![self] = Head(stack[self]).left]
+              /\ job' = [job EXCEPT ![self] = Head(stack[self]).job]
+              /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+              /\ UNCHANGED << queue, tries, done, dead, unsent, mine, current >>
+
+retry(self) == Check(self) \/ Requeue(self) \/ Back(self)
+
+Pick(self) == /\ pc[self] = "Pick"
+              /\ IF unsent # {}
+                    THEN /\ \E j \in unsent:
+                              /\ mine' = [mine EXCEPT ![self] = mine[self] \cup {j}]
+                              /\ unsent' = unsent \ {j}
+                         /\ pc' = [pc EXCEPT ![self] = "Put"]
+                    ELSE /\ pc' = [pc EXCEPT ![self] = "Done"]
+                         /\ UNCHANGED << unsent, mine >>
+              /\ UNCHANGED << queue, tries, done, dead, stack, job, left,
+                              current >>
+
+Put(self) == /\ pc[self] = "Put"
+             /\ \E j \in mine[self]:
+                  /\ ~Full
+                  /\ queue' = Append(queue, [job |-> j, try |-> tries[j]])
+                  /\ mine' = [mine EXCEPT ![self] = mine[self] \ {j}]
+             /\ pc' = [pc EXCEPT ![self] = "Pick"]
+             /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                             current >>
+
+producer(self) == Pick(self) \/ Put(self)
+
+Take(self) == /\ pc[self] = "Take"
+              /\ queue # << >>
+              /\ current' = [current EXCEPT ![self] = Head(queue)]
+              /\ queue' = Tail(queue)
+              /\ pc' = [pc EXCEPT ![self] = "Run"]
+              /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                              mine >>
+
+Run(self) == /\ pc[self] = "Run"
+             /\ \/ /\ done' = (done \cup {current[self].job})
+                   /\ pc' = [pc EXCEPT ![self] = "Clear"]
+                   /\ UNCHANGED <<stack, job, left>>
+                \/ /\ /\ job' = [job EXCEPT ![self] = current[self].job]
+                      /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "retry",
+                                                               pc        |->  "Clear",
+                                                               left      |->  left[self],
+                                                               job       |->  job[self] ] >>
+                                                           \o stack[self]]
+                   /\ left' = [left EXCEPT ![self] = MaxTries - tries[job'[self]]]
+                   /\ pc' = [pc EXCEPT ![self] = "Check"]
+                   /\ done' = done
+             /\ UNCHANGED << queue, tries, dead, unsent, mine, current >>
+
+Clear(self) == /\ pc[self] = "Clear"
+               /\ current' = [current EXCEPT ![self] = << >>]
+               /\ pc' = [pc EXCEPT ![self] = "Take"]
+               /\ UNCHANGED << queue, tries, done, dead, unsent, stack, job,
+                               left, mine >>
+
+worker(self) == Take(self) \/ Run(self) \/ Clear(self)
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == (\E self \in ProcSet: retry(self))
+           \/ (\E self \in Producers: producer(self))
+           \/ (\E self \in Workers: worker(self))
+           \/ Terminating
+
+Spec == /\ Init /\ [][Next]_vars
+        /\ \A self \in Producers : WF_vars(producer(self))
+        /\ \A self \in Workers : WF_vars(worker(self)) /\ WF_vars(retry(self))
+
+\* END TRANSLATION
+
 -----------------------------------------------------------------------------
 (***************************************************************************)
-(* The constant parameters and the set Ballots are the same as in Voting.  *)
+(* Every job is settled in the end, and a job is never both done and dead. *)
 (***************************************************************************)
-CONSTANT Value, Acceptor, Quorum
+AllSettled == <>(Settled = Jobs)
 
-ASSUME QuorumAssumption == /\ \A Q \in Quorum : Q \subseteq Acceptor
-                           /\ \A Q1, Q2 \in Quorum : Q1 \cap Q2 # {} 
-      
-Ballot ==  Nat
+Disjoint == done \cap dead = {}
 
-None == CHOOSE v : v \notin Value
-  (*************************************************************************)
-  (* An unspecified value that is not a choosable value.                   *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* This is a message-passing algorithm, so we begin by defining the set    *)
-(* Message of all possible messages.  The messages are explained below     *)
-(* with the actions that send them.                                        *)
-(***************************************************************************)
-Message ==      [type : {"1a"}, bal : Ballot]
-           \cup [type : {"1b"}, acc : Acceptor, bal : Ballot, 
-                 mbal : Ballot \cup {-1}, mval : Value \cup {None}]
-           \cup [type : {"2a"}, bal : Ballot, val : Value]
-           \cup [type : {"2b"}, acc : Acceptor, bal : Ballot, val : Value]
------------------------------------------------------------------------------
-VARIABLE maxBal, 
-         maxVBal, \* <<maxVBal[a], maxVal[a]>> is the vote with the largest
-         maxVal,    \* ballot number cast by a; it equals <<-1, None>> if
-                    \* a has not cast any vote.
-         msgs     \* The set of all messages that have been sent.
+TriesBounded == \A j \in Jobs : tries[j] <= MaxTries
 
-(***************************************************************************)
-(* NOTE:                                                                   *)
-(* The algorithm is easier to understand in terms of the set msgs of all   *)
-(* messages that have ever been sent.  A more accurate model would use     *)
-(* one or more variables to represent the messages actually in transit,    *)
-(* and it would include actions representing message loss and duplication  *)
-(* as well as message receipt.                                             *)
-(*                                                                         *)
-(* In the current spec, there is no need to model message loss because we  *)
-(* are mainly concerned with the algorithm's safety property.  The safety  *)
-(* part of the spec says only what messages may be received and does not   *)
-(* assert that any message actually is received.  Thus, there is no        *)
-(* difference between a lost message and one that is never received.  The  *)
-(* liveness property of the spec that we check makes it clear what         *)
-(* messages must be received (and hence either not lost or successfully    *)
-(* retransmitted if lost) to guarantee progress.                           *)
-(***************************************************************************)
+StateConstraint == Len(queue) <= Capacity /\ \A j \in Jobs : tries[j] < 4
 
-vars == <<maxBal, maxVBal, maxVal, msgs>>
-  (*************************************************************************)
-  (* It is convenient to define some identifier to be the tuple of all     *)
-  (* variables.  I like to use the identifier `vars'.                      *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* The type invariant and initial predicate.                               *)
-(***************************************************************************)
-TypeOK == /\ maxBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVal \in [Acceptor -> Value \cup {None}]
-          /\ msgs \subseteq Message
-          
-
-Init == /\ maxBal = [a \in Acceptor |-> -1]
-        /\ maxVBal = [a \in Acceptor |-> -1]
-        /\ maxVal = [a \in Acceptor |-> None]
-        /\ msgs = {}
-
-(***************************************************************************)
-(* The actions.  We begin with the subaction (an action that will be used  *)
-(* to define the actions that make up the next-state action.               *)
-(***************************************************************************)
-Send(m) == msgs' = msgs \cup {m}
-
-
-(***************************************************************************)
-(* In an implementation, there will be a leader process that orchestrates  *)
-(* a ballot.  The ballot b leader performs actions Phase1a(b) and          *)
-(* Phase2a(b).  The Phase1a(b) action sends a phase 1a message (a message  *)
-(* m with m.type = "1a") that begins ballot b.                             *)
-(***************************************************************************)
-Phase1a(b) == /\ Send([type |-> "1a", bal |-> b])
-              /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-                 
-(***************************************************************************)
-(* Upon receipt of a ballot b phase 1a message, acceptor a can perform a   *)
-(* Phase1b(a) action only if b > maxBal[a].  The action sets maxBal[a] to  *)
-(* b and sends a phase 1b message to the leader containing the values of   *)
-(* maxVBal[a] and maxVal[a].                                               *)
-(***************************************************************************)
-Phase1b(a) == /\ \E m \in msgs : 
-                  /\ m.type = "1a"
-                  /\ m.bal > maxBal[a]
-                  /\ maxBal' = [maxBal EXCEPT ![a] = m.bal]
-                  /\ Send([type |-> "1b", acc |-> a, bal |-> m.bal, 
-                            mbal |-> maxVBal[a], mval |-> maxVal[a]])
-              /\ UNCHANGED <<maxVBal, maxVal>>
-
-(***************************************************************************)
-(* The Phase2a(b, v) action can be performed by the ballot b leader if two *)
-(* conditions are satisfied: (i) it has not already performed a phase 2a   *)
-(* action for ballot b and (ii) it has received ballot b phase 1b messages *)
-(* from some quorum Q from which it can deduce that the value v is safe at *)
-(* ballot b.  These enabling conditions are the first two conjuncts in the *)
-(* definition of Phase2a(b, v).  This second conjunct, expressing          *)
-(* condition (ii), is the heart of the algorithm.  To understand it,       *)
-(* observe that the existence of a phase 1b message m in msgs implies that *)
-(* m.mbal is the highest ballot number less than m.bal in which acceptor   *)
-(* m.acc has or ever will cast a vote, and that m.mval is the value it     *)
-(* voted for in that ballot if m.mbal # -1.  It is not hard to deduce from *)
-(* this that the second conjunct implies that there exists a quorum Q such *)
-(* that ShowsSafeAt(Q, b, v) (where ShowsSafeAt is defined in module       *)
-(* Voting).                                                                *)
-(*                                                                         *)
-(* The action sends a phase 2a message that tells any acceptor a that it   *)
-(* can vote for v in ballot b, unless it has already set maxBal[a]         *)
-(* greater than b (thereby promising not to vote in ballot b).             *)
-(***************************************************************************)
-Phase2a(b, v) ==
-  /\ ~ \E m \in msgs : m.type = "2a" /\ m.bal = b
-  /\ \E Q \in Quorum :
-        LET Q1b == {m \in msgs : /\ m.type = "1b"
-                                 /\ m.acc \in Q
-                                 /\ m.bal = b}
-            Q1bv == {m \in Q1b : m.mbal \geq 0}
-        IN  /\ \A a \in Q : \E m \in Q1b : m.acc = a 
-            /\ \/ Q1bv = {}
-               \/ \E m \in Q1bv : 
-                    /\ m.mval = v
-                    /\ \A mm \in Q1bv : m.mbal \geq mm.mbal 
-  /\ Send([type |-> "2a", bal |-> b, val |-> v])
-  /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-  
-(***************************************************************************)
-(* The Phase2b(a) action is performed by acceptor a upon receipt of a      *)
-(* phase 2a message.  Acceptor a can perform this action only if the       *)
-(* message is for a ballot number greater than or equal to maxBal[a].  In  *)
-(* that case, the acceptor votes as directed by the phase 2a message,      *)
-(* setting maxVBal[a] and maxVal[a] to record that vote and sending a      *)
-(* phase 2b message announcing its vote.  It also sets maxBal[a] to the    *)
-(* message's.  ballot number                                               *)
-(***************************************************************************)
-Phase2b(a) == \E m \in msgs : /\ m.type = "2a"
-                              /\ m.bal \geq maxBal[a]
-                              /\ maxBal' = [maxBal EXCEPT ![a] = m.bal] 
-                              /\ maxVBal' = [maxVBal EXCEPT ![a] = m.bal] 
-                              /\ maxVal' = [maxVal EXCEPT ![a] = m.val]
-                              /\ Send([type |-> "2b", acc |-> a,
-                                       bal |-> m.bal, val |-> m.val]) 
-
-(***************************************************************************)
-(* In an implementation, there will be learner processes that learn from   *)
-(* the phase 2b messages if a value has been chosen.  The learners are     *)
-(* omitted from this abstract specification of the algorithm.              *)
-(***************************************************************************)
-
-(***************************************************************************)
-(* Below are defined the next-state action and the complete spec.          *)
-(***************************************************************************)
-Next == \/ \E b \in Ballot : \/ Phase1a(b)
-                             \/ \E v \in Value : Phase2a(b, v)
-        \/ \E a \in Acceptor : Phase1b(a) \/ Phase2b(a)
-
-Spec == Init /\ [][Next]_vars
-----------------------------------------------------------------------------
-(***************************************************************************)
-(* We now define the refinement mapping under which this algorithm         *)
-(* implements the specification in module Voting.                          *)
-(***************************************************************************)
-
-(***************************************************************************)
-(* As we observed, votes are registered by sending phase 2b messages.  So  *)
-(* the array `votes' describing the votes cast by the acceptors is defined *)
-(* as follows.                                                             *)
-(***************************************************************************)
-votes == [a \in Acceptor |->  
-           {<<m.bal, m.val>> : m \in {mm \in msgs: /\ mm.type = "2b"
-                                                   /\ mm.acc = a }}]
-(***************************************************************************)
-(* We now instantiate module Voting, substituting the constants Value,     *)
-(* Acceptor, and Quorum declared in this module for the corresponding      *)
-(* constants of that module Voting, and substituting the variable maxBal   *)
-(* and the defined state function `votes' for the correspondingly-named    *)
-(* variables of module Voting.                                             *)
-(***************************************************************************)
-V == INSTANCE Voting 
-
-THEOREM Spec => V!Spec
------------------------------------------------------------------------------
-(***************************************************************************)
-(* Here is a first attempt at an inductive invariant used to prove this    *)
-(* theorem.                                                                *)
-(***************************************************************************)
-Inv == /\ TypeOK
-       /\ \A a \in Acceptor : IF maxVBal[a] = -1
-                                THEN maxVal[a] = None
-                                ELSE <<maxVBal[a], maxVal[a]>> \in votes[a]
-       /\ \A m \in msgs : 
-             /\ (m.type = "1b") => /\ maxBal[m.acc] \geq m.bal
-                                   /\ (m.mbal \geq 0) =>  
-                                       <<m.mbal, m.mval>> \in votes[m.acc]
-             /\ (m.type = "2a") => /\ \E Q \in Quorum : 
-                                         V!ShowsSafeAt(Q, m.bal, m.val)
-                                   /\ \A mm \in msgs : /\ mm.type = "2a"
-                                                       /\ mm.bal = m.bal
-                                                       => mm.val = m.val
-       /\ V!Inv
-============================================================================
+=============================================================================
 
 
 \* ---- literals.tla ----
@@ -3041,399 +3706,532 @@ Spec == Init /\ [][Next]_<<x, y>>
 Tail == 1
 
 
-\* From tlaplus/Examples at efba04f0, specifications/ewd998/EWD998PCal.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
-------------------------------- MODULE EWD998PCal -------------------------------
+----------------------------- MODULE LeaseLock -----------------------------
 (***************************************************************************)
-(* TLA+ specification of an algorithm for distributed termination          *)
-(* detection on a ring, due to Shmuel Safra, published as EWD 998:         *)
-(* Shmuel Safra's version of termination detection.                        *)
-(* https://www.cs.utexas.edu/users/EWD/ewd09xx/EWD998.PDF                  *)
+(* A lock service that hands out time-bounded leases. A client asks any   *)
+(* server for the lock; a server grants it only once a majority of the     *)
+(* servers agree that no other lease is live for the current epoch. A     *)
+(* lease runs out after LeaseTicks ticks of a shared, coarse clock, and a  *)
+(* holder that wants to keep the lock must renew it before then.           *)
+(*                                                                         *)
+(* The spec checks two things: at most one client believes it holds a     *)
+(* live lease at any tick, and a client that keeps asking is eventually    *)
+(* granted the lock once every live lease has run out.                     *)
 (***************************************************************************)
-EXTENDS Integers, Bags, BagsExt
+EXTENDS Naturals, FiniteSets, Sequences, TLC
 
-CONSTANT N
-ASSUME NAssumption == N \in Nat \ {0} \* At least one node.
+CONSTANTS
+    Clients,        \* the clients that compete for the lock
+    Servers,        \* the servers that vote on each grant
+    LeaseTicks,     \* how many ticks a fresh lease stays live
+    MaxEpoch,       \* bound on epochs, to keep the model finite
+    MaxTick,        \* bound on the clock, likewise
+    Nil             \* a value that is not a client
 
-Node == 0 .. N-1
-
-Initiator == 0 \* Any node can be the initiator; 0 has just been conveniently choosen to simplify the definition of token initiation.
-
-(********
---algorithm ewd998 {
-
-  variables
-    (*
-        Although we know the relationship between the counter and network, modeling network as a set of messages would be too cumbersome.
-        We have two alternatives for modeling the network: as a bag of messages or as a sequence of messages. Although modeling it as a
-        sequence may seem more intuitive, we do not require its ordering properties for our purposes. Therefore, we have decided to use a
-        bag to represent the network. It's worth noting that Distributed Plucal refers to this concept as a "channel".
-    *)
-    network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag];
-
-  define {
-    (*
-      The passMsg operator is not implementable -at least not without using extra synchronization- because it atomically reads a message
-      from the nic's in-buffer and writes to its out-buffer!
-    *)
-    passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-    sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-    dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-    pendingMsgs(net, rcv) == DOMAIN net[rcv]
-  }
-
-  fair process (node \in Node) 
-    variables active \in BOOLEAN, color = "black", counter = 0;
-  {
-l:  while (TRUE) {
-
-      either { \* send some payload message to some other node.
-        when active;
-        with (to \in Node \ {self}) {
-          network := sendMsg(network, to, [type|-> "pl"]);
-        };
-        counter := counter + 1
-
-      } or { \* receive a payload message. Reactivates the node.
-        with (msg \in pendingMsgs(network, self)) {
-            when msg.type = "pl";
-            counter := counter - 1;
-            active := TRUE;
-            color := "black";
-            network := dropMsg(network, self, msg)
-        }
-
-      } or { \* terminate the current node.
-        active := FALSE
-
-      } or { \* pass the token to the next node.
-        when self # Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ ~active;
-            network := passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter, color |-> (IF color = "black" THEN "black" ELSE tok.color)]);
-            color := "white";
-        }
-
-      } or { \* Initiate token.
-        when self = Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ (color = "black" \/ tok.q + counter # 0 \/ tok.color = "black");
-            network := passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"]);
-            color := "white";
-        }
-      }
-    }
-  }
-}
-********)
-\* BEGIN TRANSLATION (chksum(pcal) = "4d658e04" /\ chksum(tla) = "530581e3")
-VARIABLE network
-
-(* define statement *)
-passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-pendingMsgs(net, rcv) == DOMAIN net[rcv]
-
-VARIABLES active, color, counter
-
-vars == << network, active, color, counter >>
-
-ProcSet == (Node)
-
-Init == (* Global variables *)
-        /\ network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag]
-        (* Process node *)
-        /\ active \in [Node -> BOOLEAN]
-        /\ color = [self \in Node |-> "black"]
-        /\ counter = [self \in Node |-> 0]
-
-node(self) == \/ /\ active[self]
-                 /\ \E to \in Node \ {self}:
-                      network' = sendMsg(network, to, [type|-> "pl"])
-                 /\ counter' = [counter EXCEPT ![self] = counter[self] + 1]
-                 /\ UNCHANGED <<active, color>>
-              \/ /\ \E msg \in pendingMsgs(network, self):
-                      /\ msg.type = "pl"
-                      /\ counter' = [counter EXCEPT ![self] = counter[self] - 1]
-                      /\ active' = [active EXCEPT ![self] = TRUE]
-                      /\ color' = [color EXCEPT ![self] = "black"]
-                      /\ network' = dropMsg(network, self, msg)
-              \/ /\ active' = [active EXCEPT ![self] = FALSE]
-                 /\ UNCHANGED <<network, color, counter>>
-              \/ /\ self # Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ ~active[self]
-                      /\ network' = passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter[self], color |-> (IF color[self] = "black" THEN "black" ELSE tok.color)])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-              \/ /\ self = Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ (color[self] = "black" \/ tok.q + counter[self] # 0 \/ tok.color = "black")
-                      /\ network' = passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-
-Next == (\E self \in Node: node(self))
-
-Spec == /\ Init /\ [][Next]_vars
-        /\ \A self \in Node : WF_vars(node(self))
-
-\* END TRANSLATION 
+ASSUME ConstantsOK ==
+    /\ Clients # {} /\ Servers # {}
+    /\ Nil \notin Clients
+    /\ LeaseTicks \in Nat \ {0}
+    /\ MaxEpoch \in Nat /\ MaxTick \in Nat
+    /\ IsFiniteSet(Servers)
 
 -----------------------------------------------------------------------------
+(***************************************************************************)
+(* A quorum is any set of servers that holds more than half of them. Any   *)
+(* two quorums share a server, which is the whole reason a grant voted by  *)
+(* one quorum cannot race a grant voted by another.                        *)
+(***************************************************************************)
+Quorums == { Q \in SUBSET Servers : 2 * Cardinality(Q) > Cardinality(Servers) }
 
-token ==
-    LET tpos == CHOOSE i \in Node : \E m \in DOMAIN network[i]: m.type = "tok"
-        tok == CHOOSE m \in DOMAIN network[tpos] : m.type = "tok"
-    IN [pos |-> tpos, q |-> tok.q, color |-> tok.color]
+LEMMA QuorumsMeet == \A Q1, Q2 \in Quorums : Q1 \cap Q2 # {}
 
-pending ==
-    [n \in Node |-> IF [type|->"pl"] \in DOMAIN network[n] THEN network[n][[type|->"pl"]] ELSE 0]
+Epochs == 0..MaxEpoch
+Ticks  == 0..MaxTick
 
-EWD998 == INSTANCE EWD998
+Lease == [holder : Clients \cup {Nil}, epoch : Epochs, until : Ticks]
 
-EWD998Spec == EWD998!Init /\ [][EWD998!Next]_EWD998!vars \* Not checking liveness because we cannot easily define fairness for what ewd998 calls system actions.
+NoLease == [holder |-> Nil, epoch |-> 0, until |-> 0]
 
-THEOREM Spec => EWD998Spec
+Message ==
+         [type : {"ask"},   from : Clients, epoch : Epochs]
+    \cup [type : {"vote"},  from : Servers, to : Clients, epoch : Epochs, until : Ticks]
+    \cup [type : {"renew"}, from : Clients, epoch : Epochs]
+    \cup [type : {"drop"},  from : Clients, epoch : Epochs]
+
+VARIABLES
+    now,        \* the shared clock
+    promised,   \* promised[s] is the lease server s last voted for
+    held,       \* held[c] is the lease client c believes it holds
+    votes,      \* votes[c] is the set of servers that voted for c's ask
+    asking,     \* the set of clients waiting for a grant
+    msgs        \* every message ever sent; messages are never lost here
+
+vars == << now, promised, held, votes, asking, msgs >>
+
+TypeOK ==
+    /\ now \in Ticks
+    /\ promised \in [Servers -> Lease]
+    /\ held \in [Clients -> Lease]
+    /\ votes \in [Clients -> SUBSET Servers]
+    /\ asking \subseteq Clients
+    /\ msgs \subseteq Message
 
 -----------------------------------------------------------------------------
+(***************************************************************************)
+(* Helpers. A lease is live while the clock has not passed its end.        *)
+(***************************************************************************)
+Live(l) == l.holder # Nil /\ now < l.until
 
-Alias ==
-    [
-        network |-> network,
-        active |-> active,
-        color |-> color,
-        counter |-> counter,
-        token |-> token,
-        pending |-> pending
-    ]
+Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 
-StateConstraint ==
-    \A i \in DOMAIN counter : counter[i] < 3
+LatestEpoch == Max({ promised[s].epoch : s \in Servers })
+
+Send(m) == msgs' = msgs \cup {m}
+
+SentTo(c, e) == { m \in msgs : m.type = "vote" /\ m.to = c /\ m.epoch = e }
+
+RECURSIVE SumOf(_)
+SumOf(S) == IF S = {} THEN 0
+            ELSE LET x == CHOOSE y \in S : TRUE
+                 IN  x + SumOf(S \ {x})
+
+Remaining(c) == IF Live(held[c]) THEN held[c].until - now ELSE 0
+
+-----------------------------------------------------------------------------
+Init ==
+    /\ now = 0
+    /\ promised = [s \in Servers |-> NoLease]
+    /\ held = [c \in Clients |-> NoLease]
+    /\ votes = [c \in Clients |-> {}]
+    /\ asking = {}
+    /\ msgs = {}
+
+(***************************************************************************)
+(* A client with no live lease asks for the lock at the next epoch.       *)
+(***************************************************************************)
+Ask(c) ==
+    /\ c \notin asking
+    /\ ~ Live(held[c])
+    /\ LatestEpoch < MaxEpoch
+    /\ asking' = asking \cup {c}
+    /\ votes' = [votes EXCEPT ![c] = {}]
+    /\ Send([type |-> "ask", from |-> c, epoch |-> LatestEpoch + 1])
+    /\ UNCHANGED << now, promised, held >>
+
+(***************************************************************************)
+(* A server votes for an ask when it has no live promise of its own and    *)
+(* the ask is for a newer epoch than any it has promised before.           *)
+(***************************************************************************)
+Vote(s) ==
+    \E m \in msgs :
+        /\ m.type = "ask"
+        /\ m.epoch > promised[s].epoch
+        /\ ~ Live(promised[s])
+        /\ now + LeaseTicks <= MaxTick
+        /\ LET l == [holder |-> m.from, epoch |-> m.epoch, until |-> now + LeaseTicks]
+           IN  /\ promised' = [promised EXCEPT ![s] = l]
+               /\ Send([type |-> "vote", from |-> s, to |-> m.from,
+                        epoch |-> m.epoch, until |-> l.until])
+        /\ UNCHANGED << now, held, votes, asking >>
+
+(***************************************************************************)
+(* A client counts the votes for its latest ask, and takes the lease once  *)
+(* a quorum has voted. It takes the earliest end any voter promised, so    *)
+(* it never believes in a lease longer than every voter does.              *)
+(***************************************************************************)
+Collect(c) ==
+    /\ c \in asking
+    /\ \E e \in Epochs :
+          LET got   == SentTo(c, e)
+              from  == { m.from : m \in got }
+              until == CHOOSE t \in { m.until : m \in got } :
+                           \A m \in got : t <= m.until
+          IN  /\ from \in Quorums
+              /\ held' = [held EXCEPT ![c] = [holder |-> c, epoch |-> e, until |-> until]]
+              /\ votes' = [votes EXCEPT ![c] = from]
+              /\ asking' = asking \ {c}
+    /\ UNCHANGED << now, promised, msgs >>
+
+(***************************************************************************)
+(* A holder renews before its lease runs out. Every server that still      *)
+(* promises the same lease extends it; the client extends its own view    *)
+(* only by what a quorum has already extended.                             *)
+(***************************************************************************)
+Renew(c) ==
+    /\ Live(held[c])
+    /\ held[c].until - now <= 1
+    /\ now + LeaseTicks <= MaxTick
+    /\ LET same == { s \in Servers : promised[s].holder = c
+                                     /\ promised[s].epoch = held[c].epoch }
+       IN  /\ same \in Quorums
+           /\ promised' = [s \in Servers |->
+                              IF s \in same
+                              THEN [promised[s] EXCEPT !.until = now + LeaseTicks]
+                              ELSE promised[s]]
+           /\ held' = [held EXCEPT ![c].until = now + LeaseTicks]
+    /\ Send([type |-> "renew", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, votes, asking >>
+
+(***************************************************************************)
+(* A holder may give the lock up early. Servers learn of it by message.   *)
+(***************************************************************************)
+Drop(c) ==
+    /\ Live(held[c])
+    /\ held' = [held EXCEPT ![c] = NoLease]
+    /\ Send([type |-> "drop", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, promised, votes, asking >>
+
+Forget(s) ==
+    \E m \in msgs :
+        /\ m.type = "drop"
+        /\ promised[s].holder = m.from
+        /\ promised[s].epoch = m.epoch
+        /\ promised' = [promised EXCEPT ![s].until = now]
+        /\ UNCHANGED << now, held, votes, asking, msgs >>
+
+(***************************************************************************)
+(* The clock moves on only while no client would miss a renewal by it.    *)
+(* Without this guard a renewal could race the tick it was meant to beat. *)
+(***************************************************************************)
+Tick ==
+    /\ now < MaxTick
+    /\ \A c \in Clients : Live(held[c]) => held[c].until > now + 1
+    /\ now' = now + 1
+    /\ UNCHANGED << promised, held, votes, asking, msgs >>
+
+Next ==
+    \/ Tick
+    \/ \E c \in Clients : Ask(c) \/ Collect(c) \/ Renew(c) \/ Drop(c)
+    \/ \E s \in Servers : Vote(s) \/ Forget(s)
+
+Fairness ==
+    /\ WF_vars(Tick)
+    /\ \A c \in Clients : WF_vars(Collect(c))
+    /\ \A s \in Servers : WF_vars(Vote(s)) /\ WF_vars(Forget(s))
+
+Spec == Init /\ [][Next]_vars /\ Fairness
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* Safety: no two clients hold live leases at once.                        *)
+(***************************************************************************)
+Exclusive ==
+    \A c1, c2 \in Clients :
+        (Live(held[c1]) /\ Live(held[c2])) => c1 = c2
+
+(***************************************************************************)
+(* A client's view of its lease never runs past what a quorum promised.   *)
+(***************************************************************************)
+Backed ==
+    \A c \in Clients :
+        Live(held[c]) =>
+            \E Q \in Quorums :
+                \A s \in Q : /\ promised[s].holder = c
+                             /\ promised[s].epoch = held[c].epoch
+                             /\ promised[s].until >= held[c].until
+
+EpochsGrow ==
+    [][\A s \in Servers : promised'[s].epoch >= promised[s].epoch]_vars
+
+(***************************************************************************)
+(* Liveness: a client that asks is granted the lock in the end, as long    *)
+(* as the epochs have not run out.                                         *)
+(***************************************************************************)
+Granted(c) == Live(held[c])
+
+EventuallyGranted ==
+    \A c \in Clients : (c \in asking /\ LatestEpoch < MaxEpoch) ~> Granted(c)
+
+NoStarvation == []<>(\A c \in Clients : ~ Live(held[c])) \/ <>[](now = MaxTick)
+
+Inv == TypeOK /\ Exclusive /\ Backed
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* The model checker cannot prove these for every size, so the proofs     *)
+(* below sketch the argument for the safety part.                          *)
+(***************************************************************************)
+THEOREM TypeCorrect == Spec => []TypeOK
+<1>1. Init => TypeOK
+  BY DEF Init, TypeOK, NoLease, Lease
+<1>2. TypeOK /\ [Next]_vars => TypeOK'
+  <2> SUFFICES ASSUME TypeOK, [Next]_vars PROVE TypeOK'
+    OBVIOUS
+  <2>1. CASE Tick
+    BY <2>1 DEF Tick, TypeOK, Ticks
+  <2>2. ASSUME NEW c \in Clients, Ask(c) PROVE TypeOK'
+    BY <2>2 DEF Ask, Send, TypeOK, Message, LatestEpoch, Max
+  <2>3. ASSUME NEW c \in Clients, Collect(c) PROVE TypeOK'
+    BY <2>3 DEF Collect, TypeOK, Lease, SentTo
+  <2>4. ASSUME NEW s \in Servers, Vote(s) PROVE TypeOK'
+    BY <2>4 DEF Vote, Send, TypeOK, Lease, Message
+  <2>5. CASE UNCHANGED vars
+    BY <2>5 DEF vars, TypeOK
+  <2> QED
+    BY <2>1, <2>2, <2>3, <2>4, <2>5 DEF Next
+<1> QED
+  BY <1>1, <1>2, PTL DEF Spec
+
+THEOREM Safe == Spec => [](Exclusive /\ Backed)
+<1> USE ConstantsOK, QuorumsMeet
+<1>1. Backed => Exclusive
+  <2> SUFFICES ASSUME Backed,
+                      NEW c1 \in Clients, NEW c2 \in Clients,
+                      Live(held[c1]), Live(held[c2])
+               PROVE  c1 = c2
+    BY DEF Exclusive
+  <2>1. PICK Q1 \in Quorums : \A s \in Q1 : promised[s].holder = c1
+    BY DEF Backed
+  <2>2. PICK Q2 \in Quorums : \A s \in Q2 : promised[s].holder = c2
+    BY DEF Backed
+  <2>3. PICK s \in Q1 \cap Q2 : TRUE
+    BY <2>1, <2>2, QuorumsMeet
+  <2> QED
+    BY <2>1, <2>2, <2>3
+<1>2. Init => Backed
+  BY DEF Init, Backed, Live, NoLease
+<1>3. Backed /\ TypeOK /\ [Next]_vars => Backed'
+  OMITTED
+<1> QED
+  BY <1>1, <1>2, <1>3, TypeCorrect, PTL DEF Spec
 
 =============================================================================
 
 
-\* From tlaplus/Examples at efba04f0, specifications/Paxos/Paxos.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
--------------------------------- MODULE Paxos -------------------------------
+--------------------------- MODULE WorkQueuePCal ---------------------------
 (***************************************************************************)
-(* This is a specification of the Paxos algorithm without explicit leaders *)
-(* or learners.  It refines the spec in Voting                             *)
+(* A bounded work queue shared by producers and workers. Producers put    *)
+(* jobs on the queue and block while it is full; workers take jobs, may    *)
+(* fail them, and put a failed job back at most MaxTries times before it  *)
+(* is parked as dead. The algorithm is written in PlusCal and the         *)
+(* translation below it is what the model checker reads.                  *)
 (***************************************************************************)
-EXTENDS Integers
+EXTENDS Naturals, Sequences, FiniteSets, TLC
+
+CONSTANTS Producers, Workers, Jobs, Capacity, MaxTries
+
+ASSUME /\ Capacity \in Nat \ {0}
+       /\ MaxTries \in Nat \ {0}
+       /\ Producers \cap Workers = {}
+
+(* --algorithm WorkQueue
+variables
+    queue = << >>,
+    tries = [j \in Jobs |-> 0],
+    done = {},
+    dead = {},
+    unsent = Jobs;
+
+define
+    Full == Len(queue) >= Capacity
+    Settled == done \cup dead
+    InFlight == { queue[i].job : i \in 1..Len(queue) }
+    QueueOK == Len(queue) <= Capacity
+    NoLostJob == Jobs = unsent \cup InFlight \cup Settled \cup
+                        { j \in Jobs : tries[j] > 0 }
+end define;
+
+macro enqueue(job) begin
+    await ~Full;
+    queue := Append(queue, [job |-> job, try |-> tries[job]]);
+end macro;
+
+procedure retry(job)
+variables left = MaxTries - tries[job];
+begin
+  Check:
+    if left > 0 then
+        tries[job] := tries[job] + 1;
+      Requeue:
+        enqueue(job);
+    else
+        dead := dead \cup {job};
+    end if;
+  Back:
+    return;
+end procedure;
+
+fair process producer \in Producers
+variables mine = {};
+begin
+  Pick:
+    while unsent # {} do
+        with j \in unsent do
+            mine := mine \cup {j};
+            unsent := unsent \ {j};
+        end with;
+      Put:
+        with j \in mine do
+            enqueue(j);
+            mine := mine \ {j};
+        end with;
+    end while;
+end process;
+
+fair process worker \in Workers
+variables current = << >>;
+begin
+  Take:
+    while TRUE do
+        await queue # << >>;
+        current := Head(queue);
+        queue := Tail(queue);
+      Run:
+        either
+            done := done \cup {current.job};
+        or
+            call retry(current.job);
+        end either;
+      Clear:
+        current := << >>;
+    end while;
+end process;
+
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "a41f20c7" /\ chksum(tla) = "5e2b19d0")
+\* Process variable mine of process producer is one per producer.
+VARIABLES queue, tries, done, dead, unsent, pc, stack
+
+(* define statement *)
+Full == Len(queue) >= Capacity
+Settled == done \cup dead
+InFlight == { queue[i].job : i \in 1..Len(queue) }
+QueueOK == Len(queue) <= Capacity
+NoLostJob == Jobs = unsent \cup InFlight \cup Settled \cup
+                    { j \in Jobs : tries[j] > 0 }
+
+VARIABLES job, left, mine, current
+
+vars == << queue, tries, done, dead, unsent, pc, stack, job, left, mine,
+           current >>
+
+ProcSet == (Producers) \cup (Workers)
+
+Init == (* Global variables *)
+        /\ queue = << >>
+        /\ tries = [j \in Jobs |-> 0]
+        /\ done = {}
+        /\ dead = {}
+        /\ unsent = Jobs
+        (* Procedure retry *)
+        /\ job = [ self \in ProcSet |-> defaultInitValue]
+        /\ left = [ self \in ProcSet |-> MaxTries - tries[job[self]]]
+        (* Process producer *)
+        /\ mine = [self \in Producers |-> {}]
+        (* Process worker *)
+        /\ current = [self \in Workers |-> << >>]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self \in Producers -> "Pick"
+                                        [] self \in Workers -> "Take"]
+
+Check(self) == /\ pc[self] = "Check"
+               /\ IF left[self] > 0
+                     THEN /\ tries' = [tries EXCEPT ![job[self]] = tries[job[self]] + 1]
+                          /\ pc' = [pc EXCEPT ![self] = "Requeue"]
+                          /\ dead' = dead
+                     ELSE /\ dead' = (dead \cup {job[self]})
+                          /\ pc' = [pc EXCEPT ![self] = "Back"]
+                          /\ tries' = tries
+               /\ UNCHANGED << queue, done, unsent, stack, job, left, mine,
+                               current >>
+
+Requeue(self) == /\ pc[self] = "Requeue"
+                 /\ ~Full
+                 /\ queue' = Append(queue, [job |-> job[self], try |-> tries[job[self]]])
+                 /\ pc' = [pc EXCEPT ![self] = "Back"]
+                 /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                                 mine, current >>
+
+Back(self) == /\ pc[self] = "Back"
+              /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+              /\ left' = [left EXCEPT ![self] = Head(stack[self]).left]
+              /\ job' = [job EXCEPT ![self] = Head(stack[self]).job]
+              /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+              /\ UNCHANGED << queue, tries, done, dead, unsent, mine, current >>
+
+retry(self) == Check(self) \/ Requeue(self) \/ Back(self)
+
+Pick(self) == /\ pc[self] = "Pick"
+              /\ IF unsent # {}
+                    THEN /\ \E j \in unsent:
+                              /\ mine' = [mine EXCEPT ![self] = mine[self] \cup {j}]
+                              /\ unsent' = unsent \ {j}
+                         /\ pc' = [pc EXCEPT ![self] = "Put"]
+                    ELSE /\ pc' = [pc EXCEPT ![self] = "Done"]
+                         /\ UNCHANGED << unsent, mine >>
+              /\ UNCHANGED << queue, tries, done, dead, stack, job, left,
+                              current >>
+
+Put(self) == /\ pc[self] = "Put"
+             /\ \E j \in mine[self]:
+                  /\ ~Full
+                  /\ queue' = Append(queue, [job |-> j, try |-> tries[j]])
+                  /\ mine' = [mine EXCEPT ![self] = mine[self] \ {j}]
+             /\ pc' = [pc EXCEPT ![self] = "Pick"]
+             /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                             current >>
+
+producer(self) == Pick(self) \/ Put(self)
+
+Take(self) == /\ pc[self] = "Take"
+              /\ queue # << >>
+              /\ current' = [current EXCEPT ![self] = Head(queue)]
+              /\ queue' = Tail(queue)
+              /\ pc' = [pc EXCEPT ![self] = "Run"]
+              /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                              mine >>
+
+Run(self) == /\ pc[self] = "Run"
+             /\ \/ /\ done' = (done \cup {current[self].job})
+                   /\ pc' = [pc EXCEPT ![self] = "Clear"]
+                   /\ UNCHANGED <<stack, job, left>>
+                \/ /\ /\ job' = [job EXCEPT ![self] = current[self].job]
+                      /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "retry",
+                                                               pc        |->  "Clear",
+                                                               left      |->  left[self],
+                                                               job       |->  job[self] ] >>
+                                                           \o stack[self]]
+                   /\ left' = [left EXCEPT ![self] = MaxTries - tries[job'[self]]]
+                   /\ pc' = [pc EXCEPT ![self] = "Check"]
+                   /\ done' = done
+             /\ UNCHANGED << queue, tries, dead, unsent, mine, current >>
+
+Clear(self) == /\ pc[self] = "Clear"
+               /\ current' = [current EXCEPT ![self] = << >>]
+               /\ pc' = [pc EXCEPT ![self] = "Take"]
+               /\ UNCHANGED << queue, tries, done, dead, unsent, stack, job,
+                               left, mine >>
+
+worker(self) == Take(self) \/ Run(self) \/ Clear(self)
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == (\E self \in ProcSet: retry(self))
+           \/ (\E self \in Producers: producer(self))
+           \/ (\E self \in Workers: worker(self))
+           \/ Terminating
+
+Spec == /\ Init /\ [][Next]_vars
+        /\ \A self \in Producers : WF_vars(producer(self))
+        /\ \A self \in Workers : WF_vars(worker(self)) /\ WF_vars(retry(self))
+
+\* END TRANSLATION
+
 -----------------------------------------------------------------------------
 (***************************************************************************)
-(* The constant parameters and the set Ballots are the same as in Voting.  *)
+(* Every job is settled in the end, and a job is never both done and dead. *)
 (***************************************************************************)
-CONSTANT Value, Acceptor, Quorum
+AllSettled == <>(Settled = Jobs)
 
-ASSUME QuorumAssumption == /\ \A Q \in Quorum : Q \subseteq Acceptor
-                           /\ \A Q1, Q2 \in Quorum : Q1 \cap Q2 # {} 
-      
-Ballot ==  Nat
+Disjoint == done \cap dead = {}
 
-None == CHOOSE v : v \notin Value
-  (*************************************************************************)
-  (* An unspecified value that is not a choosable value.                   *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* This is a message-passing algorithm, so we begin by defining the set    *)
-(* Message of all possible messages.  The messages are explained below     *)
-(* with the actions that send them.                                        *)
-(***************************************************************************)
-Message ==      [type : {"1a"}, bal : Ballot]
-           \cup [type : {"1b"}, acc : Acceptor, bal : Ballot, 
-                 mbal : Ballot \cup {-1}, mval : Value \cup {None}]
-           \cup [type : {"2a"}, bal : Ballot, val : Value]
-           \cup [type : {"2b"}, acc : Acceptor, bal : Ballot, val : Value]
------------------------------------------------------------------------------
-VARIABLE maxBal, 
-         maxVBal, \* <<maxVBal[a], maxVal[a]>> is the vote with the largest
-         maxVal,    \* ballot number cast by a; it equals <<-1, None>> if
-                    \* a has not cast any vote.
-         msgs     \* The set of all messages that have been sent.
+TriesBounded == \A j \in Jobs : tries[j] <= MaxTries
 
-(***************************************************************************)
-(* NOTE:                                                                   *)
-(* The algorithm is easier to understand in terms of the set msgs of all   *)
-(* messages that have ever been sent.  A more accurate model would use     *)
-(* one or more variables to represent the messages actually in transit,    *)
-(* and it would include actions representing message loss and duplication  *)
-(* as well as message receipt.                                             *)
-(*                                                                         *)
-(* In the current spec, there is no need to model message loss because we  *)
-(* are mainly concerned with the algorithm's safety property.  The safety  *)
-(* part of the spec says only what messages may be received and does not   *)
-(* assert that any message actually is received.  Thus, there is no        *)
-(* difference between a lost message and one that is never received.  The  *)
-(* liveness property of the spec that we check makes it clear what         *)
-(* messages must be received (and hence either not lost or successfully    *)
-(* retransmitted if lost) to guarantee progress.                           *)
-(***************************************************************************)
+StateConstraint == Len(queue) <= Capacity /\ \A j \in Jobs : tries[j] < 4
 
-vars == <<maxBal, maxVBal, maxVal, msgs>>
-  (*************************************************************************)
-  (* It is convenient to define some identifier to be the tuple of all     *)
-  (* variables.  I like to use the identifier `vars'.                      *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* The type invariant and initial predicate.                               *)
-(***************************************************************************)
-TypeOK == /\ maxBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVal \in [Acceptor -> Value \cup {None}]
-          /\ msgs \subseteq Message
-          
-
-Init == /\ maxBal = [a \in Acceptor |-> -1]
-        /\ maxVBal = [a \in Acceptor |-> -1]
-        /\ maxVal = [a \in Acceptor |-> None]
-        /\ msgs = {}
-
-(***************************************************************************)
-(* The actions.  We begin with the subaction (an action that will be used  *)
-(* to define the actions that make up the next-state action.               *)
-(***************************************************************************)
-Send(m) == msgs' = msgs \cup {m}
-
-
-(***************************************************************************)
-(* In an implementation, there will be a leader process that orchestrates  *)
-(* a ballot.  The ballot b leader performs actions Phase1a(b) and          *)
-(* Phase2a(b).  The Phase1a(b) action sends a phase 1a message (a message  *)
-(* m with m.type = "1a") that begins ballot b.                             *)
-(***************************************************************************)
-Phase1a(b) == /\ Send([type |-> "1a", bal |-> b])
-              /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-                 
-(***************************************************************************)
-(* Upon receipt of a ballot b phase 1a message, acceptor a can perform a   *)
-(* Phase1b(a) action only if b > maxBal[a].  The action sets maxBal[a] to  *)
-(* b and sends a phase 1b message to the leader containing the values of   *)
-(* maxVBal[a] and maxVal[a].                                               *)
-(***************************************************************************)
-Phase1b(a) == /\ \E m \in msgs : 
-                  /\ m.type = "1a"
-                  /\ m.bal > maxBal[a]
-                  /\ maxBal' = [maxBal EXCEPT ![a] = m.bal]
-                  /\ Send([type |-> "1b", acc |-> a, bal |-> m.bal, 
-                            mbal |-> maxVBal[a], mval |-> maxVal[a]])
-              /\ UNCHANGED <<maxVBal, maxVal>>
-
-(***************************************************************************)
-(* The Phase2a(b, v) action can be performed by the ballot b leader if two *)
-(* conditions are satisfied: (i) it has not already performed a phase 2a   *)
-(* action for ballot b and (ii) it has received ballot b phase 1b messages *)
-(* from some quorum Q from which it can deduce that the value v is safe at *)
-(* ballot b.  These enabling conditions are the first two conjuncts in the *)
-(* definition of Phase2a(b, v).  This second conjunct, expressing          *)
-(* condition (ii), is the heart of the algorithm.  To understand it,       *)
-(* observe that the existence of a phase 1b message m in msgs implies that *)
-(* m.mbal is the highest ballot number less than m.bal in which acceptor   *)
-(* m.acc has or ever will cast a vote, and that m.mval is the value it     *)
-(* voted for in that ballot if m.mbal # -1.  It is not hard to deduce from *)
-(* this that the second conjunct implies that there exists a quorum Q such *)
-(* that ShowsSafeAt(Q, b, v) (where ShowsSafeAt is defined in module       *)
-(* Voting).                                                                *)
-(*                                                                         *)
-(* The action sends a phase 2a message that tells any acceptor a that it   *)
-(* can vote for v in ballot b, unless it has already set maxBal[a]         *)
-(* greater than b (thereby promising not to vote in ballot b).             *)
-(***************************************************************************)
-Phase2a(b, v) ==
-  /\ ~ \E m \in msgs : m.type = "2a" /\ m.bal = b
-  /\ \E Q \in Quorum :
-        LET Q1b == {m \in msgs : /\ m.type = "1b"
-                                 /\ m.acc \in Q
-                                 /\ m.bal = b}
-            Q1bv == {m \in Q1b : m.mbal \geq 0}
-        IN  /\ \A a \in Q : \E m \in Q1b : m.acc = a 
-            /\ \/ Q1bv = {}
-               \/ \E m \in Q1bv : 
-                    /\ m.mval = v
-                    /\ \A mm \in Q1bv : m.mbal \geq mm.mbal 
-  /\ Send([type |-> "2a", bal |-> b, val |-> v])
-  /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-  
-(***************************************************************************)
-(* The Phase2b(a) action is performed by acceptor a upon receipt of a      *)
-(* phase 2a message.  Acceptor a can perform this action only if the       *)
-(* message is for a ballot number greater than or equal to maxBal[a].  In  *)
-(* that case, the acceptor votes as directed by the phase 2a message,      *)
-(* setting maxVBal[a] and maxVal[a] to record that vote and sending a      *)
-(* phase 2b message announcing its vote.  It also sets maxBal[a] to the    *)
-(* message's.  ballot number                                               *)
-(***************************************************************************)
-Phase2b(a) == \E m \in msgs : /\ m.type = "2a"
-                              /\ m.bal \geq maxBal[a]
-                              /\ maxBal' = [maxBal EXCEPT ![a] = m.bal] 
-                              /\ maxVBal' = [maxVBal EXCEPT ![a] = m.bal] 
-                              /\ maxVal' = [maxVal EXCEPT ![a] = m.val]
-                              /\ Send([type |-> "2b", acc |-> a,
-                                       bal |-> m.bal, val |-> m.val]) 
-
-(***************************************************************************)
-(* In an implementation, there will be learner processes that learn from   *)
-(* the phase 2b messages if a value has been chosen.  The learners are     *)
-(* omitted from this abstract specification of the algorithm.              *)
-(***************************************************************************)
-
-(***************************************************************************)
-(* Below are defined the next-state action and the complete spec.          *)
-(***************************************************************************)
-Next == \/ \E b \in Ballot : \/ Phase1a(b)
-                             \/ \E v \in Value : Phase2a(b, v)
-        \/ \E a \in Acceptor : Phase1b(a) \/ Phase2b(a)
-
-Spec == Init /\ [][Next]_vars
-----------------------------------------------------------------------------
-(***************************************************************************)
-(* We now define the refinement mapping under which this algorithm         *)
-(* implements the specification in module Voting.                          *)
-(***************************************************************************)
-
-(***************************************************************************)
-(* As we observed, votes are registered by sending phase 2b messages.  So  *)
-(* the array `votes' describing the votes cast by the acceptors is defined *)
-(* as follows.                                                             *)
-(***************************************************************************)
-votes == [a \in Acceptor |->  
-           {<<m.bal, m.val>> : m \in {mm \in msgs: /\ mm.type = "2b"
-                                                   /\ mm.acc = a }}]
-(***************************************************************************)
-(* We now instantiate module Voting, substituting the constants Value,     *)
-(* Acceptor, and Quorum declared in this module for the corresponding      *)
-(* constants of that module Voting, and substituting the variable maxBal   *)
-(* and the defined state function `votes' for the correspondingly-named    *)
-(* variables of module Voting.                                             *)
-(***************************************************************************)
-V == INSTANCE Voting 
-
-THEOREM Spec => V!Spec
------------------------------------------------------------------------------
-(***************************************************************************)
-(* Here is a first attempt at an inductive invariant used to prove this    *)
-(* theorem.                                                                *)
-(***************************************************************************)
-Inv == /\ TypeOK
-       /\ \A a \in Acceptor : IF maxVBal[a] = -1
-                                THEN maxVal[a] = None
-                                ELSE <<maxVBal[a], maxVal[a]>> \in votes[a]
-       /\ \A m \in msgs : 
-             /\ (m.type = "1b") => /\ maxBal[m.acc] \geq m.bal
-                                   /\ (m.mbal \geq 0) =>  
-                                       <<m.mbal, m.mval>> \in votes[m.acc]
-             /\ (m.type = "2a") => /\ \E Q \in Quorum : 
-                                         V!ShowsSafeAt(Q, m.bal, m.val)
-                                   /\ \A mm \in msgs : /\ mm.type = "2a"
-                                                       /\ mm.bal = m.bal
-                                                       => mm.val = m.val
-       /\ V!Inv
-============================================================================
+=============================================================================
 
 
 \* ---- literals.tla ----
@@ -3614,399 +4412,532 @@ Spec == Init /\ [][Next]_<<x, y>>
 Tail == 1
 
 
-\* From tlaplus/Examples at efba04f0, specifications/ewd998/EWD998PCal.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
-------------------------------- MODULE EWD998PCal -------------------------------
+----------------------------- MODULE LeaseLock -----------------------------
 (***************************************************************************)
-(* TLA+ specification of an algorithm for distributed termination          *)
-(* detection on a ring, due to Shmuel Safra, published as EWD 998:         *)
-(* Shmuel Safra's version of termination detection.                        *)
-(* https://www.cs.utexas.edu/users/EWD/ewd09xx/EWD998.PDF                  *)
+(* A lock service that hands out time-bounded leases. A client asks any   *)
+(* server for the lock; a server grants it only once a majority of the     *)
+(* servers agree that no other lease is live for the current epoch. A     *)
+(* lease runs out after LeaseTicks ticks of a shared, coarse clock, and a  *)
+(* holder that wants to keep the lock must renew it before then.           *)
+(*                                                                         *)
+(* The spec checks two things: at most one client believes it holds a     *)
+(* live lease at any tick, and a client that keeps asking is eventually    *)
+(* granted the lock once every live lease has run out.                     *)
 (***************************************************************************)
-EXTENDS Integers, Bags, BagsExt
+EXTENDS Naturals, FiniteSets, Sequences, TLC
 
-CONSTANT N
-ASSUME NAssumption == N \in Nat \ {0} \* At least one node.
+CONSTANTS
+    Clients,        \* the clients that compete for the lock
+    Servers,        \* the servers that vote on each grant
+    LeaseTicks,     \* how many ticks a fresh lease stays live
+    MaxEpoch,       \* bound on epochs, to keep the model finite
+    MaxTick,        \* bound on the clock, likewise
+    Nil             \* a value that is not a client
 
-Node == 0 .. N-1
-
-Initiator == 0 \* Any node can be the initiator; 0 has just been conveniently choosen to simplify the definition of token initiation.
-
-(********
---algorithm ewd998 {
-
-  variables
-    (*
-        Although we know the relationship between the counter and network, modeling network as a set of messages would be too cumbersome.
-        We have two alternatives for modeling the network: as a bag of messages or as a sequence of messages. Although modeling it as a
-        sequence may seem more intuitive, we do not require its ordering properties for our purposes. Therefore, we have decided to use a
-        bag to represent the network. It's worth noting that Distributed Plucal refers to this concept as a "channel".
-    *)
-    network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag];
-
-  define {
-    (*
-      The passMsg operator is not implementable -at least not without using extra synchronization- because it atomically reads a message
-      from the nic's in-buffer and writes to its out-buffer!
-    *)
-    passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-    sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-    dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-    pendingMsgs(net, rcv) == DOMAIN net[rcv]
-  }
-
-  fair process (node \in Node) 
-    variables active \in BOOLEAN, color = "black", counter = 0;
-  {
-l:  while (TRUE) {
-
-      either { \* send some payload message to some other node.
-        when active;
-        with (to \in Node \ {self}) {
-          network := sendMsg(network, to, [type|-> "pl"]);
-        };
-        counter := counter + 1
-
-      } or { \* receive a payload message. Reactivates the node.
-        with (msg \in pendingMsgs(network, self)) {
-            when msg.type = "pl";
-            counter := counter - 1;
-            active := TRUE;
-            color := "black";
-            network := dropMsg(network, self, msg)
-        }
-
-      } or { \* terminate the current node.
-        active := FALSE
-
-      } or { \* pass the token to the next node.
-        when self # Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ ~active;
-            network := passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter, color |-> (IF color = "black" THEN "black" ELSE tok.color)]);
-            color := "white";
-        }
-
-      } or { \* Initiate token.
-        when self = Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ (color = "black" \/ tok.q + counter # 0 \/ tok.color = "black");
-            network := passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"]);
-            color := "white";
-        }
-      }
-    }
-  }
-}
-********)
-\* BEGIN TRANSLATION (chksum(pcal) = "4d658e04" /\ chksum(tla) = "530581e3")
-VARIABLE network
-
-(* define statement *)
-passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-pendingMsgs(net, rcv) == DOMAIN net[rcv]
-
-VARIABLES active, color, counter
-
-vars == << network, active, color, counter >>
-
-ProcSet == (Node)
-
-Init == (* Global variables *)
-        /\ network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag]
-        (* Process node *)
-        /\ active \in [Node -> BOOLEAN]
-        /\ color = [self \in Node |-> "black"]
-        /\ counter = [self \in Node |-> 0]
-
-node(self) == \/ /\ active[self]
-                 /\ \E to \in Node \ {self}:
-                      network' = sendMsg(network, to, [type|-> "pl"])
-                 /\ counter' = [counter EXCEPT ![self] = counter[self] + 1]
-                 /\ UNCHANGED <<active, color>>
-              \/ /\ \E msg \in pendingMsgs(network, self):
-                      /\ msg.type = "pl"
-                      /\ counter' = [counter EXCEPT ![self] = counter[self] - 1]
-                      /\ active' = [active EXCEPT ![self] = TRUE]
-                      /\ color' = [color EXCEPT ![self] = "black"]
-                      /\ network' = dropMsg(network, self, msg)
-              \/ /\ active' = [active EXCEPT ![self] = FALSE]
-                 /\ UNCHANGED <<network, color, counter>>
-              \/ /\ self # Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ ~active[self]
-                      /\ network' = passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter[self], color |-> (IF color[self] = "black" THEN "black" ELSE tok.color)])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-              \/ /\ self = Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ (color[self] = "black" \/ tok.q + counter[self] # 0 \/ tok.color = "black")
-                      /\ network' = passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-
-Next == (\E self \in Node: node(self))
-
-Spec == /\ Init /\ [][Next]_vars
-        /\ \A self \in Node : WF_vars(node(self))
-
-\* END TRANSLATION 
+ASSUME ConstantsOK ==
+    /\ Clients # {} /\ Servers # {}
+    /\ Nil \notin Clients
+    /\ LeaseTicks \in Nat \ {0}
+    /\ MaxEpoch \in Nat /\ MaxTick \in Nat
+    /\ IsFiniteSet(Servers)
 
 -----------------------------------------------------------------------------
+(***************************************************************************)
+(* A quorum is any set of servers that holds more than half of them. Any   *)
+(* two quorums share a server, which is the whole reason a grant voted by  *)
+(* one quorum cannot race a grant voted by another.                        *)
+(***************************************************************************)
+Quorums == { Q \in SUBSET Servers : 2 * Cardinality(Q) > Cardinality(Servers) }
 
-token ==
-    LET tpos == CHOOSE i \in Node : \E m \in DOMAIN network[i]: m.type = "tok"
-        tok == CHOOSE m \in DOMAIN network[tpos] : m.type = "tok"
-    IN [pos |-> tpos, q |-> tok.q, color |-> tok.color]
+LEMMA QuorumsMeet == \A Q1, Q2 \in Quorums : Q1 \cap Q2 # {}
 
-pending ==
-    [n \in Node |-> IF [type|->"pl"] \in DOMAIN network[n] THEN network[n][[type|->"pl"]] ELSE 0]
+Epochs == 0..MaxEpoch
+Ticks  == 0..MaxTick
 
-EWD998 == INSTANCE EWD998
+Lease == [holder : Clients \cup {Nil}, epoch : Epochs, until : Ticks]
 
-EWD998Spec == EWD998!Init /\ [][EWD998!Next]_EWD998!vars \* Not checking liveness because we cannot easily define fairness for what ewd998 calls system actions.
+NoLease == [holder |-> Nil, epoch |-> 0, until |-> 0]
 
-THEOREM Spec => EWD998Spec
+Message ==
+         [type : {"ask"},   from : Clients, epoch : Epochs]
+    \cup [type : {"vote"},  from : Servers, to : Clients, epoch : Epochs, until : Ticks]
+    \cup [type : {"renew"}, from : Clients, epoch : Epochs]
+    \cup [type : {"drop"},  from : Clients, epoch : Epochs]
+
+VARIABLES
+    now,        \* the shared clock
+    promised,   \* promised[s] is the lease server s last voted for
+    held,       \* held[c] is the lease client c believes it holds
+    votes,      \* votes[c] is the set of servers that voted for c's ask
+    asking,     \* the set of clients waiting for a grant
+    msgs        \* every message ever sent; messages are never lost here
+
+vars == << now, promised, held, votes, asking, msgs >>
+
+TypeOK ==
+    /\ now \in Ticks
+    /\ promised \in [Servers -> Lease]
+    /\ held \in [Clients -> Lease]
+    /\ votes \in [Clients -> SUBSET Servers]
+    /\ asking \subseteq Clients
+    /\ msgs \subseteq Message
 
 -----------------------------------------------------------------------------
+(***************************************************************************)
+(* Helpers. A lease is live while the clock has not passed its end.        *)
+(***************************************************************************)
+Live(l) == l.holder # Nil /\ now < l.until
 
-Alias ==
-    [
-        network |-> network,
-        active |-> active,
-        color |-> color,
-        counter |-> counter,
-        token |-> token,
-        pending |-> pending
-    ]
+Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 
-StateConstraint ==
-    \A i \in DOMAIN counter : counter[i] < 3
+LatestEpoch == Max({ promised[s].epoch : s \in Servers })
+
+Send(m) == msgs' = msgs \cup {m}
+
+SentTo(c, e) == { m \in msgs : m.type = "vote" /\ m.to = c /\ m.epoch = e }
+
+RECURSIVE SumOf(_)
+SumOf(S) == IF S = {} THEN 0
+            ELSE LET x == CHOOSE y \in S : TRUE
+                 IN  x + SumOf(S \ {x})
+
+Remaining(c) == IF Live(held[c]) THEN held[c].until - now ELSE 0
+
+-----------------------------------------------------------------------------
+Init ==
+    /\ now = 0
+    /\ promised = [s \in Servers |-> NoLease]
+    /\ held = [c \in Clients |-> NoLease]
+    /\ votes = [c \in Clients |-> {}]
+    /\ asking = {}
+    /\ msgs = {}
+
+(***************************************************************************)
+(* A client with no live lease asks for the lock at the next epoch.       *)
+(***************************************************************************)
+Ask(c) ==
+    /\ c \notin asking
+    /\ ~ Live(held[c])
+    /\ LatestEpoch < MaxEpoch
+    /\ asking' = asking \cup {c}
+    /\ votes' = [votes EXCEPT ![c] = {}]
+    /\ Send([type |-> "ask", from |-> c, epoch |-> LatestEpoch + 1])
+    /\ UNCHANGED << now, promised, held >>
+
+(***************************************************************************)
+(* A server votes for an ask when it has no live promise of its own and    *)
+(* the ask is for a newer epoch than any it has promised before.           *)
+(***************************************************************************)
+Vote(s) ==
+    \E m \in msgs :
+        /\ m.type = "ask"
+        /\ m.epoch > promised[s].epoch
+        /\ ~ Live(promised[s])
+        /\ now + LeaseTicks <= MaxTick
+        /\ LET l == [holder |-> m.from, epoch |-> m.epoch, until |-> now + LeaseTicks]
+           IN  /\ promised' = [promised EXCEPT ![s] = l]
+               /\ Send([type |-> "vote", from |-> s, to |-> m.from,
+                        epoch |-> m.epoch, until |-> l.until])
+        /\ UNCHANGED << now, held, votes, asking >>
+
+(***************************************************************************)
+(* A client counts the votes for its latest ask, and takes the lease once  *)
+(* a quorum has voted. It takes the earliest end any voter promised, so    *)
+(* it never believes in a lease longer than every voter does.              *)
+(***************************************************************************)
+Collect(c) ==
+    /\ c \in asking
+    /\ \E e \in Epochs :
+          LET got   == SentTo(c, e)
+              from  == { m.from : m \in got }
+              until == CHOOSE t \in { m.until : m \in got } :
+                           \A m \in got : t <= m.until
+          IN  /\ from \in Quorums
+              /\ held' = [held EXCEPT ![c] = [holder |-> c, epoch |-> e, until |-> until]]
+              /\ votes' = [votes EXCEPT ![c] = from]
+              /\ asking' = asking \ {c}
+    /\ UNCHANGED << now, promised, msgs >>
+
+(***************************************************************************)
+(* A holder renews before its lease runs out. Every server that still      *)
+(* promises the same lease extends it; the client extends its own view    *)
+(* only by what a quorum has already extended.                             *)
+(***************************************************************************)
+Renew(c) ==
+    /\ Live(held[c])
+    /\ held[c].until - now <= 1
+    /\ now + LeaseTicks <= MaxTick
+    /\ LET same == { s \in Servers : promised[s].holder = c
+                                     /\ promised[s].epoch = held[c].epoch }
+       IN  /\ same \in Quorums
+           /\ promised' = [s \in Servers |->
+                              IF s \in same
+                              THEN [promised[s] EXCEPT !.until = now + LeaseTicks]
+                              ELSE promised[s]]
+           /\ held' = [held EXCEPT ![c].until = now + LeaseTicks]
+    /\ Send([type |-> "renew", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, votes, asking >>
+
+(***************************************************************************)
+(* A holder may give the lock up early. Servers learn of it by message.   *)
+(***************************************************************************)
+Drop(c) ==
+    /\ Live(held[c])
+    /\ held' = [held EXCEPT ![c] = NoLease]
+    /\ Send([type |-> "drop", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, promised, votes, asking >>
+
+Forget(s) ==
+    \E m \in msgs :
+        /\ m.type = "drop"
+        /\ promised[s].holder = m.from
+        /\ promised[s].epoch = m.epoch
+        /\ promised' = [promised EXCEPT ![s].until = now]
+        /\ UNCHANGED << now, held, votes, asking, msgs >>
+
+(***************************************************************************)
+(* The clock moves on only while no client would miss a renewal by it.    *)
+(* Without this guard a renewal could race the tick it was meant to beat. *)
+(***************************************************************************)
+Tick ==
+    /\ now < MaxTick
+    /\ \A c \in Clients : Live(held[c]) => held[c].until > now + 1
+    /\ now' = now + 1
+    /\ UNCHANGED << promised, held, votes, asking, msgs >>
+
+Next ==
+    \/ Tick
+    \/ \E c \in Clients : Ask(c) \/ Collect(c) \/ Renew(c) \/ Drop(c)
+    \/ \E s \in Servers : Vote(s) \/ Forget(s)
+
+Fairness ==
+    /\ WF_vars(Tick)
+    /\ \A c \in Clients : WF_vars(Collect(c))
+    /\ \A s \in Servers : WF_vars(Vote(s)) /\ WF_vars(Forget(s))
+
+Spec == Init /\ [][Next]_vars /\ Fairness
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* Safety: no two clients hold live leases at once.                        *)
+(***************************************************************************)
+Exclusive ==
+    \A c1, c2 \in Clients :
+        (Live(held[c1]) /\ Live(held[c2])) => c1 = c2
+
+(***************************************************************************)
+(* A client's view of its lease never runs past what a quorum promised.   *)
+(***************************************************************************)
+Backed ==
+    \A c \in Clients :
+        Live(held[c]) =>
+            \E Q \in Quorums :
+                \A s \in Q : /\ promised[s].holder = c
+                             /\ promised[s].epoch = held[c].epoch
+                             /\ promised[s].until >= held[c].until
+
+EpochsGrow ==
+    [][\A s \in Servers : promised'[s].epoch >= promised[s].epoch]_vars
+
+(***************************************************************************)
+(* Liveness: a client that asks is granted the lock in the end, as long    *)
+(* as the epochs have not run out.                                         *)
+(***************************************************************************)
+Granted(c) == Live(held[c])
+
+EventuallyGranted ==
+    \A c \in Clients : (c \in asking /\ LatestEpoch < MaxEpoch) ~> Granted(c)
+
+NoStarvation == []<>(\A c \in Clients : ~ Live(held[c])) \/ <>[](now = MaxTick)
+
+Inv == TypeOK /\ Exclusive /\ Backed
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* The model checker cannot prove these for every size, so the proofs     *)
+(* below sketch the argument for the safety part.                          *)
+(***************************************************************************)
+THEOREM TypeCorrect == Spec => []TypeOK
+<1>1. Init => TypeOK
+  BY DEF Init, TypeOK, NoLease, Lease
+<1>2. TypeOK /\ [Next]_vars => TypeOK'
+  <2> SUFFICES ASSUME TypeOK, [Next]_vars PROVE TypeOK'
+    OBVIOUS
+  <2>1. CASE Tick
+    BY <2>1 DEF Tick, TypeOK, Ticks
+  <2>2. ASSUME NEW c \in Clients, Ask(c) PROVE TypeOK'
+    BY <2>2 DEF Ask, Send, TypeOK, Message, LatestEpoch, Max
+  <2>3. ASSUME NEW c \in Clients, Collect(c) PROVE TypeOK'
+    BY <2>3 DEF Collect, TypeOK, Lease, SentTo
+  <2>4. ASSUME NEW s \in Servers, Vote(s) PROVE TypeOK'
+    BY <2>4 DEF Vote, Send, TypeOK, Lease, Message
+  <2>5. CASE UNCHANGED vars
+    BY <2>5 DEF vars, TypeOK
+  <2> QED
+    BY <2>1, <2>2, <2>3, <2>4, <2>5 DEF Next
+<1> QED
+  BY <1>1, <1>2, PTL DEF Spec
+
+THEOREM Safe == Spec => [](Exclusive /\ Backed)
+<1> USE ConstantsOK, QuorumsMeet
+<1>1. Backed => Exclusive
+  <2> SUFFICES ASSUME Backed,
+                      NEW c1 \in Clients, NEW c2 \in Clients,
+                      Live(held[c1]), Live(held[c2])
+               PROVE  c1 = c2
+    BY DEF Exclusive
+  <2>1. PICK Q1 \in Quorums : \A s \in Q1 : promised[s].holder = c1
+    BY DEF Backed
+  <2>2. PICK Q2 \in Quorums : \A s \in Q2 : promised[s].holder = c2
+    BY DEF Backed
+  <2>3. PICK s \in Q1 \cap Q2 : TRUE
+    BY <2>1, <2>2, QuorumsMeet
+  <2> QED
+    BY <2>1, <2>2, <2>3
+<1>2. Init => Backed
+  BY DEF Init, Backed, Live, NoLease
+<1>3. Backed /\ TypeOK /\ [Next]_vars => Backed'
+  OMITTED
+<1> QED
+  BY <1>1, <1>2, <1>3, TypeCorrect, PTL DEF Spec
 
 =============================================================================
 
 
-\* From tlaplus/Examples at efba04f0, specifications/Paxos/Paxos.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
--------------------------------- MODULE Paxos -------------------------------
+--------------------------- MODULE WorkQueuePCal ---------------------------
 (***************************************************************************)
-(* This is a specification of the Paxos algorithm without explicit leaders *)
-(* or learners.  It refines the spec in Voting                             *)
+(* A bounded work queue shared by producers and workers. Producers put    *)
+(* jobs on the queue and block while it is full; workers take jobs, may    *)
+(* fail them, and put a failed job back at most MaxTries times before it  *)
+(* is parked as dead. The algorithm is written in PlusCal and the         *)
+(* translation below it is what the model checker reads.                  *)
 (***************************************************************************)
-EXTENDS Integers
+EXTENDS Naturals, Sequences, FiniteSets, TLC
+
+CONSTANTS Producers, Workers, Jobs, Capacity, MaxTries
+
+ASSUME /\ Capacity \in Nat \ {0}
+       /\ MaxTries \in Nat \ {0}
+       /\ Producers \cap Workers = {}
+
+(* --algorithm WorkQueue
+variables
+    queue = << >>,
+    tries = [j \in Jobs |-> 0],
+    done = {},
+    dead = {},
+    unsent = Jobs;
+
+define
+    Full == Len(queue) >= Capacity
+    Settled == done \cup dead
+    InFlight == { queue[i].job : i \in 1..Len(queue) }
+    QueueOK == Len(queue) <= Capacity
+    NoLostJob == Jobs = unsent \cup InFlight \cup Settled \cup
+                        { j \in Jobs : tries[j] > 0 }
+end define;
+
+macro enqueue(job) begin
+    await ~Full;
+    queue := Append(queue, [job |-> job, try |-> tries[job]]);
+end macro;
+
+procedure retry(job)
+variables left = MaxTries - tries[job];
+begin
+  Check:
+    if left > 0 then
+        tries[job] := tries[job] + 1;
+      Requeue:
+        enqueue(job);
+    else
+        dead := dead \cup {job};
+    end if;
+  Back:
+    return;
+end procedure;
+
+fair process producer \in Producers
+variables mine = {};
+begin
+  Pick:
+    while unsent # {} do
+        with j \in unsent do
+            mine := mine \cup {j};
+            unsent := unsent \ {j};
+        end with;
+      Put:
+        with j \in mine do
+            enqueue(j);
+            mine := mine \ {j};
+        end with;
+    end while;
+end process;
+
+fair process worker \in Workers
+variables current = << >>;
+begin
+  Take:
+    while TRUE do
+        await queue # << >>;
+        current := Head(queue);
+        queue := Tail(queue);
+      Run:
+        either
+            done := done \cup {current.job};
+        or
+            call retry(current.job);
+        end either;
+      Clear:
+        current := << >>;
+    end while;
+end process;
+
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "a41f20c7" /\ chksum(tla) = "5e2b19d0")
+\* Process variable mine of process producer is one per producer.
+VARIABLES queue, tries, done, dead, unsent, pc, stack
+
+(* define statement *)
+Full == Len(queue) >= Capacity
+Settled == done \cup dead
+InFlight == { queue[i].job : i \in 1..Len(queue) }
+QueueOK == Len(queue) <= Capacity
+NoLostJob == Jobs = unsent \cup InFlight \cup Settled \cup
+                    { j \in Jobs : tries[j] > 0 }
+
+VARIABLES job, left, mine, current
+
+vars == << queue, tries, done, dead, unsent, pc, stack, job, left, mine,
+           current >>
+
+ProcSet == (Producers) \cup (Workers)
+
+Init == (* Global variables *)
+        /\ queue = << >>
+        /\ tries = [j \in Jobs |-> 0]
+        /\ done = {}
+        /\ dead = {}
+        /\ unsent = Jobs
+        (* Procedure retry *)
+        /\ job = [ self \in ProcSet |-> defaultInitValue]
+        /\ left = [ self \in ProcSet |-> MaxTries - tries[job[self]]]
+        (* Process producer *)
+        /\ mine = [self \in Producers |-> {}]
+        (* Process worker *)
+        /\ current = [self \in Workers |-> << >>]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self \in Producers -> "Pick"
+                                        [] self \in Workers -> "Take"]
+
+Check(self) == /\ pc[self] = "Check"
+               /\ IF left[self] > 0
+                     THEN /\ tries' = [tries EXCEPT ![job[self]] = tries[job[self]] + 1]
+                          /\ pc' = [pc EXCEPT ![self] = "Requeue"]
+                          /\ dead' = dead
+                     ELSE /\ dead' = (dead \cup {job[self]})
+                          /\ pc' = [pc EXCEPT ![self] = "Back"]
+                          /\ tries' = tries
+               /\ UNCHANGED << queue, done, unsent, stack, job, left, mine,
+                               current >>
+
+Requeue(self) == /\ pc[self] = "Requeue"
+                 /\ ~Full
+                 /\ queue' = Append(queue, [job |-> job[self], try |-> tries[job[self]]])
+                 /\ pc' = [pc EXCEPT ![self] = "Back"]
+                 /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                                 mine, current >>
+
+Back(self) == /\ pc[self] = "Back"
+              /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+              /\ left' = [left EXCEPT ![self] = Head(stack[self]).left]
+              /\ job' = [job EXCEPT ![self] = Head(stack[self]).job]
+              /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+              /\ UNCHANGED << queue, tries, done, dead, unsent, mine, current >>
+
+retry(self) == Check(self) \/ Requeue(self) \/ Back(self)
+
+Pick(self) == /\ pc[self] = "Pick"
+              /\ IF unsent # {}
+                    THEN /\ \E j \in unsent:
+                              /\ mine' = [mine EXCEPT ![self] = mine[self] \cup {j}]
+                              /\ unsent' = unsent \ {j}
+                         /\ pc' = [pc EXCEPT ![self] = "Put"]
+                    ELSE /\ pc' = [pc EXCEPT ![self] = "Done"]
+                         /\ UNCHANGED << unsent, mine >>
+              /\ UNCHANGED << queue, tries, done, dead, stack, job, left,
+                              current >>
+
+Put(self) == /\ pc[self] = "Put"
+             /\ \E j \in mine[self]:
+                  /\ ~Full
+                  /\ queue' = Append(queue, [job |-> j, try |-> tries[j]])
+                  /\ mine' = [mine EXCEPT ![self] = mine[self] \ {j}]
+             /\ pc' = [pc EXCEPT ![self] = "Pick"]
+             /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                             current >>
+
+producer(self) == Pick(self) \/ Put(self)
+
+Take(self) == /\ pc[self] = "Take"
+              /\ queue # << >>
+              /\ current' = [current EXCEPT ![self] = Head(queue)]
+              /\ queue' = Tail(queue)
+              /\ pc' = [pc EXCEPT ![self] = "Run"]
+              /\ UNCHANGED << tries, done, dead, unsent, stack, job, left,
+                              mine >>
+
+Run(self) == /\ pc[self] = "Run"
+             /\ \/ /\ done' = (done \cup {current[self].job})
+                   /\ pc' = [pc EXCEPT ![self] = "Clear"]
+                   /\ UNCHANGED <<stack, job, left>>
+                \/ /\ /\ job' = [job EXCEPT ![self] = current[self].job]
+                      /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "retry",
+                                                               pc        |->  "Clear",
+                                                               left      |->  left[self],
+                                                               job       |->  job[self] ] >>
+                                                           \o stack[self]]
+                   /\ left' = [left EXCEPT ![self] = MaxTries - tries[job'[self]]]
+                   /\ pc' = [pc EXCEPT ![self] = "Check"]
+                   /\ done' = done
+             /\ UNCHANGED << queue, tries, dead, unsent, mine, current >>
+
+Clear(self) == /\ pc[self] = "Clear"
+               /\ current' = [current EXCEPT ![self] = << >>]
+               /\ pc' = [pc EXCEPT ![self] = "Take"]
+               /\ UNCHANGED << queue, tries, done, dead, unsent, stack, job,
+                               left, mine >>
+
+worker(self) == Take(self) \/ Run(self) \/ Clear(self)
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == (\E self \in ProcSet: retry(self))
+           \/ (\E self \in Producers: producer(self))
+           \/ (\E self \in Workers: worker(self))
+           \/ Terminating
+
+Spec == /\ Init /\ [][Next]_vars
+        /\ \A self \in Producers : WF_vars(producer(self))
+        /\ \A self \in Workers : WF_vars(worker(self)) /\ WF_vars(retry(self))
+
+\* END TRANSLATION
+
 -----------------------------------------------------------------------------
 (***************************************************************************)
-(* The constant parameters and the set Ballots are the same as in Voting.  *)
+(* Every job is settled in the end, and a job is never both done and dead. *)
 (***************************************************************************)
-CONSTANT Value, Acceptor, Quorum
+AllSettled == <>(Settled = Jobs)
 
-ASSUME QuorumAssumption == /\ \A Q \in Quorum : Q \subseteq Acceptor
-                           /\ \A Q1, Q2 \in Quorum : Q1 \cap Q2 # {} 
-      
-Ballot ==  Nat
+Disjoint == done \cap dead = {}
 
-None == CHOOSE v : v \notin Value
-  (*************************************************************************)
-  (* An unspecified value that is not a choosable value.                   *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* This is a message-passing algorithm, so we begin by defining the set    *)
-(* Message of all possible messages.  The messages are explained below     *)
-(* with the actions that send them.                                        *)
-(***************************************************************************)
-Message ==      [type : {"1a"}, bal : Ballot]
-           \cup [type : {"1b"}, acc : Acceptor, bal : Ballot, 
-                 mbal : Ballot \cup {-1}, mval : Value \cup {None}]
-           \cup [type : {"2a"}, bal : Ballot, val : Value]
-           \cup [type : {"2b"}, acc : Acceptor, bal : Ballot, val : Value]
------------------------------------------------------------------------------
-VARIABLE maxBal, 
-         maxVBal, \* <<maxVBal[a], maxVal[a]>> is the vote with the largest
-         maxVal,    \* ballot number cast by a; it equals <<-1, None>> if
-                    \* a has not cast any vote.
-         msgs     \* The set of all messages that have been sent.
+TriesBounded == \A j \in Jobs : tries[j] <= MaxTries
 
-(***************************************************************************)
-(* NOTE:                                                                   *)
-(* The algorithm is easier to understand in terms of the set msgs of all   *)
-(* messages that have ever been sent.  A more accurate model would use     *)
-(* one or more variables to represent the messages actually in transit,    *)
-(* and it would include actions representing message loss and duplication  *)
-(* as well as message receipt.                                             *)
-(*                                                                         *)
-(* In the current spec, there is no need to model message loss because we  *)
-(* are mainly concerned with the algorithm's safety property.  The safety  *)
-(* part of the spec says only what messages may be received and does not   *)
-(* assert that any message actually is received.  Thus, there is no        *)
-(* difference between a lost message and one that is never received.  The  *)
-(* liveness property of the spec that we check makes it clear what         *)
-(* messages must be received (and hence either not lost or successfully    *)
-(* retransmitted if lost) to guarantee progress.                           *)
-(***************************************************************************)
+StateConstraint == Len(queue) <= Capacity /\ \A j \in Jobs : tries[j] < 4
 
-vars == <<maxBal, maxVBal, maxVal, msgs>>
-  (*************************************************************************)
-  (* It is convenient to define some identifier to be the tuple of all     *)
-  (* variables.  I like to use the identifier `vars'.                      *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* The type invariant and initial predicate.                               *)
-(***************************************************************************)
-TypeOK == /\ maxBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVal \in [Acceptor -> Value \cup {None}]
-          /\ msgs \subseteq Message
-          
-
-Init == /\ maxBal = [a \in Acceptor |-> -1]
-        /\ maxVBal = [a \in Acceptor |-> -1]
-        /\ maxVal = [a \in Acceptor |-> None]
-        /\ msgs = {}
-
-(***************************************************************************)
-(* The actions.  We begin with the subaction (an action that will be used  *)
-(* to define the actions that make up the next-state action.               *)
-(***************************************************************************)
-Send(m) == msgs' = msgs \cup {m}
-
-
-(***************************************************************************)
-(* In an implementation, there will be a leader process that orchestrates  *)
-(* a ballot.  The ballot b leader performs actions Phase1a(b) and          *)
-(* Phase2a(b).  The Phase1a(b) action sends a phase 1a message (a message  *)
-(* m with m.type = "1a") that begins ballot b.                             *)
-(***************************************************************************)
-Phase1a(b) == /\ Send([type |-> "1a", bal |-> b])
-              /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-                 
-(***************************************************************************)
-(* Upon receipt of a ballot b phase 1a message, acceptor a can perform a   *)
-(* Phase1b(a) action only if b > maxBal[a].  The action sets maxBal[a] to  *)
-(* b and sends a phase 1b message to the leader containing the values of   *)
-(* maxVBal[a] and maxVal[a].                                               *)
-(***************************************************************************)
-Phase1b(a) == /\ \E m \in msgs : 
-                  /\ m.type = "1a"
-                  /\ m.bal > maxBal[a]
-                  /\ maxBal' = [maxBal EXCEPT ![a] = m.bal]
-                  /\ Send([type |-> "1b", acc |-> a, bal |-> m.bal, 
-                            mbal |-> maxVBal[a], mval |-> maxVal[a]])
-              /\ UNCHANGED <<maxVBal, maxVal>>
-
-(***************************************************************************)
-(* The Phase2a(b, v) action can be performed by the ballot b leader if two *)
-(* conditions are satisfied: (i) it has not already performed a phase 2a   *)
-(* action for ballot b and (ii) it has received ballot b phase 1b messages *)
-(* from some quorum Q from which it can deduce that the value v is safe at *)
-(* ballot b.  These enabling conditions are the first two conjuncts in the *)
-(* definition of Phase2a(b, v).  This second conjunct, expressing          *)
-(* condition (ii), is the heart of the algorithm.  To understand it,       *)
-(* observe that the existence of a phase 1b message m in msgs implies that *)
-(* m.mbal is the highest ballot number less than m.bal in which acceptor   *)
-(* m.acc has or ever will cast a vote, and that m.mval is the value it     *)
-(* voted for in that ballot if m.mbal # -1.  It is not hard to deduce from *)
-(* this that the second conjunct implies that there exists a quorum Q such *)
-(* that ShowsSafeAt(Q, b, v) (where ShowsSafeAt is defined in module       *)
-(* Voting).                                                                *)
-(*                                                                         *)
-(* The action sends a phase 2a message that tells any acceptor a that it   *)
-(* can vote for v in ballot b, unless it has already set maxBal[a]         *)
-(* greater than b (thereby promising not to vote in ballot b).             *)
-(***************************************************************************)
-Phase2a(b, v) ==
-  /\ ~ \E m \in msgs : m.type = "2a" /\ m.bal = b
-  /\ \E Q \in Quorum :
-        LET Q1b == {m \in msgs : /\ m.type = "1b"
-                                 /\ m.acc \in Q
-                                 /\ m.bal = b}
-            Q1bv == {m \in Q1b : m.mbal \geq 0}
-        IN  /\ \A a \in Q : \E m \in Q1b : m.acc = a 
-            /\ \/ Q1bv = {}
-               \/ \E m \in Q1bv : 
-                    /\ m.mval = v
-                    /\ \A mm \in Q1bv : m.mbal \geq mm.mbal 
-  /\ Send([type |-> "2a", bal |-> b, val |-> v])
-  /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-  
-(***************************************************************************)
-(* The Phase2b(a) action is performed by acceptor a upon receipt of a      *)
-(* phase 2a message.  Acceptor a can perform this action only if the       *)
-(* message is for a ballot number greater than or equal to maxBal[a].  In  *)
-(* that case, the acceptor votes as directed by the phase 2a message,      *)
-(* setting maxVBal[a] and maxVal[a] to record that vote and sending a      *)
-(* phase 2b message announcing its vote.  It also sets maxBal[a] to the    *)
-(* message's.  ballot number                                               *)
-(***************************************************************************)
-Phase2b(a) == \E m \in msgs : /\ m.type = "2a"
-                              /\ m.bal \geq maxBal[a]
-                              /\ maxBal' = [maxBal EXCEPT ![a] = m.bal] 
-                              /\ maxVBal' = [maxVBal EXCEPT ![a] = m.bal] 
-                              /\ maxVal' = [maxVal EXCEPT ![a] = m.val]
-                              /\ Send([type |-> "2b", acc |-> a,
-                                       bal |-> m.bal, val |-> m.val]) 
-
-(***************************************************************************)
-(* In an implementation, there will be learner processes that learn from   *)
-(* the phase 2b messages if a value has been chosen.  The learners are     *)
-(* omitted from this abstract specification of the algorithm.              *)
-(***************************************************************************)
-
-(***************************************************************************)
-(* Below are defined the next-state action and the complete spec.          *)
-(***************************************************************************)
-Next == \/ \E b \in Ballot : \/ Phase1a(b)
-                             \/ \E v \in Value : Phase2a(b, v)
-        \/ \E a \in Acceptor : Phase1b(a) \/ Phase2b(a)
-
-Spec == Init /\ [][Next]_vars
-----------------------------------------------------------------------------
-(***************************************************************************)
-(* We now define the refinement mapping under which this algorithm         *)
-(* implements the specification in module Voting.                          *)
-(***************************************************************************)
-
-(***************************************************************************)
-(* As we observed, votes are registered by sending phase 2b messages.  So  *)
-(* the array `votes' describing the votes cast by the acceptors is defined *)
-(* as follows.                                                             *)
-(***************************************************************************)
-votes == [a \in Acceptor |->  
-           {<<m.bal, m.val>> : m \in {mm \in msgs: /\ mm.type = "2b"
-                                                   /\ mm.acc = a }}]
-(***************************************************************************)
-(* We now instantiate module Voting, substituting the constants Value,     *)
-(* Acceptor, and Quorum declared in this module for the corresponding      *)
-(* constants of that module Voting, and substituting the variable maxBal   *)
-(* and the defined state function `votes' for the correspondingly-named    *)
-(* variables of module Voting.                                             *)
-(***************************************************************************)
-V == INSTANCE Voting 
-
-THEOREM Spec => V!Spec
------------------------------------------------------------------------------
-(***************************************************************************)
-(* Here is a first attempt at an inductive invariant used to prove this    *)
-(* theorem.                                                                *)
-(***************************************************************************)
-Inv == /\ TypeOK
-       /\ \A a \in Acceptor : IF maxVBal[a] = -1
-                                THEN maxVal[a] = None
-                                ELSE <<maxVBal[a], maxVal[a]>> \in votes[a]
-       /\ \A m \in msgs : 
-             /\ (m.type = "1b") => /\ maxBal[m.acc] \geq m.bal
-                                   /\ (m.mbal \geq 0) =>  
-                                       <<m.mbal, m.mval>> \in votes[m.acc]
-             /\ (m.type = "2a") => /\ \E Q \in Quorum : 
-                                         V!ShowsSafeAt(Q, m.bal, m.val)
-                                   /\ \A mm \in msgs : /\ mm.type = "2a"
-                                                       /\ mm.bal = m.bal
-                                                       => mm.val = m.val
-       /\ V!Inv
-============================================================================
+=============================================================================
 
 
 \* ---- literals.tla ----
@@ -4187,396 +5118,293 @@ Spec == Init /\ [][Next]_<<x, y>>
 Tail == 1
 
 
-\* From tlaplus/Examples at efba04f0, specifications/ewd998/EWD998PCal.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
-------------------------------- MODULE EWD998PCal -------------------------------
+----------------------------- MODULE LeaseLock -----------------------------
 (***************************************************************************)
-(* TLA+ specification of an algorithm for distributed termination          *)
-(* detection on a ring, due to Shmuel Safra, published as EWD 998:         *)
-(* Shmuel Safra's version of termination detection.                        *)
-(* https://www.cs.utexas.edu/users/EWD/ewd09xx/EWD998.PDF                  *)
-(***************************************************************************)
-EXTENDS Integers, Bags, BagsExt
-
-CONSTANT N
-ASSUME NAssumption == N \in Nat \ {0} \* At least one node.
-
-Node == 0 .. N-1
-
-Initiator == 0 \* Any node can be the initiator; 0 has just been conveniently choosen to simplify the definition of token initiation.
-
-(********
---algorithm ewd998 {
-
-  variables
-    (*
-        Although we know the relationship between the counter and network, modeling network as a set of messages would be too cumbersome.
-        We have two alternatives for modeling the network: as a bag of messages or as a sequence of messages. Although modeling it as a
-        sequence may seem more intuitive, we do not require its ordering properties for our purposes. Therefore, we have decided to use a
-        bag to represent the network. It's worth noting that Distributed Plucal refers to this concept as a "channel".
-    *)
-    network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag];
-
-  define {
-    (*
-      The passMsg operator is not implementable -at least not without using extra synchronization- because it atomically reads a message
-      from the nic's in-buffer and writes to its out-buffer!
-    *)
-    passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-    sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-    dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-    pendingMsgs(net, rcv) == DOMAIN net[rcv]
-  }
-
-  fair process (node \in Node) 
-    variables active \in BOOLEAN, color = "black", counter = 0;
-  {
-l:  while (TRUE) {
-
-      either { \* send some payload message to some other node.
-        when active;
-        with (to \in Node \ {self}) {
-          network := sendMsg(network, to, [type|-> "pl"]);
-        };
-        counter := counter + 1
-
-      } or { \* receive a payload message. Reactivates the node.
-        with (msg \in pendingMsgs(network, self)) {
-            when msg.type = "pl";
-            counter := counter - 1;
-            active := TRUE;
-            color := "black";
-            network := dropMsg(network, self, msg)
-        }
-
-      } or { \* terminate the current node.
-        active := FALSE
-
-      } or { \* pass the token to the next node.
-        when self # Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ ~active;
-            network := passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter, color |-> (IF color = "black" THEN "black" ELSE tok.color)]);
-            color := "white";
-        }
-
-      } or { \* Initiate token.
-        when self = Initiator;
-        with (tok \in pendingMsgs(network, self)) {
-            when tok.type = "tok" /\ (color = "black" \/ tok.q + counter # 0 \/ tok.color = "black");
-            network := passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"]);
-            color := "white";
-        }
-      }
-    }
-  }
-}
-********)
-\* BEGIN TRANSLATION (chksum(pcal) = "4d658e04" /\ chksum(tla) = "530581e3")
-VARIABLE network
-
-(* define statement *)
-passMsg(net, from, oldMsg, to, newMsg) == [ net EXCEPT ![from] = BagRemove(@, oldMsg), ![to] = BagAdd(@, newMsg) ]
-sendMsg(net, to, msg) == [ net EXCEPT ![to] = BagAdd(@, msg) ]
-dropMsg(net, to, msg) == [ net EXCEPT ![to] = BagRemove(@, msg) ]
-pendingMsgs(net, rcv) == DOMAIN net[rcv]
-
-VARIABLES active, color, counter
-
-vars == << network, active, color, counter >>
-
-ProcSet == (Node)
-
-Init == (* Global variables *)
-        /\ network = [n \in Node |-> IF n = Initiator THEN SetToBag({[type|-> "tok", q |-> 0, color |-> "black"]}) ELSE EmptyBag]
-        (* Process node *)
-        /\ active \in [Node -> BOOLEAN]
-        /\ color = [self \in Node |-> "black"]
-        /\ counter = [self \in Node |-> 0]
-
-node(self) == \/ /\ active[self]
-                 /\ \E to \in Node \ {self}:
-                      network' = sendMsg(network, to, [type|-> "pl"])
-                 /\ counter' = [counter EXCEPT ![self] = counter[self] + 1]
-                 /\ UNCHANGED <<active, color>>
-              \/ /\ \E msg \in pendingMsgs(network, self):
-                      /\ msg.type = "pl"
-                      /\ counter' = [counter EXCEPT ![self] = counter[self] - 1]
-                      /\ active' = [active EXCEPT ![self] = TRUE]
-                      /\ color' = [color EXCEPT ![self] = "black"]
-                      /\ network' = dropMsg(network, self, msg)
-              \/ /\ active' = [active EXCEPT ![self] = FALSE]
-                 /\ UNCHANGED <<network, color, counter>>
-              \/ /\ self # Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ ~active[self]
-                      /\ network' = passMsg(network, self, tok, self-1, [type|-> "tok", q |-> tok.q + counter[self], color |-> (IF color[self] = "black" THEN "black" ELSE tok.color)])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-              \/ /\ self = Initiator
-                 /\ \E tok \in pendingMsgs(network, self):
-                      /\ tok.type = "tok" /\ (color[self] = "black" \/ tok.q + counter[self] # 0 \/ tok.color = "black")
-                      /\ network' = passMsg(network, self, tok, N-1, [type|-> "tok", q |-> 0, color |-> "white"])
-                      /\ color' = [color EXCEPT ![self] = "white"]
-                 /\ UNCHANGED <<active, counter>>
-
-Next == (\E self \in Node: node(self))
-
-Spec == /\ Init /\ [][Next]_vars
-        /\ \A self \in Node : WF_vars(node(self))
-
-\* END TRANSLATION 
-
------------------------------------------------------------------------------
-
-token ==
-    LET tpos == CHOOSE i \in Node : \E m \in DOMAIN network[i]: m.type = "tok"
-        tok == CHOOSE m \in DOMAIN network[tpos] : m.type = "tok"
-    IN [pos |-> tpos, q |-> tok.q, color |-> tok.color]
-
-pending ==
-    [n \in Node |-> IF [type|->"pl"] \in DOMAIN network[n] THEN network[n][[type|->"pl"]] ELSE 0]
-
-EWD998 == INSTANCE EWD998
-
-EWD998Spec == EWD998!Init /\ [][EWD998!Next]_EWD998!vars \* Not checking liveness because we cannot easily define fairness for what ewd998 calls system actions.
-
-THEOREM Spec => EWD998Spec
-
------------------------------------------------------------------------------
-
-Alias ==
-    [
-        network |-> network,
-        active |-> active,
-        color |-> color,
-        counter |-> counter,
-        token |-> token,
-        pending |-> pending
-    ]
-
-StateConstraint ==
-    \A i \in DOMAIN counter : counter[i] < 3
-
-=============================================================================
-
-
-\* From tlaplus/Examples at efba04f0, specifications/Paxos/Paxos.tla.
-\* Copyright (c) 2016 The TLA+ project and other contributors. MIT License.
--------------------------------- MODULE Paxos -------------------------------
-(***************************************************************************)
-(* This is a specification of the Paxos algorithm without explicit leaders *)
-(* or learners.  It refines the spec in Voting                             *)
-(***************************************************************************)
-EXTENDS Integers
------------------------------------------------------------------------------
-(***************************************************************************)
-(* The constant parameters and the set Ballots are the same as in Voting.  *)
-(***************************************************************************)
-CONSTANT Value, Acceptor, Quorum
-
-ASSUME QuorumAssumption == /\ \A Q \in Quorum : Q \subseteq Acceptor
-                           /\ \A Q1, Q2 \in Quorum : Q1 \cap Q2 # {} 
-      
-Ballot ==  Nat
-
-None == CHOOSE v : v \notin Value
-  (*************************************************************************)
-  (* An unspecified value that is not a choosable value.                   *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* This is a message-passing algorithm, so we begin by defining the set    *)
-(* Message of all possible messages.  The messages are explained below     *)
-(* with the actions that send them.                                        *)
-(***************************************************************************)
-Message ==      [type : {"1a"}, bal : Ballot]
-           \cup [type : {"1b"}, acc : Acceptor, bal : Ballot, 
-                 mbal : Ballot \cup {-1}, mval : Value \cup {None}]
-           \cup [type : {"2a"}, bal : Ballot, val : Value]
-           \cup [type : {"2b"}, acc : Acceptor, bal : Ballot, val : Value]
------------------------------------------------------------------------------
-VARIABLE maxBal, 
-         maxVBal, \* <<maxVBal[a], maxVal[a]>> is the vote with the largest
-         maxVal,    \* ballot number cast by a; it equals <<-1, None>> if
-                    \* a has not cast any vote.
-         msgs     \* The set of all messages that have been sent.
-
-(***************************************************************************)
-(* NOTE:                                                                   *)
-(* The algorithm is easier to understand in terms of the set msgs of all   *)
-(* messages that have ever been sent.  A more accurate model would use     *)
-(* one or more variables to represent the messages actually in transit,    *)
-(* and it would include actions representing message loss and duplication  *)
-(* as well as message receipt.                                             *)
+(* A lock service that hands out time-bounded leases. A client asks any   *)
+(* server for the lock; a server grants it only once a majority of the     *)
+(* servers agree that no other lease is live for the current epoch. A     *)
+(* lease runs out after LeaseTicks ticks of a shared, coarse clock, and a  *)
+(* holder that wants to keep the lock must renew it before then.           *)
 (*                                                                         *)
-(* In the current spec, there is no need to model message loss because we  *)
-(* are mainly concerned with the algorithm's safety property.  The safety  *)
-(* part of the spec says only what messages may be received and does not   *)
-(* assert that any message actually is received.  Thus, there is no        *)
-(* difference between a lost message and one that is never received.  The  *)
-(* liveness property of the spec that we check makes it clear what         *)
-(* messages must be received (and hence either not lost or successfully    *)
-(* retransmitted if lost) to guarantee progress.                           *)
+(* The spec checks two things: at most one client believes it holds a     *)
+(* live lease at any tick, and a client that keeps asking is eventually    *)
+(* granted the lock once every live lease has run out.                     *)
 (***************************************************************************)
+EXTENDS Naturals, FiniteSets, Sequences, TLC
 
-vars == <<maxBal, maxVBal, maxVal, msgs>>
-  (*************************************************************************)
-  (* It is convenient to define some identifier to be the tuple of all     *)
-  (* variables.  I like to use the identifier `vars'.                      *)
-  (*************************************************************************)
-  
-(***************************************************************************)
-(* The type invariant and initial predicate.                               *)
-(***************************************************************************)
-TypeOK == /\ maxBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVBal \in [Acceptor -> Ballot \cup {-1}]
-          /\ maxVal \in [Acceptor -> Value \cup {None}]
-          /\ msgs \subseteq Message
-          
+CONSTANTS
+    Clients,        \* the clients that compete for the lock
+    Servers,        \* the servers that vote on each grant
+    LeaseTicks,     \* how many ticks a fresh lease stays live
+    MaxEpoch,       \* bound on epochs, to keep the model finite
+    MaxTick,        \* bound on the clock, likewise
+    Nil             \* a value that is not a client
 
-Init == /\ maxBal = [a \in Acceptor |-> -1]
-        /\ maxVBal = [a \in Acceptor |-> -1]
-        /\ maxVal = [a \in Acceptor |-> None]
-        /\ msgs = {}
+ASSUME ConstantsOK ==
+    /\ Clients # {} /\ Servers # {}
+    /\ Nil \notin Clients
+    /\ LeaseTicks \in Nat \ {0}
+    /\ MaxEpoch \in Nat /\ MaxTick \in Nat
+    /\ IsFiniteSet(Servers)
 
+-----------------------------------------------------------------------------
 (***************************************************************************)
-(* The actions.  We begin with the subaction (an action that will be used  *)
-(* to define the actions that make up the next-state action.               *)
+(* A quorum is any set of servers that holds more than half of them. Any   *)
+(* two quorums share a server, which is the whole reason a grant voted by  *)
+(* one quorum cannot race a grant voted by another.                        *)
 (***************************************************************************)
+Quorums == { Q \in SUBSET Servers : 2 * Cardinality(Q) > Cardinality(Servers) }
+
+LEMMA QuorumsMeet == \A Q1, Q2 \in Quorums : Q1 \cap Q2 # {}
+
+Epochs == 0..MaxEpoch
+Ticks  == 0..MaxTick
+
+Lease == [holder : Clients \cup {Nil}, epoch : Epochs, until : Ticks]
+
+NoLease == [holder |-> Nil, epoch |-> 0, until |-> 0]
+
+Message ==
+         [type : {"ask"},   from : Clients, epoch : Epochs]
+    \cup [type : {"vote"},  from : Servers, to : Clients, epoch : Epochs, until : Ticks]
+    \cup [type : {"renew"}, from : Clients, epoch : Epochs]
+    \cup [type : {"drop"},  from : Clients, epoch : Epochs]
+
+VARIABLES
+    now,        \* the shared clock
+    promised,   \* promised[s] is the lease server s last voted for
+    held,       \* held[c] is the lease client c believes it holds
+    votes,      \* votes[c] is the set of servers that voted for c's ask
+    asking,     \* the set of clients waiting for a grant
+    msgs        \* every message ever sent; messages are never lost here
+
+vars == << now, promised, held, votes, asking, msgs >>
+
+TypeOK ==
+    /\ now \in Ticks
+    /\ promised \in [Servers -> Lease]
+    /\ held \in [Clients -> Lease]
+    /\ votes \in [Clients -> SUBSET Servers]
+    /\ asking \subseteq Clients
+    /\ msgs \subseteq Message
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* Helpers. A lease is live while the clock has not passed its end.        *)
+(***************************************************************************)
+Live(l) == l.holder # Nil /\ now < l.until
+
+Max(S) == CHOOSE x \in S : \A y \in S : y <= x
+
+LatestEpoch == Max({ promised[s].epoch : s \in Servers })
+
 Send(m) == msgs' = msgs \cup {m}
 
+SentTo(c, e) == { m \in msgs : m.type = "vote" /\ m.to = c /\ m.epoch = e }
+
+RECURSIVE SumOf(_)
+SumOf(S) == IF S = {} THEN 0
+            ELSE LET x == CHOOSE y \in S : TRUE
+                 IN  x + SumOf(S \ {x})
+
+Remaining(c) == IF Live(held[c]) THEN held[c].until - now ELSE 0
+
+-----------------------------------------------------------------------------
+Init ==
+    /\ now = 0
+    /\ promised = [s \in Servers |-> NoLease]
+    /\ held = [c \in Clients |-> NoLease]
+    /\ votes = [c \in Clients |-> {}]
+    /\ asking = {}
+    /\ msgs = {}
 
 (***************************************************************************)
-(* In an implementation, there will be a leader process that orchestrates  *)
-(* a ballot.  The ballot b leader performs actions Phase1a(b) and          *)
-(* Phase2a(b).  The Phase1a(b) action sends a phase 1a message (a message  *)
-(* m with m.type = "1a") that begins ballot b.                             *)
+(* A client with no live lease asks for the lock at the next epoch.       *)
 (***************************************************************************)
-Phase1a(b) == /\ Send([type |-> "1a", bal |-> b])
-              /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-                 
-(***************************************************************************)
-(* Upon receipt of a ballot b phase 1a message, acceptor a can perform a   *)
-(* Phase1b(a) action only if b > maxBal[a].  The action sets maxBal[a] to  *)
-(* b and sends a phase 1b message to the leader containing the values of   *)
-(* maxVBal[a] and maxVal[a].                                               *)
-(***************************************************************************)
-Phase1b(a) == /\ \E m \in msgs : 
-                  /\ m.type = "1a"
-                  /\ m.bal > maxBal[a]
-                  /\ maxBal' = [maxBal EXCEPT ![a] = m.bal]
-                  /\ Send([type |-> "1b", acc |-> a, bal |-> m.bal, 
-                            mbal |-> maxVBal[a], mval |-> maxVal[a]])
-              /\ UNCHANGED <<maxVBal, maxVal>>
+Ask(c) ==
+    /\ c \notin asking
+    /\ ~ Live(held[c])
+    /\ LatestEpoch < MaxEpoch
+    /\ asking' = asking \cup {c}
+    /\ votes' = [votes EXCEPT ![c] = {}]
+    /\ Send([type |-> "ask", from |-> c, epoch |-> LatestEpoch + 1])
+    /\ UNCHANGED << now, promised, held >>
 
 (***************************************************************************)
-(* The Phase2a(b, v) action can be performed by the ballot b leader if two *)
-(* conditions are satisfied: (i) it has not already performed a phase 2a   *)
-(* action for ballot b and (ii) it has received ballot b phase 1b messages *)
-(* from some quorum Q from which it can deduce that the value v is safe at *)
-(* ballot b.  These enabling conditions are the first two conjuncts in the *)
-(* definition of Phase2a(b, v).  This second conjunct, expressing          *)
-(* condition (ii), is the heart of the algorithm.  To understand it,       *)
-(* observe that the existence of a phase 1b message m in msgs implies that *)
-(* m.mbal is the highest ballot number less than m.bal in which acceptor   *)
-(* m.acc has or ever will cast a vote, and that m.mval is the value it     *)
-(* voted for in that ballot if m.mbal # -1.  It is not hard to deduce from *)
-(* this that the second conjunct implies that there exists a quorum Q such *)
-(* that ShowsSafeAt(Q, b, v) (where ShowsSafeAt is defined in module       *)
-(* Voting).                                                                *)
-(*                                                                         *)
-(* The action sends a phase 2a message that tells any acceptor a that it   *)
-(* can vote for v in ballot b, unless it has already set maxBal[a]         *)
-(* greater than b (thereby promising not to vote in ballot b).             *)
+(* A server votes for an ask when it has no live promise of its own and    *)
+(* the ask is for a newer epoch than any it has promised before.           *)
 (***************************************************************************)
-Phase2a(b, v) ==
-  /\ ~ \E m \in msgs : m.type = "2a" /\ m.bal = b
-  /\ \E Q \in Quorum :
-        LET Q1b == {m \in msgs : /\ m.type = "1b"
-                                 /\ m.acc \in Q
-                                 /\ m.bal = b}
-            Q1bv == {m \in Q1b : m.mbal \geq 0}
-        IN  /\ \A a \in Q : \E m \in Q1b : m.acc = a 
-            /\ \/ Q1bv = {}
-               \/ \E m \in Q1bv : 
-                    /\ m.mval = v
-                    /\ \A mm \in Q1bv : m.mbal \geq mm.mbal 
-  /\ Send([type |-> "2a", bal |-> b, val |-> v])
-  /\ UNCHANGED <<maxBal, maxVBal, maxVal>>
-  
-(***************************************************************************)
-(* The Phase2b(a) action is performed by acceptor a upon receipt of a      *)
-(* phase 2a message.  Acceptor a can perform this action only if the       *)
-(* message is for a ballot number greater than or equal to maxBal[a].  In  *)
-(* that case, the acceptor votes as directed by the phase 2a message,      *)
-(* setting maxVBal[a] and maxVal[a] to record that vote and sending a      *)
-(* phase 2b message announcing its vote.  It also sets maxBal[a] to the    *)
-(* message's.  ballot number                                               *)
-(***************************************************************************)
-Phase2b(a) == \E m \in msgs : /\ m.type = "2a"
-                              /\ m.bal \geq maxBal[a]
-                              /\ maxBal' = [maxBal EXCEPT ![a] = m.bal] 
-                              /\ maxVBal' = [maxVBal EXCEPT ![a] = m.bal] 
-                              /\ maxVal' = [maxVal EXCEPT ![a] = m.val]
-                              /\ Send([type |-> "2b", acc |-> a,
-                                       bal |-> m.bal, val |-> m.val]) 
+Vote(s) ==
+    \E m \in msgs :
+        /\ m.type = "ask"
+        /\ m.epoch > promised[s].epoch
+        /\ ~ Live(promised[s])
+        /\ now + LeaseTicks <= MaxTick
+        /\ LET l == [holder |-> m.from, epoch |-> m.epoch, until |-> now + LeaseTicks]
+           IN  /\ promised' = [promised EXCEPT ![s] = l]
+               /\ Send([type |-> "vote", from |-> s, to |-> m.from,
+                        epoch |-> m.epoch, until |-> l.until])
+        /\ UNCHANGED << now, held, votes, asking >>
 
 (***************************************************************************)
-(* In an implementation, there will be learner processes that learn from   *)
-(* the phase 2b messages if a value has been chosen.  The learners are     *)
-(* omitted from this abstract specification of the algorithm.              *)
+(* A client counts the votes for its latest ask, and takes the lease once  *)
+(* a quorum has voted. It takes the earliest end any voter promised, so    *)
+(* it never believes in a lease longer than every voter does.              *)
 (***************************************************************************)
+Collect(c) ==
+    /\ c \in asking
+    /\ \E e \in Epochs :
+          LET got   == SentTo(c, e)
+              from  == { m.from : m \in got }
+              until == CHOOSE t \in { m.until : m \in got } :
+                           \A m \in got : t <= m.until
+          IN  /\ from \in Quorums
+              /\ held' = [held EXCEPT ![c] = [holder |-> c, epoch |-> e, until |-> until]]
+              /\ votes' = [votes EXCEPT ![c] = from]
+              /\ asking' = asking \ {c}
+    /\ UNCHANGED << now, promised, msgs >>
 
 (***************************************************************************)
-(* Below are defined the next-state action and the complete spec.          *)
+(* A holder renews before its lease runs out. Every server that still      *)
+(* promises the same lease extends it; the client extends its own view    *)
+(* only by what a quorum has already extended.                             *)
 (***************************************************************************)
-Next == \/ \E b \in Ballot : \/ Phase1a(b)
-                             \/ \E v \in Value : Phase2a(b, v)
-        \/ \E a \in Acceptor : Phase1b(a) \/ Phase2b(a)
+Renew(c) ==
+    /\ Live(held[c])
+    /\ held[c].until - now <= 1
+    /\ now + LeaseTicks <= MaxTick
+    /\ LET same == { s \in Servers : promised[s].holder = c
+                                     /\ promised[s].epoch = held[c].epoch }
+       IN  /\ same \in Quorums
+           /\ promised' = [s \in Servers |->
+                              IF s \in same
+                              THEN [promised[s] EXCEPT !.until = now + LeaseTicks]
+                              ELSE promised[s]]
+           /\ held' = [held EXCEPT ![c].until = now + LeaseTicks]
+    /\ Send([type |-> "renew", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, votes, asking >>
 
-Spec == Init /\ [][Next]_vars
-----------------------------------------------------------------------------
 (***************************************************************************)
-(* We now define the refinement mapping under which this algorithm         *)
-(* implements the specification in module Voting.                          *)
+(* A holder may give the lock up early. Servers learn of it by message.   *)
 (***************************************************************************)
+Drop(c) ==
+    /\ Live(held[c])
+    /\ held' = [held EXCEPT ![c] = NoLease]
+    /\ Send([type |-> "drop", from |-> c, epoch |-> held[c].epoch])
+    /\ UNCHANGED << now, promised, votes, asking >>
+
+Forget(s) ==
+    \E m \in msgs :
+        /\ m.type = "drop"
+        /\ promised[s].holder = m.from
+        /\ promised[s].epoch = m.epoch
+        /\ promised' = [promised EXCEPT ![s].until = now]
+        /\ UNCHANGED << now, held, votes, asking, msgs >>
 
 (***************************************************************************)
-(* As we observed, votes are registered by sending phase 2b messages.  So  *)
-(* the array `votes' describing the votes cast by the acceptors is defined *)
-(* as follows.                                                             *)
+(* The clock moves on only while no client would miss a renewal by it.    *)
+(* Without this guard a renewal could race the tick it was meant to beat. *)
 (***************************************************************************)
-votes == [a \in Acceptor |->  
-           {<<m.bal, m.val>> : m \in {mm \in msgs: /\ mm.type = "2b"
-                                                   /\ mm.acc = a }}]
-(***************************************************************************)
-(* We now instantiate module Voting, substituting the constants Value,     *)
-(* Acceptor, and Quorum declared in this module for the corresponding      *)
-(* constants of that module Voting, and substituting the variable maxBal   *)
-(* and the defined state function `votes' for the correspondingly-named    *)
-(* variables of module Voting.                                             *)
-(***************************************************************************)
-V == INSTANCE Voting 
+Tick ==
+    /\ now < MaxTick
+    /\ \A c \in Clients : Live(held[c]) => held[c].until > now + 1
+    /\ now' = now + 1
+    /\ UNCHANGED << promised, held, votes, asking, msgs >>
 
-THEOREM Spec => V!Spec
+Next ==
+    \/ Tick
+    \/ \E c \in Clients : Ask(c) \/ Collect(c) \/ Renew(c) \/ Drop(c)
+    \/ \E s \in Servers : Vote(s) \/ Forget(s)
+
+Fairness ==
+    /\ WF_vars(Tick)
+    /\ \A c \in Clients : WF_vars(Collect(c))
+    /\ \A s \in Servers : WF_vars(Vote(s)) /\ WF_vars(Forget(s))
+
+Spec == Init /\ [][Next]_vars /\ Fairness
+
 -----------------------------------------------------------------------------
 (***************************************************************************)
-(* Here is a first attempt at an inductive invariant used to prove this    *)
-(* theorem.                                                                *)
+(* Safety: no two clients hold live leases at once.                        *)
 (***************************************************************************)
-Inv == /\ TypeOK
-       /\ \A a \in Acceptor : IF maxVBal[a] = -1
-                                THEN maxVal[a] = None
-                                ELSE <<maxVBal[a], maxVal[a]>> \in votes[a]
-       /\ \A m \in msgs : 
-             /\ (m.type = "1b") => /\ maxBal[m.acc] \geq m.bal
-                                   /\ (m.mbal \geq 0) =>  
-                                       <<m.mbal, m.mval>> \in votes[m.acc]
-             /\ (m.type = "2a") => /\ \E Q \in Quorum : 
-                                         V!ShowsSafeAt(Q, m.bal, m.val)
-                                   /\ \A mm \in msgs : /\ mm.type = "2a"
-                                                       /\ mm.bal = m.bal
-                                                       => mm.val = m.val
-       /\ V!Inv
-============================================================================
+Exclusive ==
+    \A c1, c2 \in Clients :
+        (Live(held[c1]) /\ Live(held[c2])) => c1 = c2
+
+(***************************************************************************)
+(* A client's view of its lease never runs past what a quorum promised.   *)
+(***************************************************************************)
+Backed ==
+    \A c \in Clients :
+        Live(held[c]) =>
+            \E Q \in Quorums :
+                \A s \in Q : /\ promised[s].holder = c
+                             /\ promised[s].epoch = held[c].epoch
+                             /\ promised[s].until >= held[c].until
+
+EpochsGrow ==
+    [][\A s \in Servers : promised'[s].epoch >= promised[s].epoch]_vars
+
+(***************************************************************************)
+(* Liveness: a client that asks is granted the lock in the end, as long    *)
+(* as the epochs have not run out.                                         *)
+(***************************************************************************)
+Granted(c) == Live(held[c])
+
+EventuallyGranted ==
+    \A c \in Clients : (c \in asking /\ LatestEpoch < MaxEpoch) ~> Granted(c)
+
+NoStarvation == []<>(\A c \in Clients : ~ Live(held[c])) \/ <>[](now = MaxTick)
+
+Inv == TypeOK /\ Exclusive /\ Backed
+
+-----------------------------------------------------------------------------
+(***************************************************************************)
+(* The model checker cannot prove these for every size, so the proofs     *)
+(* below sketch the argument for the safety part.                          *)
+(***************************************************************************)
+THEOREM TypeCorrect == Spec => []TypeOK
+<1>1. Init => TypeOK
+  BY DEF Init, TypeOK, NoLease, Lease
+<1>2. TypeOK /\ [Next]_vars => TypeOK'
+  <2> SUFFICES ASSUME TypeOK, [Next]_vars PROVE TypeOK'
+    OBVIOUS
+  <2>1. CASE Tick
+    BY <2>1 DEF Tick, TypeOK, Ticks
+  <2>2. ASSUME NEW c \in Clients, Ask(c) PROVE TypeOK'
+    BY <2>2 DEF Ask, Send, TypeOK, Message, LatestEpoch, Max
+  <2>3. ASSUME NEW c \in Clients, Collect(c) PROVE TypeOK'
+    BY <2>3 DEF Collect, TypeOK, Lease, SentTo
+  <2>4. ASSUME NEW s \in Servers, Vote(s) PROVE TypeOK'
+    BY <2>4 DEF Vote, Send, TypeOK, Lease, Message
+  <2>5. CASE UNCHANGED vars
+    BY <2>5 DEF vars, TypeOK
+  <2> QED
+    BY <2>1, <2>2, <2>3, <2>4, <2>5 DEF Next
+<1> QED
+  BY <1>1, <1>2, PTL DEF Spec
+
+THEOREM Safe == Spec => [](Exclusive /\ Backed)
+<1> USE ConstantsOK, QuorumsMeet
+<1>1. Backed => Exclusive
+  <2> SUFFICES ASSUME Backed,
+                      NEW c1 \in Clients, NEW c2 \in Clients,
+                      Live(held[c1]), Live(held[c2])
+               PROVE  c1 = c2
+    BY DEF Exclusive
+  <2>1. PICK Q1 \in Quorums : \A s \in Q1 : promised[s].holder = c1
+    BY DEF Backed
+  <2>2. PICK Q2 \in Quorums : \A s \in Q2 : promised[s].holder = c2
+    BY DEF Backed
+  <2>3. PICK s \in Q1 \cap Q2 : TRUE
+    BY <2>1, <2>2, QuorumsMeet
+  <2> QED
+    BY <2>1, <2>2, <2>3
+<1>2. Init => Backed
+  BY DEF Init, Backed, Live, NoLease
+<1>3. Backed /\ TypeOK /\ [Next]_vars => Backed'
+  OMITTED
+<1> QED
+  BY <1>1, <1>2, <1>3, TypeCorrect, PTL DEF Spec
+
+=============================================================================

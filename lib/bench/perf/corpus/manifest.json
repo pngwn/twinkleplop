@@ -1,5 +1,5 @@
 {
-  "corpus_hash": "92f412ce8a8fb4f8",
+  "corpus_hash": "7934cb8ff0f8582a",
   "generated_from": "bin/build-corpus.mjs",
   "entries": [
     {
@@ -1169,34 +1169,34 @@
     {
       "family": "real",
       "lang": "tla",
-      "file": "ewd998-pcal.tla",
-      "bytes": 7359,
-      "lines": 173,
-      "hash": "fca2c9b519619a51",
+      "file": "lease-lock.tla",
+      "bytes": 12587,
+      "lines": 291,
+      "hash": "974cd0698566c76b",
       "sources": [
-        "corpus/seed/tla/ewd998-pcal.tla"
+        "corpus/seed/tla/lease-lock.tla"
       ]
     },
     {
       "family": "real",
       "lang": "tla",
-      "file": "paxos.tla",
-      "bytes": 13365,
-      "lines": 220,
-      "hash": "d7e3141f131481af",
+      "file": "work-queue-pcal.tla",
+      "bytes": 8803,
+      "lines": 235,
+      "hash": "b023285c295305b6",
       "sources": [
-        "corpus/seed/tla/paxos.tla"
+        "corpus/seed/tla/work-queue-pcal.tla"
       ]
     },
     {
       "family": "real",
       "lang": "tla-cfg",
-      "file": "live-write-through-cache.cfg",
-      "bytes": 2597,
-      "lines": 61,
-      "hash": "3c0592d8eec4b213",
+      "file": "lease-lock.cfg",
+      "bytes": 2342,
+      "lines": 75,
+      "hash": "c59897ee4875b333",
       "sources": [
-        "corpus/seed/tla-cfg/live-write-through-cache.cfg"
+        "corpus/seed/tla-cfg/lease-lock.cfg"
       ]
     },
     {
@@ -1528,9 +1528,9 @@
       "family": "scale",
       "lang": "tla",
       "file": "tla.tla",
-      "bytes": 204542,
-      "lines": 4583,
-      "hash": "9138d6db3d9e42e7",
+      "bytes": 201065,
+      "lines": 5411,
+      "hash": "bf030467072897aa",
       "sources": [
         "3 distinct sources cycled to ~200k"
       ]
@@ -1539,9 +1539,9 @@
       "family": "scale",
       "lang": "tla-cfg",
       "file": "tla-cfg.cfg",
-      "bytes": 200198,
-      "lines": 5655,
-      "hash": "553dd64bf30fb64b",
+      "bytes": 200174,
+      "lines": 6938,
+      "hash": "cef0382e0368c97f",
       "sources": [
         "2 distinct sources cycled to ~200k"
       ]
@@ -2364,22 +2364,22 @@
       "family": "sized",
       "lang": "tla",
       "file": "tla.large.tla",
-      "bytes": 107057,
-      "lines": 2471,
-      "hash": "caf776ff15d8b8d7",
+      "bytes": 97111,
+      "lines": 2710,
+      "hash": "2b153155c48ab7e2",
       "sources": [
-        "large tier, target ~100KB, 16 unit(s) cycled from 4 distinct source(s)"
+        "large tier, target ~100KB, 15 unit(s) cycled from 4 distinct source(s)"
       ]
     },
     {
       "family": "sized",
       "lang": "tla",
       "file": "tla.medium.tla",
-      "bytes": 13374,
-      "lines": 395,
-      "hash": "92b0b5661e29b415",
+      "bytes": 5993,
+      "lines": 220,
+      "hash": "a294ce923b69bd17",
       "sources": [
-        "medium tier, target ~10KB, 3 unit(s) cycled from 4 distinct source(s)"
+        "medium tier, target ~10KB, 2 unit(s) cycled from 4 distinct source(s)"
       ]
     },
     {
@@ -2397,22 +2397,22 @@
       "family": "sized",
       "lang": "tla-cfg",
       "file": "tla-cfg.large.cfg",
-      "bytes": 101753,
-      "lines": 3136,
-      "hash": "93f96967c6683e28",
+      "bytes": 102133,
+      "lines": 3751,
+      "hash": "861bb4e94e344780",
       "sources": [
-        "large tier, target ~100KB, 79 unit(s) cycled from 3 distinct source(s)"
+        "large tier, target ~100KB, 84 unit(s) cycled from 3 distinct source(s)"
       ]
     },
     {
       "family": "sized",
       "lang": "tla-cfg",
       "file": "tla-cfg.medium.cfg",
-      "bytes": 9079,
-      "lines": 296,
-      "hash": "66b21f6976bc1c21",
+      "bytes": 10933,
+      "lines": 401,
+      "hash": "b6d732b148f355ee",
       "sources": [
-        "medium tier, target ~10KB, 8 unit(s) cycled from 3 distinct source(s)"
+        "medium tier, target ~10KB, 9 unit(s) cycled from 3 distinct source(s)"
       ]
     },
     {
