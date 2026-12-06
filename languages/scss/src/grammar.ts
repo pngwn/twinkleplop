@@ -36,8 +36,8 @@
  *   - `true` and `false` are booleans, `null` a constant, `and`, `or` and
  *     `not` keywords, as are `!default`, `!global`, `!important` and
  *     `!optional`
- *   - `url(` with contents a url may hold reads as one string, as dart-sass's
- *     _tryUrlContents reads it, else as a function call
+ *   - `url(`, in any case, with contents a url may hold reads as one string,
+ *     as dart-sass's _tryUrlContents reads it, else as a function call
  *   - strings end at their quote or the line end, escapes are CSS's
  *
  * at-rules
@@ -249,7 +249,10 @@ const STRINGS = [
   match("'", TOKENS.string, enter("string_single")),
 ];
 const INTERPOLATION = match("#{", TOKENS.punctuation, enter("interpolation"));
-const URL = on("url(", enter("url_probe"));
+// `url` in any case, as dart-sass reads it
+const URL_NAMES = ["url", "urL", "uRl", "uRL", "Url", "UrL", "URl", "URL"];
+const URL_OPENERS = URL_NAMES.map((name) => `${name}(`);
+const URL = on(URL_OPENERS, enter("url_probe"));
 const NUMBERS = [
   match(DIGIT, TOKENS.number, enter("number")),
   match(DECIMALS, TOKENS.number, enter("number")),
@@ -484,7 +487,7 @@ const statement_url = (
   // a url in the interpolation makes the url one
   [`${name}_interpolation`]: probe("property", [
     on("}", goto(`${name}_interpolation_end`)),
-    on("url(", goto("statement_url_body_interpolation")),
+    on(URL_OPENERS, goto("statement_url_body_interpolation")),
     on('"', goto(`${name}_interpolation_double_open`)),
     on("'", goto(`${name}_interpolation_single_open`)),
   ]),
@@ -610,7 +613,7 @@ export default define_grammar({
     // after the colon: space or a comment makes a declaration, an identifier
     // or `#{` with no space before it leaves it to the first `{`, `;` or `}`
     statement_colon: probe("property", [
-      on("url(", goto("statement_url_start")),
+      on(URL_OPENERS, goto("statement_url_start")),
       on(["_", LETTER, NON_ASCII, "\\"], goto("statement_value_word")),
       on("#{", goto("statement_value_interpolation")),
       on("-", enter("statement_colon_dash")),
@@ -624,7 +627,7 @@ export default define_grammar({
     // an escape starts a word, as in the value state
     statement_value: probe("property", [
       ...VALUE_LOOK_AHEAD,
-      on("url(", goto("statement_url_start")),
+      on(URL_OPENERS, goto("statement_url_start")),
       on("#", goto("statement_value_hash")),
       on(["$", "!", "\\", ...NAME], goto("statement_value_word")),
     ]),
@@ -914,7 +917,7 @@ export default define_grammar({
     // there, and a url holding one reads as a url
     url_probe_interpolation: probe("url_literal", [
       on("}", goto("url_probe_interpolation_end")),
-      on("url(", enter("url_literal")),
+      on(URL_OPENERS, enter("url_literal")),
       on('"', goto("url_probe_interpolation_double_open")),
       on("'", goto("url_probe_interpolation_single_open")),
     ]),
@@ -928,7 +931,7 @@ export default define_grammar({
     ]),
     url_literal: {
       rules: [
-        match("url", TOKENS.function),
+        match(URL_NAMES, TOKENS.function),
         match("(", TOKENS.punctuation, goto("url_body")),
         fallback(leave()),
       ],
