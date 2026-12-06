@@ -4628,36 +4628,45 @@ export function reclassify(
     let current = result;
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i];
-      if (step.batch !== null) {
-        current = flush_claim_batch(input, current, step.batch);
-        continue;
-      }
-      const fn = step.fn!;
-      const prior_frames = current.frames;
-      const prior_token_len = current.tokens.length;
-      current = fn(input, current);
-      // auto-carry frames across non-claiming reclassifiers that only
-      // rewrite type ids (token count unchanged). reclassifiers that splice
-      // tokens MUST explicitly drop frames by returning a result with
-      // `frames: undefined` -- otherwise their output would carry stale
-      // frame indices. the length-equality heuristic catches the common case
-      // (mutate-in-place) without burdening every reclassifier with an
-      // explicit `frames: result.frames` pass-through.
-      if (
-        current.frames === undefined &&
-        prior_frames !== undefined &&
-        current.tokens.length === prior_token_len
-      ) {
-        current = {
-          tokens: current.tokens,
-          token_types: current.token_types,
-          overlays: current.overlays,
-          frames: prior_frames,
-        };
+      // a pass may move stable_end back, one that leaves it out keeps it
+      if (current.stable_end !== undefined) {
+        const stable_end = current.stable_end;
+        current = run_step(input, current, step);
+        if (current.stable_end === undefined) current = { ...current, stable_end };
+      } else {
+        current = run_step(input, current, step);
       }
     }
     return current;
   };
+}
+
+function run_step(input: string, current: TokenizeResult, step: PipelineStep): TokenizeResult {
+  if (step.batch !== null) return flush_claim_batch(input, current, step.batch);
+  const fn = step.fn!;
+  const prior_frames = current.frames;
+  const prior_token_len = current.tokens.length;
+  const next = fn(input, current);
+  // auto-carry frames across non-claiming reclassifiers that only
+  // rewrite type ids (token count unchanged). reclassifiers that splice
+  // tokens MUST explicitly drop frames by returning a result with
+  // `frames: undefined` -- otherwise their output would carry stale
+  // frame indices. the length-equality heuristic catches the common case
+  // (mutate-in-place) without burdening every reclassifier with an
+  // explicit `frames: result.frames` pass-through.
+  if (
+    next.frames === undefined &&
+    prior_frames !== undefined &&
+    next.tokens.length === prior_token_len
+  ) {
+    return {
+      tokens: next.tokens,
+      token_types: next.token_types,
+      overlays: next.overlays,
+      frames: prior_frames,
+    };
+  }
+  return next;
 }
 
 // run every claim-producer in `batch` against the same base `current`,
@@ -4854,6 +4863,9 @@ export function create_language(
         base.token_types = clear.token_types;
       }
       const result = run(input, base);
+      if (stable_end !== undefined && result.stable_end !== undefined) {
+        stable_end = Math.min(stable_end, result.stable_end);
+      }
       if (downgrade !== null) apply_downgrade(result.tokens, downgrade);
       if (annotation_extractor !== null) {
         const overlays = annotation_extractor(input, result, open, comment_cut);

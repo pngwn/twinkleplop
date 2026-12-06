@@ -1,7 +1,7 @@
 import { describe, it, expect, test } from "vitest";
 import { tokenize } from "@twinkleplop/core";
 import { verify } from "@twinkleplop/core/compile";
-import { grammar, raw_grammar } from "./index.js";
+import { grammar, raw_grammar, tokenize as make_language } from "./index.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -347,6 +347,10 @@ describe("quotes end where they should", () => {
     get_tokens(input)
       .filter((token) => token.start >= cut)
       .map((token) => [token.type, token.match]);
+  const titles = (input: string) =>
+    get_tokens(input)
+      .filter((token) => token.type === "url_title")
+      .map((token) => token.match);
 
   it.each([
     ["<p>{'oops", "}</p>"],
@@ -437,6 +441,20 @@ describe("quotes end where they should", () => {
     }
   });
 
+  it.each([["[a](/u "], ["[a]: /u "]])("a title after %j may run over a line break", (head) => {
+    for (const quote of ['"', "'"]) {
+      expect(titles(`${head}${quote}t\nx${quote} after`)).toEqual([`${quote}t\nx${quote}`]);
+    }
+  });
+
+  it.each([['- [a](/u "t\n  u") after'], ['[a](/u "t\r\n \tu") after'], ['[a]: /u "t\n   u"']])(
+    "a title whose next line starts with spaces is one url_title (%j)",
+    (input) => {
+      const start = input.indexOf('"');
+      expect(titles(input)).toEqual([input.slice(start, input.lastIndexOf('"') + 1)]);
+    },
+  );
+
   it.each([[':a[b](c="oops'], [":a[b](c='oops"], ['::a[b](c="oops']])(
     "an unclosed directive value in %s ends at the line break",
     (head) => {
@@ -447,4 +465,534 @@ describe("quotes end where they should", () => {
       }
     },
   );
+
+  it.each([["[a](/u "], ["[a]: /u "], ["> [a](/u "]])(
+    "a `>` after 4 or more columns of indent stays title text after %j",
+    (head) => {
+      for (const eol of ["\n", "\r\n"]) {
+        const quote = head.startsWith(">") ? ">" : "";
+        for (const indent of ["    ", "\t", "  \t", "       ", `${quote}     `, `${quote}\t\t`]) {
+          const input = `${head}"t${eol}${indent}> u") after`;
+          const last = input.lastIndexOf(">");
+          expect(
+            get_tokens(input).find((token) => token.start <= last && last < token.end)?.type,
+          ).toBe("url_title");
+          const close = input.lastIndexOf('"') + 1;
+          expect(get_tokens(input).find((token) => token.end === close)?.type).toBe("url_title");
+        }
+      }
+    },
+  );
+
+  it.each([
+    ['> [a](/u "t\n> u") after'],
+    ['> x [a](/u "t\r\n> u") after'],
+    ['> - [a](/u "t\n>   u") after'],
+    ['> 1. [a](/u "t\n>    u") after'],
+    ['> *[a](/u "t\n> u")* after'],
+    ['> [^1]: [a](/u "t\n> u") after'],
+    ['> a\n[a](/u "t\n> u") after'],
+    ['> - a\n[a](/u "t\n> u") after'],
+    ['> a\\\n[a](/u "t\n> u") after'],
+    ['> para\n    lazy\n[a](/u "t\n> u") after'],
+    ['- > [a](/u "t\n  > u") after'],
+    ['1. > see [a](/u "t\n   > u") after'],
+  ])(
+    "a title in a block quote goes on past the next line's `>`, in a list item or a lazy line (%j)",
+    (input) => {
+      const eol = input.includes("\r\n") ? "\r\n" : "\n";
+      expect(titles(input).join("")).toBe(`"t${eol}u"`);
+      const close = input.lastIndexOf(")");
+      expect(get_tokens(input).find((token) => token.start === close)?.type).toBe("url_link");
+    },
+  );
+
+  it.each([
+    ['> [a](/u "t\n===\nx") after'],
+    ["> [a](/u 't\n==\nx') after"],
+    ['> [a](/u "t\n--\nx") after'],
+    ['- [a](/u "t\n--\nx") after'],
+    ["1. [a](/u 't\n=\nx') after"],
+    ['> > [a](/u "t\n  ==\nx") after'],
+    ['> a\n[b](/u "t\n==\nx") after'],
+    ['> [d]: /u "t\n===\nx"'],
+  ])(
+    "in a block quote or list item, a lazy line that would be a setext underline does not end a title (%j)",
+    (input) => {
+      const quote = input.includes("'") ? "'" : '"';
+      const start = input.indexOf(quote);
+      const end = input.lastIndexOf(quote) + 1;
+      expect(titles(input).join("")).toBe(input.slice(start, end));
+    },
+  );
+
+  it.each([
+    ['> [a](/u "t\n1234567890. x\nz") *b*'],
+    ['- [a](/u "t\n1234567890) x\nz") *b*'],
+    ['1234567890. [a](/u "t\n*\nz") *b*'],
+    ['x\n2. [a](/u "t\n*\nz") *b*'],
+    ['x\n2) [a](/u "t\n+\nz") *b*'],
+    ['x\n10. y\n[a](/u "t\n*\nz") *b*'],
+    ['[^1]: see [a](/u "t\n===\nz") *b*'],
+    ['[^1]: see [a](/u "t\n--\nz") *b*'],
+  ])(
+    "a title goes on over a line after a ten digit marker, an ordered item from 2 after text, or a footnote definition (%j)",
+    (input) => {
+      const close = input.lastIndexOf(")");
+      const list = get_tokens(input);
+      expect(list.filter((token) => token.type === "url_title").at(-1)?.end).toBe(close);
+      expect(list.find((token) => token.start === close)?.type).toBe("url_link");
+      expect(from(input, close + 2)).toEqual(from("*b*", 0));
+    },
+  );
+
+  it.each([
+    ['[a](/u\r"t") after', '"t"'],
+    ['[a](/u \r"t") after', '"t"'],
+    ["[a](\r/u) after", ""],
+  ])("a lone cr in a link destination does not end the link (%j)", (input, title) => {
+    expect(titles(input).join("")).toBe(title);
+    const close = input.lastIndexOf(")");
+    expect(get_tokens(input).find((token) => token.start === close)?.type).toBe("url_link");
+  });
+
+  it("a lone cr in a link definition's destination may come before its title", () => {
+    expect(titles('[d]: /u\r"t"').join("")).toBe('"t"');
+  });
+
+  it("a link definition's title in a block quote goes on past the next line's `>`", () => {
+    expect(titles('> [a]: /u "t\n> u"').join("")).toBe('"t\nu"');
+  });
+
+  it.each([["| [a](/u "], ["| x | ![a](/u "]])(
+    "a `|` line may be a paragraph, so a title after %j runs on and stops at a blank line",
+    (head) => {
+      for (const eol of ["\n", "\r\n"]) {
+        const next = "next _b_";
+        const input = `${head}"t |${eol}| u |${eol}${eol}${next}`;
+        expect(titles(input).join("")).toBe(`"t |${eol}| u |`);
+        expect(from(input, input.length - next.length)).toEqual(pairs(next));
+      }
+    },
+  );
+
+  it("a title in a heading ends at the line break, a heading is one line", () => {
+    const next = 'more" _b_';
+    const input = `# [a](/u "t\n${next}`;
+    expect(titles(input)).toEqual(['"t']);
+    expect(from(input, input.length - next.length)).toEqual(pairs(next));
+  });
+
+  it.each([["\n\n"], ["\r\n\r\n"], ["\n \t\n"], ["\n>\n"]])(
+    "an unclosed title stops at a blank line (%j)",
+    (gap) => {
+      for (const head of ["[a](/u ", "[a]: /u "]) {
+        const next = "next _b_";
+        const input = `${head}"t\nx${gap}${next}`;
+        expect(titles(input)).toEqual(['"t\nx']);
+        expect(from(input, input.length - next.length)).toEqual(pairs(next));
+      }
+    },
+  );
+
+  // mdsvex blocks and script or style tags start a block, which ends the
+  // paragraph and the title in it
+  it.each([["{#if x}"], ["{:else}"], ["{/if}"], ["::note"], ["<script>"], ["<style>"]])(
+    "an unclosed title stops at a line that starts with %j",
+    (start) => {
+      for (const head of ["[a](/u ", "> [a](/u ", '[a](/u"x" ', "[a]: /u "]) {
+        for (const eol of ["\n", "\r\n"]) {
+          const next = `${start}${eol}*e*`;
+          const input = `${head}"t${eol}x${eol}${next}`;
+          expect(titles(input), input).toEqual([`"t${eol}x`]);
+          expect(from(input, input.length - next.length), input).toEqual(pairs(next));
+        }
+      }
+    },
+  );
+
+  it.each([
+    ["[a](http://x/it's) after", "http://x/it's"],
+    ['[a](/u"t") after', '/u"t"'],
+    ['[a]("t") after', '"t"'],
+    ['[a]( "t") after', '"t"'],
+    ["[a](/u(t)) after", "/u(t"],
+    ["[a]: http://x/it's", "http://x/it's"],
+    ['[a]: /u"t"', '/u"t"'],
+  ])("a quote or paren that cannot start a title is url text (%j)", (input, url) => {
+    expect(titles(input)).toEqual([]);
+    expect(
+      get_tokens(input)
+        .filter((token) => token.type === "url")
+        .map((token) => token.match)
+        .join("")
+        .trim(),
+    ).toBe(url);
+  });
+
+  it.each([
+    ['[a](/u "t") after', '"t"'],
+    ["[a](/u (t)) after", "(t)"],
+    ["[a](/u (a \\) b)) after", "(a \\) b)"],
+    ["[a]: /u (t)", "(t)"],
+  ])("a title after a space in %j is url_title", (input, title) => {
+    expect(titles(input).join("")).toBe(title);
+  });
+
+  it.each([
+    ["[a](/u (t\nx)) after"],
+    ["[a](/u\t(t\nx)) after"],
+    ["[a](/u (t\r\nx)) after"],
+    ["[a](/u (t\nx\n\nnext _b_"],
+    ["[a](/u (t\n===\nx))"],
+    ["> [a](/u (t\n*\nx))"],
+    ["- [a](/u (t\n> x\nx))"],
+    ["  [a](/u (t\n===\nx))"],
+    ["[a]: /u (t\nx)"],
+  ])("a paren title that does not close on its line is url text, as before (%j)", (input) => {
+    expect(titles(input)).toEqual([]);
+    const line = input.search(/\r?\n|$/);
+    const head = get_tokens(input).filter((token) => token.start < line && token.type === "url");
+    expect(head.map((token) => token.match).join("")).toContain("(t");
+    // the lines after it read as they do after a link with no title
+    const plain = input.replace(" (t", "").replace("\t(t", "");
+    const cut = input.slice(line).length;
+    expect(from(input, input.length - cut)).toEqual(from(plain, plain.length - cut));
+  });
+
+  it.each([
+    ["# h"],
+    ["## h"],
+    ["```js"],
+    ["~~~"],
+    ["- item"],
+    ["* item"],
+    ["+ item"],
+    ["1. item"],
+    ["---"],
+    ["- - -"],
+    ["***"],
+    ["* * *"],
+    ["___"],
+    ["-"],
+    ["  # h"],
+    ["> # h"],
+    ["> - item"],
+    ["** *"],
+    ["-- -"],
+    ["_ _ _"],
+  ])("a title ends before a line that starts a block (%j)", (line) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const head = line.startsWith(">") ? '> [a](/u "t' : '[a](/u "t';
+      const input = `${head}${eol}${line}${eol}"`;
+      expect(titles(input)).toEqual(['"t']);
+    }
+  });
+
+  it.each([
+    ["#hashtag"],
+    ["####### seven"],
+    ["```a`b"],
+    ["-x"],
+    ["--x"],
+    ["**bold**"],
+    ["*"],
+    ["+"],
+    ["2. item"],
+    ["1."],
+    ["__x"],
+    ["=x"],
+    ["    # code"],
+    ["\t- code"],
+    ["> text"],
+    ["__"],
+    ["**"],
+    ["-- x"],
+    ["* "],
+  ])("a title goes on over a line that does not start a block (%j)", (line) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const input = `[a](/u "t${eol}${line}${eol}u") after`;
+      const close = input.lastIndexOf(")");
+      expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+      expect(titles(input).join("").endsWith('u"')).toBe(true);
+    }
+  });
+
+  it.each([
+    ['[a](/u "t" x) after', "x) after"],
+    ["[a](/u (t)\r\r## h", "## h"],
+    ["[a](/u 't'x) after", "x) after"],
+  ])("after a closed title only spaces and the `)` belong to the link (%j)", (input, rest) => {
+    const cut = input.length - rest.length;
+    expect(get_tokens(input).filter((token) => token.end > cut && /url/.test(token.type))).toEqual(
+      [],
+    );
+  });
+  it.each([
+    ["[](' '\n>'", ["'"]],
+    ['[](" "\n> x\ny"', ['"']],
+    ['[](" "\n===\nx"', ['"']],
+    ["> [](' '\n*\nx'", ["'"]],
+    ["> [](' '\n2. y\nx'", ["'"]],
+    ['[a]: it\'s "t\n> x"', ['"t']],
+    ["[a](/u'x 't\n- - -\ny'", ["'t"]],
+    ['[](" "\n<p>\nx"', ['"']],
+    ["[](' '\n<!-- c -->", ["'"]],
+  ])(
+    "a title after a destination that holds a quote ends at a line that may end its paragraph (%j)",
+    (input, expected) => {
+      expect(titles(input)).toEqual(expected);
+    },
+  );
+
+  it.each([['[a](/u "t\n*\nx")'], ['[a](/u "t\n===\nx")'], ['> [a](/u "t\n> u")']])(
+    "a title after a destination with no quote goes on over a line that may be lazy, as before (%j)",
+    (input) => {
+      const close = input.lastIndexOf(")");
+      expect(get_tokens(input).find((token) => token.start === close)?.type).toBe("url_link");
+    },
+  );
+
+  it.each([["#"], ["###"]])("a title ends before a `#` line at the end of input (%j)", (line) => {
+    expect(titles(`[a](/u "t\n${line}`)).toEqual(['"t']);
+  });
+
+  it.each(
+    ["#", "##", "###", "####", "#####", "######"].flatMap((hashes) =>
+      [
+        `${hashes} h\r[a](/u "t\rz") *b*`,
+        `${hashes} h\r[a](/u 't\rz') *b*`,
+        `${hashes} h\rx\r[a](/u "t\rz") *b*`,
+        `${hashes} h\r> [a](/u 't\rz') *b*`,
+        `${hashes} h\r- [a](/u "t\rz") *b*`,
+        `${hashes} h\r[a](<u v> "t\rz") *b*`,
+      ].map((input) => [input]),
+    ),
+  )(
+    "a title after a heading in a file with lone cr line ends goes on over a cr, as before (%j)",
+    (input) => {
+      const close = input.lastIndexOf(")");
+      expect(titles(input).join("")).toBe(/["']t\rz["']/.exec(input)?.[0]);
+      expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+      expect(get_tokens(input).find((t) => t.start === input.lastIndexOf("b"))?.type).toBe("bold");
+    },
+  );
+  it.each([
+    ['[a](<u "x"> "t") after', '"t"'],
+    ['[a](<u)> "t") after', '"t"'],
+    ["[a](<u (x)> (t)) after", "(t)"],
+    ['[a]: <u "x"> "t"', '"t"'],
+    ['# [a](<u "x"> "t") after', '"t"'],
+  ])("an angle bracket destination may hold spaces, quotes and parens (%j)", (input, title) => {
+    expect(titles(input).join("")).toBe(title);
+  });
+
+  it.each([
+    ['[a](<u "x" _e_', "_e_"],
+    ["[a](<u) _e_", "_e_"],
+    ["[a](<b)c> _e_", "_e_"],
+    ["[a](<b)c>\n_e_", "_e_"],
+  ])("an angle bracket that does not close on its line reads as before (%j)", (input, rest) => {
+    expect(from(input, input.length - rest.length)).toEqual(pairs(rest));
+  });
+  it.each([
+    ["[a](<u>"],
+    ["[a](<u v>"],
+    ["[a](<u> "],
+    ["[a](<u"],
+    ['[a](< "t'],
+    ["[a](<u) x"],
+    ["[a](/u (t"],
+    ["[a](/u ( t"],
+    ["# [a](<u v>"],
+    ["# [a](/u (t"],
+    ["*[a](<u v>"],
+    ["*[a](/u (t"],
+    ["> [a](<u v>"],
+    ["- [a](/u (t"],
+    ["[r]: <u>"],
+    ["[r]: <u v"],
+    ["[r]: <u> "],
+    ["[r]: /u (t"],
+    ["[r]: <u> (t"],
+  ])(
+    "a `<` or `(` in a destination at the end of input reads as at the end of its line (%j)",
+    (input) => {
+      expect(pairs(input)).toEqual(pairs(`${input}\n`));
+    },
+  );
+
+  it.each([
+    ['# h\r[b](/u "t\nz")\n'],
+    ["## h\r[b](/u 't\r\nz')\n"],
+    ['# *a\r[b](/u "t\nz")*\n'],
+    ['# **a\r[b](/u "t\nz")**\n'],
+    ['# ~~a\r[b](/u "t\nz")~~\n'],
+    ['# *a\rb* [c](/u "t\nz")\n'],
+    ['# [a\rb](/u "t\nz")\n'],
+    ['# [a](/u\r"t\nz")\n'],
+    ['# [a](\r/u "t\nz")\n'],
+    ['# [a](/u "t\rx\nz")\n'],
+    ['# h x\r[b](/u "t\nz")\n'],
+    ['# h_x\r[b](/u "t\nz")\n'],
+    ['# h\r> [b](/u "t\nz")\n'],
+    ['# h\r[b](<u> "t\nz")\n'],
+    ['# h\r![b](/u "t\nz")\n'],
+  ])("a title after a lone cr in a heading goes on over a line break, as before (%j)", (input) => {
+    const tokens = get_tokens(input);
+    const type_at = (at: number) => tokens.find((t) => t.start <= at && at < t.end)?.type ?? "";
+    const open = input.search(/["']t/);
+    const close = input.lastIndexOf(input[open]);
+    for (let at = open; at <= close; at++) {
+      if (input[at] !== "\n" && input[at] !== "\r") expect(type_at(at)).toMatch(/url_title/);
+    }
+    expect(type_at(input.lastIndexOf(")"))).toMatch(/url_link/);
+  });
+
+  it.each([["# \r\nq *b*"], ["# \nq *b*"], ["### \r\nq *b*"]])(
+    "an empty heading ends at its line break (%j)",
+    (input) => {
+      expect(from(input, input.indexOf("q"))).toEqual(pairs("q *b*"));
+    },
+  );
+});
+
+describe("emphasis of the same kind nests in emphasis (#220)", () => {
+  const language = make_language();
+  // "e" marks a char with an emphasis class, "." one without
+  const emphasis = (input: string) => {
+    const result = language(input);
+    const marks = [...input].map(() => ".");
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (/\b(italic|bold|strike)\b/.test(result.token_types[result.tokens[i]])) {
+        marks.fill("e", result.tokens[i + 1], result.tokens[i + 2]);
+      }
+    }
+    return marks.join("");
+  };
+
+  it.each([
+    ["*a **b** c*", "eeeeeeeeeee"],
+    ["_a __b__ c_", "eeeeeeeeeee"],
+    ["_a ~b~ c_", "eeeeeeeee"],
+    ["_a *b* c_", "eeeeeeeee"],
+    ["*a _b_ c*", "eeeeeeeee"],
+  ])("emphasis keeps its style past a closed inner one (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+
+  it.each([
+    ['*a [b](/u "t\nz") [*c*](/v) d*', "eeeeeeeeeeeeeeeeeeeeeeeeeeeee"],
+    ['**see [d](/u "t\nz") and *it***', "eeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],
+    ['*[](u "\n")*q**', "eeeeeeeeeeeeee"],
+    ['*a [d](/u "t\nz") x *c* y* end', "eeeeeeeeeeeeeeeeeeeeeeeee...."],
+    ['*a [d](/u "t\nz") _c_*', "eeeeeeeeeeeeeeeeeeeee"],
+  ])("emphasis after a title over two lines keeps its style (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+
+  it.each([
+    ["**_本_z**__", "eeeeeeee.."],
+    ["_*~a_~*", "eeeee.."],
+    ["**_~~_a**_~~", "eeeeeeeee..."],
+    ["**x***~~***~~", "eeeeeeeee...."],
+    ["**_*) _**_*", "eeeeeeeee.."],
+    ["***`c`****_****_", "eeeeeeeeeeee...."],
+    ["_\\*~本_~", "eeeeee."],
+    ["**_a__a**__", "eeeeeeeee.."],
+    ["__*_*a__*", "eeeeeeee."],
+    ["*_*本_**_*", "eeeeeeee."],
+    ["*_a\r*_**_*", "eeeeeeeee."],
+  ])("runs the grammar pairs where commonmark does not read as before (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+
+  const types = (input: string) => {
+    const result = language(input);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      out.push(result.token_types[result.tokens[i]]);
+    }
+    return out;
+  };
+
+  it.each([
+    [
+      "[![<b>](]()",
+      [
+        "link_text",
+        "link_text",
+        "punctuation",
+        "tag_name",
+        "punctuation",
+        "",
+        "url_link",
+        "url",
+        "url_link",
+      ],
+    ],
+    [
+      "_*[*<v>]()*_",
+      [
+        "italic",
+        "italic bold",
+        "italic bold link_text",
+        "italic bold link_text",
+        "italic punctuation",
+        "italic tag_name",
+        "italic punctuation",
+        "italic bold",
+        "italic",
+      ],
+    ],
+    ["_[~<b>]()_~", ["italic", "italic link_text", "italic link_text", "italic", ""]],
+  ])("html in link text inside emphasis reads as before (%j)", (input, expected) => {
+    expect(types(input)).toEqual(expected);
+  });
+
+  it.each([
+    ["*[](u '\n')[*]()*", "eeeeeeeeeeeeeee."],
+    ["___*[](u '\n')~~a_*~~___", "eeeeeeeeeeeeeeeeeeeee.."],
+    ["___*[](u '')~~a_*~~___", "eeeeeeeeeeeeeeeeeeee.."],
+    ["*~~_*\r\n&amp;,&amp;本_*b _***", "e..e.eeeeeeeeeeeeeeeeee...."],
+    ["<x-y>~~**__\n_**!b c._b c___", ".......eeee.e..eeeeeeeee..."],
+    [
+      "_*[x1www.a.b<b>]()\t*_b*~~')*____\r\n***__~~~,",
+      "eeeeeeeeeeeeeeeeeeeeeee..ee.......ee.......",
+    ],
+    [
+      '**x [*foo* bar][]  [*foo* bar]: /url "title"  y**',
+      "eeeeeeeee........ee.eeeeeeeeeeeeeeeeeeeeeeeeeee..",
+    ],
+    ['*[*a*](a"b(<b>\\\\() x)* c', "eeee..............eee..."],
+    ['*[*a*](  " <b>")* c', "eeee..............."],
+    ["*[*a*]({x})* c", "eeee.........."],
+    ['# **b [*a*](/u "t\nz")** c', "..eeeeeee................"],
+    ['######\t**b [*a*](/u\t" "\r\n)** _a_', ".......eeeeeee.........eee...eee"],
+  ])("runs that do not surely pair close down the open style as before (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+
+  it.each([
+    ["*a 「*b*」 c*", "eeeeeeeeeee"],
+    ["*a\u00a0*b* c*", "eeeeeeeee"],
+  ])("a run reads unicode punctuation and whitespace around it (%j)", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+});
+
+// a cr before a line feed is part of the line break, not url text
+describe("a crlf ends a link destination or title as an lf does", () => {
+  const read = (input: string) =>
+    get_tokens(input).map((token) => [token.type, token.match.replace(/\r\n/g, "\n")]);
+  it.each([
+    ['[a](u "t\nx\n\nc'],
+    ['[a](u "t\n\n# c'],
+    ["[a](u\nc"],
+    ["[a](u \nc"],
+    ['[a]: u "t\n\nc'],
+    ['> [a](u "t\n> x\n\nc'],
+  ])("%j", (input) => {
+    expect(read(input.replace(/\n/g, "\r\n"))).toEqual(read(input));
+  });
 });

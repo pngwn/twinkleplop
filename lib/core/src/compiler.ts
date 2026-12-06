@@ -306,6 +306,13 @@ export function compile(grammar: Grammar): CompiledGrammar {
     if (state_id === undefined) {
       throw new Error(`State ${name} not found in state_map`);
     }
+    // a rule index is 8 bits in the tables and in the tokenizer's failed-probe key,
+    // where 255 stands for the any fallback
+    if ((state.rules?.length ?? 0) > 255) {
+      throw new Error(
+        `Grammar "${grammar_label}": state "${name}" has ${state.rules!.length} rules (max 255).`,
+      );
+    }
 
     // check if this state has mode: "probe"
     if (state.mode === "probe") {
