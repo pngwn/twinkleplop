@@ -325,7 +325,7 @@ const reserved_names_pass = rewrite_types([...reserved_name_rules, ...generator_
   trivia: ["comment"],
 });
 export const classify_reserved_names: Reclassifier = (input, result) =>
-  contextual_names(input, reserved_names_pass(input, result));
+  reserved_names_pass(input, result);
 
 // Words that are keywords only in some places, and names elsewhere. Each is a
 // name before a closer, a `,`, a `;`, a `.`, an `=`, `=>` or another operator,
@@ -333,9 +333,11 @@ export const classify_reserved_names: Reclassifier = (input, result) =>
 // punctuation chars and the operators listed with it, which may follow it as a
 // keyword: `async (x) =>`, `let [a] =`, `x as (A | B)`, `x as | A`,
 // `readonly { a: 1 }[]`, `constructor(public ...a)`, `import type {`. In
-// tsx a `<` that opens an element is punctuation: `for (x of <A />)`. A
-// method named so in a class body or an object was read above. Before any
-// other token it stays a keyword
+// tsx a `<` that opens an element is punctuation: `for (x of <A />)`. A name
+// before `(` is a call or a method, as the grammar reads `of(1)`. Before any
+// other token it stays a keyword. This runs before the frame tracker, so a
+// statement flag or block marker armed by one of these words (`type` for an
+// alias, `module` for a block) is armed only by the keyword
 const MEMBER_MODIFIER = { punct: "[#{", ops: ["..."] };
 const TYPE_OPERAND = { punct: "([{<|&", ops: ["<", "-", "|", "&"] };
 const NONE = { punct: "", ops: [] as string[] };
@@ -350,6 +352,7 @@ const first_operator = (input: string, start: number, end: number): string => {
   }
   return input.charAt(start);
 };
+type ContextualWord = { word: string; punct: string; ops: string[] };
 const CONTEXTUAL_KEYWORDS: ReadonlyMap<string, { punct: string; ops: string[] }> = new Map(
   Object.entries({
     async: { punct: "([#<", ops: ["*", "<"] },
@@ -382,6 +385,23 @@ const CONTEXTUAL_KEYWORDS: ReadonlyMap<string, { punct: string; ops: string[] }>
     accessor: MEMBER_MODIFIER,
   }),
 );
+// the words by their first char, so a keyword token is matched in place
+// without slicing its text
+const CONTEXTUAL_BY_FIRST: readonly (readonly ContextualWord[] | undefined)[] = (() => {
+  const by_first: ContextualWord[][] = [];
+  for (const [word, rule] of CONTEXTUAL_KEYWORDS) {
+    (by_first[word.charCodeAt(0)] ??= []).push({ word, ...rule });
+  }
+  return by_first;
+})();
+const contextual_word = (input: string, start: number, end: number): ContextualWord | undefined => {
+  const words = CONTEXTUAL_BY_FIRST[input.charCodeAt(start)];
+  if (words === undefined) return undefined;
+  for (const entry of words) {
+    if (entry.word.length === end - start && input.startsWith(entry.word, start)) return entry;
+  }
+  return undefined;
+};
 
 // `as` and `satisfies` after a line break never join the expression before
 // them, so after a finished expression they are names: `x = y\nas\nT`. They
@@ -452,16 +472,16 @@ function contextual_names(input: string, result: TokenizeResult): TokenizeResult
   };
   const n = tokens.length / 3;
   let identifier_id = -1;
+  let function_id = -1;
   // the open brackets before token `walked`, kept only as far as an `as` after a line break needs
   const open: number[] = [];
   let walked = 0;
   for (let i = 0; i < n; i++) {
     if (tokens[i * 3] !== keyword_id) continue;
-    const text = input.slice(tokens[i * 3 + 1], tokens[i * 3 + 2]);
-    const word = CONTEXTUAL_KEYWORDS.get(text);
+    const word = contextual_word(input, tokens[i * 3 + 1], tokens[i * 3 + 2]);
     if (word === undefined) continue;
     let own_line = false;
-    if (SAME_LINE_OPERATORS.has(text)) {
+    if (SAME_LINE_OPERATORS.has(word.word)) {
       const p = prev_non_comment(tokens, comment_id, i);
       if (
         p >= 0 &&
@@ -483,6 +503,7 @@ function contextual_names(input: string, result: TokenizeResult): TokenizeResult
     }
     let j = i + 1;
     while (j < n && tokens[j * 3] === comment_id) j++;
+    let call = false;
     if (j < n && !own_line) {
       const t = tokens[j * 3];
       if (t !== punctuation_id && t !== operator_id) continue;
@@ -490,18 +511,27 @@ function contextual_names(input: string, result: TokenizeResult): TokenizeResult
       if (t === punctuation_id && word.punct.includes(input.charAt(s))) continue;
       if (t === operator_id && word.ops.includes(first_operator(input, s, tokens[j * 3 + 2])))
         continue;
+      call = t === punctuation_id && input.charCodeAt(s) === 40;
     }
-    if (identifier_id < 0) {
-      identifier_id = token_types.indexOf("identifier");
-      if (identifier_id < 0) {
-        identifier_id = token_types.length;
-        token_types.push("identifier");
-      }
+    if (call) {
+      if (function_id < 0) function_id = type_id(token_types, "function");
+      tokens[i * 3] = function_id;
+    } else {
+      if (identifier_id < 0) identifier_id = type_id(token_types, "identifier");
+      tokens[i * 3] = identifier_id;
     }
-    tokens[i * 3] = identifier_id;
   }
   return result;
 }
+
+const type_id = (token_types: string[], name: string): number => {
+  const id = token_types.indexOf(name);
+  if (id >= 0) return id;
+  token_types.push(name);
+  return token_types.length - 1;
+};
+
+export const classify_contextual_names: Reclassifier = contextual_names;
 
 export const claim_property_scope: ClaimingReclassifier = rewrite_types(property_scope_rules, {
   trivia: ["comment"],
@@ -1650,6 +1680,8 @@ export const reclassifiers: LanguagePipeline = [
   // scope-aware data reads from `result.frames`. languages that reuse
   // claim_property_scope (TS, TSX, Svelte) must include js_frame_track in
   // their own pipelines too.
+  // before the frame tracker, so it reads only the keywords that stay
+  always(classify_contextual_names, "shape"),
   always(js_frame_track, "type_claim"),
   // correctness, not enrichment: a reserved word in a name position is
   // wrong at any fidelity. a barrier, so the claim batch below sees the

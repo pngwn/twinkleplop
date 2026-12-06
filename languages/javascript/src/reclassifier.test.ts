@@ -1236,7 +1236,7 @@ describe("JavaScript keywords and names around a regex", () => {
     ["class A { async *g() {} }", "async", "keyword"],
     ["class A { async [k]() {} }", "async", "keyword"],
     ["class A { async #m() {} }", "async", "keyword"],
-    ["{ { static(a); } }", "static", "identifier"],
+    ["{ { static(a); } }", "static", "function"],
     ["f(a, static);", "static", "identifier"],
     ["class A { static { } }", "static", "keyword"],
     ["class A { static [k] = 1; }", "static", "keyword"],

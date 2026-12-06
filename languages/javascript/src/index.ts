@@ -5,6 +5,7 @@ import { default as raw_grammar } from "./grammar.js";
 import {
   claim_property_scope,
   class_name_promoter,
+  classify_contextual_names,
   classify_reserved_names,
   function_variable_rules,
   js_frame_spec,
@@ -55,6 +56,7 @@ export {
   reclassifiers,
   claim_property_scope,
   class_name_promoter,
+  classify_contextual_names,
   classify_reserved_names,
   function_variable_rules,
   js_frame_spec,
