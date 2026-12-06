@@ -338,11 +338,11 @@ const STATEMENTS = [
   ...AT_RULES,
   match("$", TOKENS.variable, enter("variable_name")),
   match("--", TOKENS.css_variable, enter("custom_name")),
-  on(
-    [".", "#", "&", "%", ":", "[", "*", ">", "+", "~", "|", ",", "\\", DIGIT],
-    enter("selector_probe"),
-  ),
+  on(["&", "%", "[", ">", "+", "~", "|", ",", "\\", DIGIT], enter("selector_probe")),
 ];
+// what may start a selector, or a declaration with a property hack before
+// its name in a block
+const HACKS = ["*", ".", "#", ":"];
 
 // the statement look-ahead's url, as url_probe reads it: `)`, `{` and `}` end
 // a url, and a quote, `$`, `(` or `#` makes a call, as does a space before
@@ -392,6 +392,7 @@ export default define_grammar({
         // a closer with nothing open is punctuation
         match(["}", ")", "]"], TOKENS.punctuation),
         ...STATEMENTS,
+        on(HACKS, enter("selector_probe")),
         on("#{", enter("selector_probe")),
         on(["-", ...START], enter("stylesheet_name")),
       ],
@@ -409,6 +410,7 @@ export default define_grammar({
       rules: [
         ...STATEMENTS,
         match("}", TOKENS.punctuation, leave()),
+        on(HACKS, enter("statement_hack")),
         on("#{", enter("statement_interpolation")),
         on(["-", ...START], enter("statement_name")),
       ],
@@ -418,6 +420,25 @@ export default define_grammar({
     // the statement look-ahead, a declaration or a selector
     // -----------------------------------------------------------------
     selector_probe: probe("selector", [fallback(enter("selector"))]),
+    // `*`, `.`, `#` or `:` and a name after it, with spaces and comments
+    // between them, is a declaration as a name is, as dart-sass's
+    // _lookingAtPotentialPropertyHack reads it
+    statement_hack: probe("selector", [
+      on(SPACE),
+      on("/*", goto("statement_hack_comment")),
+      on("//", goto("statement_hack_line")),
+      on(["_", LETTER, NON_ASCII, "\\"], goto("statement_name")),
+      on("#{", goto("statement_interpolation")),
+      on("-", enter("statement_hack_dash")),
+      fallback(enter("selector")),
+    ]),
+    statement_hack_dash: probe("selector", [
+      on(["-", "_", LETTER, NON_ASCII, "\\"], goto("statement_name")),
+      on("#{", goto("statement_interpolation")),
+      fallback(enter("selector")),
+    ]),
+    statement_hack_comment: probe("selector", [on("*/", goto("statement_hack"))]),
+    statement_hack_line: probe("selector", [on(LINE_END, goto("statement_hack"))]),
     statement_name: probe("selector", [
       on(NAME),
       on(ESCAPE_PAIRS),
@@ -537,7 +558,15 @@ export default define_grammar({
     // -----------------------------------------------------------------
     // declarations
     // -----------------------------------------------------------------
-    property: declared_name(TOKENS.property, "property_gap"),
+    // a property hack's sign styles as part of the name
+    property: {
+      rules: [
+        match([...NAME, "*", ".", "#"], TOKENS.property),
+        INTERPOLATION,
+        escape(TOKENS.property),
+        fallback(goto("property_gap")),
+      ],
+    },
     property_gap: gap("value"),
     variable_name: {
       rules: [
