@@ -817,8 +817,10 @@ describe("linear time", () => {
     plus_cal_comment_in_line_comment: "(* --algorithm a { x \\* (* c *) *)\n",
     plus_cal_bound_closes: "(* --algorithm a { x := \\E y, \\*)\n(* --algorithm a { PICK *)\n",
     plus_cal_field_closes: "(* --algorithm a { x := [a |-> 1, \\*)\n(* --algorithm a { [ *)\n",
-    plus_cal_star_closes: "(* --algorithm a { x := 1^*)\n(* --algorithm a { <1>*)\n(* --algorithm a { <*>*)\n",
-    plus_cal_module_name_closes: "(* --algorithm a { EXTENDS A, \\*)\n(* --algorithm a { INSTANCE \\*)\n",
+    plus_cal_star_closes:
+      "(* --algorithm a { x := 1^*)\n(* --algorithm a { <1>*)\n(* --algorithm a { <*>*)\n",
+    plus_cal_module_name_closes:
+      "(* --algorithm a { EXTENDS A, \\*)\n(* --algorithm a { INSTANCE \\*)\n",
     paren_namespaces: "I(x)!Op F(x)!1 G(x)!__ H(x) (* c *) !_a ",
     footer_parens: "f(x\n====\n",
     footer_brackets: "f[x ==== ",

@@ -441,8 +441,10 @@ const expression = (p: Context): GrammarRule[] => [
   match("[", TOKENS.punctuation, enter(`${p}field_start`)),
   on("!", enter(`${p}bang_probe`)),
   match("@", TOKENS.variable),
-  match(["<*>", "<+>"], TOKENS.label, enter("implicit_step")),
-  on("<", enter("step_probe")),
+  // PlusCal has no proofs, so no step names, and `<*>*)` closes the comment
+  ...(p
+    ? []
+    : [match(["<*>", "<+>"], TOKENS.label, enter("implicit_step")), on("<", enter("step_probe"))]),
   on("⟩", enter("angle_probe")),
   match(OPERATORS, TOKENS.operator),
   match(char_ranges(UNICODE_OPERATORS), TOKENS.operator),
@@ -743,6 +745,8 @@ const PLUSCAL_BODY: GrammarRule[] = [
   match([";", ")"], TOKENS.punctuation, enter("pluscal_statement")),
   keyword(["begin", "do", "then", "else", "either", "or"], enter("pluscal_statement")),
   on("{", enter("brace_probe")),
+  // the `*` of `^*)` closes the comment
+  on("^*)", enter("pluscal_caret_probe")),
   keyword(PLUSCAL_KEYWORDS),
   ...expression("pluscal_"),
 ];
@@ -915,6 +919,9 @@ export default define_grammar({
         ...PLUSCAL_BODY,
       ],
     },
+    // a look-ahead, as a move to a state that is not one consumes what it matched
+    pluscal_caret_probe: probe("pluscal_caret", [fallback(enter("pluscal_caret"))]),
+    pluscal_caret: { rules: [match("^", TOKENS.operator, leave())] },
     pluscal_end_probe: probe("pluscal_end_word", [
       on(SPACE),
       word_on(["algorithm"], goto("pluscal_end")),
@@ -934,10 +941,7 @@ export default define_grammar({
     // braces nest, and the comment's close unwinds every open one. in the C
     // syntax a statement can follow `}` with no `;`, so a label can too
     pluscal_block: {
-      rules: [
-        match("}", TOKENS.punctuation, goto("pluscal_statement")),
-        ...PLUSCAL_BODY,
-      ],
+      rules: [match("}", TOKENS.punctuation, goto("pluscal_statement")), ...PLUSCAL_BODY],
     },
 
     // where a statement, and so a label, can start, returns to the block it is in

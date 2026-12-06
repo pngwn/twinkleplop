@@ -1046,7 +1046,14 @@ describe("plus cal", () => {
 
   it("closes the comment at the *) after ^ and after what would be a proof step, as PlusCal has no step names", () => {
     for (const head of ["(* --algorithm A {\n", "(* --algorithm A\nbegin "]) {
-      for (const place of ["x := 1^", "x := R ^", "x := <1>", "x := <1>2", "x := <*>", "x := <+>"]) {
+      for (const place of [
+        "x := 1^",
+        "x := R ^",
+        "x := <1>",
+        "x := <1>2",
+        "x := <*>",
+        "x := <+>",
+      ]) {
         const input = `${head}${place}*)\n====`;
         expect([input, of_type(input, "comment").slice(-2)]).toEqual([input, ["*)", "===="]]);
       }
@@ -1084,16 +1091,27 @@ describe("plus cal", () => {
       if (state.mode === "probe" || after_look_ahead.has(name)) continue;
       const all = new Set(state.rules.flatMap(patterns));
       for (const rule of state.rules) {
+        // a pop, or a move to a look-ahead, reads on from where the rule matched
+        const target = rule.state ? states[rule.state] : undefined;
+        const stays = !rule.token && (target ? target.mode === "probe" : rule.exit);
         for (const pattern of patterns(rule)) {
           if (pattern === "*)" || pattern === "\\*)") continue;
-          // `(*)` opens a comment, as SANY reads it
-          if (pattern.includes("*)")) misses.push([name, pattern]);
-          else if (pattern.endsWith("*") && pattern !== "(*" && !all.has(`${pattern})`)) {
+          if (pattern.includes("*)")) {
+            if (!stays) misses.push([name, pattern]);
+            // `(*)` opens a comment, as SANY reads it
+          } else if (pattern.endsWith("*") && pattern !== "(*" && !all.has(`${pattern})`)) {
             misses.push([name, pattern]);
           }
         }
         // a rule that reads any character needs the close before it
-        if (!rule.match && !rule.range && rule.token && !rule.state && !rule.exit && !all.has("*)")) {
+        if (
+          !rule.match &&
+          !rule.range &&
+          rule.token &&
+          !rule.state &&
+          !rule.exit &&
+          !all.has("*)")
+        ) {
           misses.push([name, "any"]);
         }
       }
