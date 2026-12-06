@@ -120,6 +120,7 @@ export {
   paren_group_state,
   paren_value_state,
   paren_open_state,
+  paren_name_state,
   PAREN_OPERATORS,
   js_strings,
   js_whitespace,

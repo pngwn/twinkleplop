@@ -355,17 +355,15 @@ export default define_grammar({
     // whitespace are NOT listed as rules so the probe keeps advancing
     // past them automatically until a disambiguator fires.
     //
-    // edge case accepted: a tag literally named `extends`
-    // (`<extends attr="x" />`) is misclassified as a generic because the
-    // keyword matches at the tag name position. this is vanishingly rare
-    // and an intentional tradeoff for robust `<T extends X>` handling.
+    // `extends` is only a constraint after a space, which
+    // jsx_after_name_probe reads. here it would be the end of a longer
+    // name, as in `<Aextends />`.
     // -------------------------------------------------------------------
     jsx_name_probe: {
       mode: "probe",
       fallback: "jsx_tag_start",
       rules: [
         on(",", enter("jsx_lt_emit")),
-        keyword(["extends"], enter("jsx_lt_emit")),
         on(JS_SPACE, enter("jsx_after_name_probe")),
         // a < after the name opens type arguments, whose commas are not a generic arrow
         on(

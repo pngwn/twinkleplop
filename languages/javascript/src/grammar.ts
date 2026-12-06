@@ -492,7 +492,7 @@ export const paren_group_state = (keywords: object[]) => ({
     match(["--", "++"], TOKENS.operator),
     match(PAREN_OPERATORS, TOKENS.operator),
     regex_literal("paren_regex_pattern"),
-    match(NAME_CHARS, TOKENS.identifier, goto("paren_value")),
+    on(NAME_START, goto("paren_name")),
     on("(", goto("paren_open")),
   ],
 });
@@ -511,10 +511,16 @@ export const paren_value_state = (keywords: object[], lead: object[] = []) => ({
     ...member_access_entry("member_access_paren"),
     match(["--", "++"], TOKENS.operator),
     match([...PAREN_OPERATORS, "/=", "/"], TOKENS.operator, goto("paren_group")),
-    match(NAME_CHARS, TOKENS.identifier),
+    on(NAME_START, goto("paren_name")),
     on("(", goto("paren_open")),
   ],
 });
+
+// a name in a group is read whole, so a keyword rule is never tried partway
+// through one: `(elapsed_min / 60)` holds no `in`
+export const paren_name_state = {
+  rules: [match(NAME_CHARS, TOKENS.identifier), fallback(goto("paren_value"))],
+};
 
 // a group pushes from here, so its pop lands after a value
 export const paren_open_state = {
@@ -827,6 +833,7 @@ export default define_grammar({
     // a head in a function body inside a group, as in `f(() => { if (a) /b/; })`
     paren_control_head: control_head_state("paren_group", "paren_value"),
     paren_open: paren_open_state,
+    paren_name: paren_name_state,
     ...regex_literal_states("paren_regex_pattern", "paren_regex_flags", "paren_value", ["\n"]),
 
     call_operand: call_operand_state("division"),
