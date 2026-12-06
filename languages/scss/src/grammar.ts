@@ -525,14 +525,15 @@ export default define_grammar({
         // a closer with nothing open is punctuation
         match(["}", ")", "]"], TOKENS.punctuation),
         ...STATEMENTS,
-        on([...HACKS, "\\"], enter("selector_probe")),
+        on(HACKS, enter("selector_probe")),
         on("#{", enter("selector_probe")),
         on(["-", ...START], enter("stylesheet_name")),
+        on("\\", enter("stylesheet_name_escape")),
       ],
     },
-    // `ns.$var:` sets a module variable, whose namespace is a plain name, any
-    // other name starts a selector
-    stylesheet_name: probe("selector", [
+    // `ns.$var:` sets a module variable, whose namespace is a name, escapes
+    // and all, any other name starts a selector
+    ...escaping("stylesheet_name", "selector", [
       on(NAME),
       on(".$", enter("module_variable")),
       fallback(enter("selector")),
@@ -548,7 +549,7 @@ export default define_grammar({
         on("--", enter("custom_probe")),
         on(["-", ...START], enter("statement_plain_name")),
         // an escape starts a name, as css-syntax reads it
-        on("\\", enter("statement_name_escape")),
+        on("\\", enter("statement_plain_name_escape")),
       ],
     },
 
@@ -575,13 +576,14 @@ export default define_grammar({
     ]),
     statement_hack_comment: probe("selector", [on("*/", goto("statement_hack"))]),
     statement_hack_line: probe("selector", [on(LINE_END, goto("statement_hack"))]),
-    // `ns.$var:` sets a module variable, whose namespace is a plain name, so
-    // a hack, an interpolation or an escape before `.$` makes no namespace
-    statement_plain_name: probe("selector", [
-      on(NAME),
-      on(".$", enter("module_variable")),
-      fallback(goto("statement_name")),
-    ]),
+    // `ns.$var:` sets a module variable, whose namespace is a name, escapes
+    // and all, so a hack or an interpolation before `.$` makes no namespace
+    ...escaping(
+      "statement_plain_name",
+      "selector",
+      [on(NAME), on(".$", enter("module_variable")), fallback(goto("statement_name"))],
+      enter("selector"),
+    ),
     ...escaping(
       "statement_name",
       "selector",
@@ -778,6 +780,7 @@ export default define_grammar({
     module_variable: {
       rules: [
         match(NAME, TOKENS.namespace),
+        escape(TOKENS.namespace),
         match(".", TOKENS.punctuation),
         match("$", TOKENS.variable, goto("variable_name")),
         fallback(leave()),
