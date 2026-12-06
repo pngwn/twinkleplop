@@ -1,5 +1,5 @@
 {
-  "corpus_hash": "e80b65927069fc4d",
+  "corpus_hash": "92f412ce8a8fb4f8",
   "generated_from": "bin/build-corpus.mjs",
   "entries": [
     {
@@ -1168,6 +1168,39 @@
     },
     {
       "family": "real",
+      "lang": "tla",
+      "file": "ewd998-pcal.tla",
+      "bytes": 7359,
+      "lines": 173,
+      "hash": "fca2c9b519619a51",
+      "sources": [
+        "corpus/seed/tla/ewd998-pcal.tla"
+      ]
+    },
+    {
+      "family": "real",
+      "lang": "tla",
+      "file": "paxos.tla",
+      "bytes": 13365,
+      "lines": 220,
+      "hash": "d7e3141f131481af",
+      "sources": [
+        "corpus/seed/tla/paxos.tla"
+      ]
+    },
+    {
+      "family": "real",
+      "lang": "tla-cfg",
+      "file": "live-write-through-cache.cfg",
+      "bytes": 2597,
+      "lines": 61,
+      "hash": "3c0592d8eec4b213",
+      "sources": [
+        "corpus/seed/tla-cfg/live-write-through-cache.cfg"
+      ]
+    },
+    {
+      "family": "real",
       "lang": "toml",
       "file": "workspace.toml",
       "bytes": 4142,
@@ -1495,22 +1528,22 @@
       "family": "scale",
       "lang": "tla",
       "file": "tla.tla",
-      "bytes": 203278,
-      "lines": 7475,
-      "hash": "0a82c3d33ab109d2",
+      "bytes": 204542,
+      "lines": 4583,
+      "hash": "9138d6db3d9e42e7",
       "sources": [
-        "1 distinct sources cycled to ~200k"
+        "3 distinct sources cycled to ~200k"
       ]
     },
     {
       "family": "scale",
       "lang": "tla-cfg",
       "file": "tla-cfg.cfg",
-      "bytes": 200078,
-      "lines": 7994,
-      "hash": "505492c63bc33491",
+      "bytes": 200198,
+      "lines": 5655,
+      "hash": "553dd64bf30fb64b",
       "sources": [
-        "1 distinct sources cycled to ~200k"
+        "2 distinct sources cycled to ~200k"
       ]
     },
     {
@@ -2331,22 +2364,22 @@
       "family": "sized",
       "lang": "tla",
       "file": "tla.large.tla",
-      "bytes": 101938,
-      "lines": 3756,
-      "hash": "fbc514a5f92becf9",
+      "bytes": 107057,
+      "lines": 2471,
+      "hash": "caf776ff15d8b8d7",
       "sources": [
-        "large tier, target ~100KB, 34 unit(s) cycled from 2 distinct source(s)"
+        "large tier, target ~100KB, 16 unit(s) cycled from 4 distinct source(s)"
       ]
     },
     {
       "family": "sized",
       "lang": "tla",
       "file": "tla.medium.tla",
-      "bytes": 11988,
-      "lines": 441,
-      "hash": "730638eb93e3cae4",
+      "bytes": 13374,
+      "lines": 395,
+      "hash": "92b0b5661e29b415",
       "sources": [
-        "medium tier, target ~10KB, 4 unit(s) cycled from 2 distinct source(s)"
+        "medium tier, target ~10KB, 3 unit(s) cycled from 4 distinct source(s)"
       ]
     },
     {
@@ -2357,29 +2390,29 @@
       "lines": 41,
       "hash": "c1e2f2eaac38df5e",
       "sources": [
-        "small tier, target ~1KB, 1 unit(s) cycled from 2 distinct source(s)"
+        "small tier, target ~1KB, 1 unit(s) cycled from 4 distinct source(s)"
       ]
     },
     {
       "family": "sized",
       "lang": "tla-cfg",
       "file": "tla-cfg.large.cfg",
-      "bytes": 102977,
-      "lines": 4576,
-      "hash": "e16d77b423ff220b",
+      "bytes": 101753,
+      "lines": 3136,
+      "hash": "93f96967c6683e28",
       "sources": [
-        "large tier, target ~100KB, 161 unit(s) cycled from 2 distinct source(s)"
+        "large tier, target ~100KB, 79 unit(s) cycled from 3 distinct source(s)"
       ]
     },
     {
       "family": "sized",
       "lang": "tla-cfg",
       "file": "tla-cfg.medium.cfg",
-      "bytes": 10253,
-      "lines": 455,
-      "hash": "eee3c663bf98119c",
+      "bytes": 9079,
+      "lines": 296,
+      "hash": "66b21f6976bc1c21",
       "sources": [
-        "medium tier, target ~10KB, 16 unit(s) cycled from 2 distinct source(s)"
+        "medium tier, target ~10KB, 8 unit(s) cycled from 3 distinct source(s)"
       ]
     },
     {
@@ -2390,7 +2423,7 @@
       "lines": 56,
       "hash": "c6d49d344d8f6e6b",
       "sources": [
-        "small tier, target ~1KB, 2 unit(s) cycled from 2 distinct source(s)"
+        "small tier, target ~1KB, 2 unit(s) cycled from 3 distinct source(s)"
       ]
     },
     {
