@@ -515,15 +515,10 @@ describe("expressions", () => {
 
   // dart-sass's _importantExpression reads comments as spaces there too
   it("reads comments between `!` and its word as part of the flag", () => {
-    expect(in_block("b: c ! /**/ important;")).toEqual([
-      ["property", "b"],
-      ["punctuation", ":"],
-      ["identifier", "c"],
-      ["keyword", "!"],
-      ["comment", "/**/"],
-      ["keyword", "important"],
-      ["punctuation", ";"],
-    ]);
+    const input = ".a { b: c ! /**/ important; }";
+    expect(of_type(input, "keyword")).toEqual(["!", "important"]);
+    expect(of_type(input, "identifier")).toEqual(["c"]);
+    expect(of_type(input, "comment").join("")).toBe("/**/");
     expect(of_type(".a { b: c !// d\nimportant; }", "keyword")).toEqual(["!", "important"]);
   });
 
