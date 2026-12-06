@@ -1595,8 +1595,10 @@ function finalize(
 // a run is the hidden bytes on a line plus the whitespace touching them. at a
 // line end the renderer drops the whole run. at a line start the indentation
 // stays. inside a line one gap stays: the whitespace before the markers, else
-// the whitespace after them, else one hidden byte as a space. the rest of the
-// run is removed, so it takes no width. the bytes stay hidden or not as they
+// the whitespace after them, else one hidden byte as a space so the chars on
+// either side do not join (`keep[!add]this`), but none when one of them is
+// punctuation (`a(/*[!hl]*/)`). the rest of the run is removed, so it takes no
+// width. the bytes stay hidden or not as they
 // were: only their width changes. whitespace inside a verbatim range is never
 // part of a run.
 function removed_around(input: string, skips: SkipRange[], verbatim: number[]): number[] {
@@ -1640,12 +1642,28 @@ function removed_around(input: string, skips: SkipRange[], verbatim: number[]): 
       cut_end = last;
     } else {
       cut_start = a;
-      cut_end = b - 1;
+      cut_end = touches_punctuation(input, a, b) ? b : b - 1;
     }
     if (cut_start < cut_end) removed.push(cut_start, cut_end);
   }
   return removed;
 }
+
+// true when the char ending at `before` or the char starting at `after` is
+// punctuation or a symbol, which reads apart from its neighbour without a gap
+function touches_punctuation(input: string, before: number, after: number): boolean {
+  let start = before - 1;
+  const low = input.charCodeAt(start);
+  if (low >= 0xdc00 && low <= 0xdfff && start > 0) {
+    const high = input.charCodeAt(start - 1);
+    if (high >= 0xd800 && high <= 0xdbff) start--;
+  }
+  return (
+    PUNCTUATION.test(input.slice(start, before)) || PUNCTUATION.test(input.slice(after, after + 2))
+  );
+}
+
+const PUNCTUATION = /^[\p{P}\p{S}]/u;
 
 // a carriage return is whitespace only as part of a line break, a lone one stays
 function is_run_space(input: string, pos: number): boolean {
