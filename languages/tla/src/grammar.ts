@@ -43,7 +43,8 @@
  *   - a `!` with no name after it is punctuation, an EXCEPT path marker or a
  *     selector
  *   - proof step names like `<1>2`, `<1>2.`, `<1>.` and `<*>` style as label,
- *     the dots after one are part of SANY's step token
+ *     the dots after one are part of SANY's step token. an algorithm has no
+ *     proofs, so there they are operators and numbers
  *
  * literals
  *   - strings end at their quote or at the line end, and only SANY's escapes
@@ -56,9 +57,11 @@
  *   - starts at `--algorithm`, or `--fair` and then `algorithm`, anywhere in
  *     a block comment, as the translator searches for them, and ends at
  *     `end algorithm` or the brace that closes its body, the rest of the
- *     comment is comment, a `*)` before that end closes both, also inside a
- *     string or a `\*` comment, as the translator counts only `(*` and `*)`,
- *     and every look-ahead in an algorithm stops there too
+ *     comment is comment. a `*)` before that end closes both, also inside a
+ *     string or a `\*` comment and after `^` or `\`, as SANY reads the
+ *     comment that holds the algorithm, counting only `(*` and `*)`, and the
+ *     translator finds that comment's end the same way. every look-ahead in
+ *     an algorithm stops there too
  *   - a label is a name and `:` (with `+` or `-` after it) where a statement
  *     starts: at a line start, after `;`, `{`, `}` (also one that closes a
  *     block), `)` or a keyword that opens a statement, and not when a bound
@@ -73,6 +76,10 @@
  *     styles as function
  *   - the translator reads only a file's first algorithm, here every comment
  *     with `--algorithm` styles as one
+ *   - an algorithm ends where SANY ends its comment, but the translator reads
+ *     its tokens with `(*` and `*)` in strings and the rest of a line after
+ *     `\*` left out, so inside `x := "(*"; \* *)` or a `\* (* old` closed by
+ *     a later `\* *)` the styling differs from what the translator compiles
  *   - core's state stack holds 256 states, so a block comment keeps its
  *     depth up to 256 open `(*` in a fragment (255 inside an algorithm, 254
  *     braces), one fewer for each enclosing module. past that its first `*)`

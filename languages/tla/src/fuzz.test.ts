@@ -452,8 +452,8 @@ describe("plus cal", () => {
 });
 
 describe("comment ends in plus cal", () => {
-  // the translator ends the comment that holds an algorithm by counting `(*`
-  // and `*)` alone, quotes and `\*` have no effect (trans.java)
+  // SANY ends the comment that holds an algorithm by counting `(*` and `*)`
+  // alone, quotes and `\*` have no effect, and trans.java finds its end so too
   const BODY = [
     "x",
     " ",
@@ -490,7 +490,7 @@ describe("comment ends in plus cal", () => {
     "<*>",
     "<+>",
   ];
-  it("closes the comment where the translator does, whatever strings and \\* hold", () => {
+  it("closes the comment where SANY does, whatever strings and \\* hold", () => {
     for (let seed = 1; seed <= 400; seed++) {
       const rand = random(seed);
       let body = "";
