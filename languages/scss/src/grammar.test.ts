@@ -391,6 +391,9 @@ describe("expressions", () => {
       ["punctuation", ");"],
     ]);
     expect(of_type("$a: url(#{$b}/c.png);", "string")).toEqual(["/c.png"]);
+    // `#` is a url character, as `#{` is interpolation
+    expect(of_type("$a: url(a.svg#b) url(#c);", "string")).toEqual(["a.svg#b", "#c"]);
+    expect(of_type(".a { b:url(#c) { d: e } }", "property")).toEqual(["d"]);
   });
 
   it("gives a statement's end back from an unclosed paren or bracket", () => {
