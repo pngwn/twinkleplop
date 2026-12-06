@@ -295,14 +295,17 @@ const probe_string = (
   ),
 });
 
+const MINUS_AFTER_NUMBER = on("-", enter("number_minus"));
+
 // one character at a time, so the digits after the point join the number
 const number_state = (point: GrammarRule[]): GrammarState => ({
   rules: [
     match(DIGIT, TOKENS.number),
     ...point,
     match(EXPONENTS, TOKENS.number),
-    match("%", TOKENS.unit, leave()),
+    match("%", TOKENS.unit, goto("number_end")),
     match(LETTER, TOKENS.unit, goto("unit")),
+    MINUS_AFTER_NUMBER,
     fallback(leave()),
   ],
 });
@@ -631,7 +634,15 @@ export default define_grammar({
     hex_color: { rules: [match(HEX, TOKENS.number), fallback(leave())] },
     number: number_state([match(".", TOKENS.number, goto("fraction"))]),
     fraction: number_state([]),
-    unit: { rules: [match(LETTER, TOKENS.unit), fallback(leave())] },
+    unit: { rules: [match(LETTER, TOKENS.unit), MINUS_AFTER_NUMBER, fallback(leave())] },
+    number_end: { rules: [MINUS_AFTER_NUMBER, fallback(leave())] },
+    // `-` right after a number and before a digit is subtraction, as `1-2` is
+    // in the Sass docs, before anything else it starts what follows
+    number_minus: probe("minus_operator", [
+      on([DIGIT, ...DECIMALS], goto("minus_operator")),
+      fallback(goto("number_done")),
+    ]),
+    number_done: { rules: [fallback(leave())] },
     // `U+0025-00FF` and `U+4??`, as dart-sass's _unicodeRange reads them
     unicode_range: {
       rules: [
