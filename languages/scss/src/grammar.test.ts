@@ -327,13 +327,30 @@ describe("declarations and style rules", () => {
     expect(in_block("--x: $y // z;")).toEqual([
       ["css_variable", "--x"],
       ["punctuation", ":"],
-      ["identifier", "y"],
+      ["identifier", "$y"],
       ["operator", "//"],
       ["identifier", "z"],
       ["punctuation", ";"],
     ]);
     expect(of_type(".a { --x: { a: b; c: d }; e: f }", "property")).toEqual(["a", "c", "e"]);
     expect(of_type(".a { --#{$p}-x: #{$v}; }", "variable")).toEqual(["$p", "$v"]);
+  });
+
+  // `$` got no token and the name after it was an identifier, so `$b` looked half styled
+  it("reads `$` and a name in a custom property's value as one plain word", () => {
+    expect(in_block("--x: $b;")).toEqual([
+      ["css_variable", "--x"],
+      ["punctuation", ":"],
+      ["identifier", "$b"],
+      ["punctuation", ";"],
+    ]);
+    expect(of_type(".a { --x: $b-c, ($d) [$e] { $f } }", "identifier")).toEqual([
+      "$b-c",
+      "$d",
+      "$e",
+      "$f",
+    ]);
+    expect(of_type(".a { --x: $b; }", "variable")).toEqual([]);
   });
 
   // a `;` in a custom property's braces got no token
