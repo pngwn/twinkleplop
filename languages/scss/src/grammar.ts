@@ -90,6 +90,11 @@
  *     call, Sass reads it as one unquoted string
  *   - `@charset` reads its prelude to `;` or `{` as other CSS at-rules do,
  *     Sass ends it after its string
+ *   - an escape in `@else`, as `@\65lse`, does not quiet a comment before it
+ *   - `url(` right after an escape in a selector, as `\41 url(`, reads as
+ *     part of the name
+ *   - `@if-x` and `@while-x` read as `@if` and `@while`, Sass reads them as
+ *     unknown at-rules
  *   - the indented syntax (.sass) is not read
  */
 import {
