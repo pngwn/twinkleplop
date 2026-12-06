@@ -1,0 +1,68 @@
+// ---- unit 1 ----
+@import (reference) "theme.less";
+@plugin "plugin";
+
+// tokens for the card component
+@spacer: 1rem;
+@brand: #0d6efd;
+@sizes: {
+  sm: 576px;
+  md: 768px;
+};
+@prop: color;
+@name: brand;
+
+.rounded(@radius: 4px; @rest...) when (isnumber(@radius)) {
+  border-radius: @radius;
+}
+
+.respond(@size; @rules) {
+  @media (min-width: @sizes[@@size]) {
+    @rules();
+  }
+}
+
+.surface {
+  background+: url(/img/noise.png) repeat;
+  background+_: linear-gradient(@brand, darken(@brand, 10%));
+}
+
+.card-@{name} {
+  &:extend(.surface all);
+  .rounded(6px) !important;
+  padding: (@spacer * 2) @spacer - 2px;
+  @{prop}: fade(@brand, 50%);
+  width: ~"calc(100% - @{spacer})";
+  filter: e("progid:x");
+  content: %("%d items", 3);
+  @js: ` "built" .toUpperCase() `;
+
+  &__title {
+    font-weight: 600;
+    color: $color;
+  }
+  &:hover,
+  &.is-active {
+    box-shadow: 0 0 0 2px fade(@brand, 50%);
+  }
+  a:not(.plain):hover {
+    text-decoration: underline;
+  }
+
+  .respond(md; {
+    max-width: if((@spacer > 0), 80%, 100%);
+    --card-gap: { a: b };
+  });
+}
+
+#ns {
+  .mixin() when (default()) {
+    margin: -@spacer;
+  }
+}
+
+.page {
+  #ns > .mixin();
+}
+
+/* end of the card */

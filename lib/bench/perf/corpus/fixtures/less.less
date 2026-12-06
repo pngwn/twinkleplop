@@ -1,0 +1,181 @@
+// ---- css.less ----
+@charset "UTF-8";
+@namespace svg url(http://www.w3.org/2000/svg);
+
+/* plain CSS reads as it does in css */
+html, body {
+  margin: 0;
+  font: 400 1rem/1.5 "Helvetica Neue", Arial, sans-serif;
+}
+
+a:hover:not(.plain) > span::before,
+input[type="text" i],
+ul li + li ~ li {
+  color: #0d6efd;
+  background: url(/img/bg.png) no-repeat, url( "x.svg" );
+  content: "\201C";
+  width: calc(100% - 2px);
+  transition: opacity .3s ease-in-out !important;
+}
+
+@media screen and (min-width: 768px) and (max-width: 1023.98px) {
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); }
+}
+
+@supports not (display: grid) {
+  .grid { float: left; }
+}
+
+@font-face {
+  font-family: "Body";
+  src: url(body.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  50% { opacity: .5; }
+  to { transform: rotate(360deg); }
+}
+
+:root {
+  --brand: #ff6600;
+  --gap: { top: 1px; };
+  --shadow: 0 1px 2px rgba(0, 0, 0, .2);
+}
+
+.legacy {
+  *zoom: 1;
+  filter: alpha(opacity=50);
+  color: var(--brand, red);
+}
+
+
+// ---- mixins.less ----
+// mixins, guards and namespaces
+.bordered(@width: 2px; @style: solid) {
+  border: @width @style black;
+}
+
+.mixin(@color; @padding: 2px; @rest...) when (iscolor(@color)) and not (@padding < 0) {
+  color-3: @color;
+  padding: @padding @rest;
+  box-shadow+: @arguments;
+}
+.mixin(@a) when (default()) { x: @a }
+.m(@a) when (@a > 10), (@a < -10) { width: @a }
+.truth(@a) when (@a = true) { truth: @a }
+
+#namespace {
+  .mixin() { color: red; }
+  .ruleset when (@mode = dark) { background: black; }
+}
+
+.c {
+  .bordered(4px; dashed);
+  .mixin(#008000; 4px; a, b);
+  #namespace > .mixin();
+  #namespace.mixin() !important;
+  .clearfix;
+  .m(@switch: light);
+  .mixin({ color: red; });
+  @result: .average(16px, 50px)[@result];
+  width: #namespace.mixin()[@width];
+}
+
+.guard when (@my-option = true) and (ispixel(@w)) {
+  &:extend(.c all);
+  button { color: white; }
+}
+
+.d:extend(.f, .g all) {}
+
+
+// ---- nesting.less ----
+// nesting, the parent selector, detached rulesets and maps
+.header {
+  &-title { font-size: 2em; }
+  &__body, & + & { margin: 0; }
+  & &--active, .no-js & { display: none; }
+  &:hover > a { color: red; }
+  .navigation {
+    font-size: 12px;
+    @media (min-width: 768px) and (max-width: 979px), (max-width: 480px) {
+      .logo { width: 300px; }
+    }
+  }
+}
+
+@detached-ruleset: {
+  background: red;
+  .inner { color: blue; }
+};
+.top { @detached-ruleset(); }
+
+@config: {
+  @dark: {
+    primary: darkblue;
+  }
+  @light: {
+    primary: lightblue;
+  }
+  option1: true;
+}
+.box {
+  @r: dark;
+  color: @config[@dark][primary];
+  border: @config[option1];
+  value: @config[@@r][primary];
+}
+
+.call(@rules) {
+  @media print { @rules(); }
+}
+
+@import (reference, optional) "foo.less";
+@import (css) url("theme.css") screen and (orientation: landscape);
+@plugin "my-plugin";
+@plugin (option) "plugin-with-options";
+.use-plugin { width: pi(); }
+
+.e(@rules) when (isruleset(@rules)) { @rules(); }
+@my-ruleset: { .my-selector { background-color: black; } };
+
+
+// ---- variables.less ----
+// variables, interpolation and escaping
+@primary: #428bca;
+@primary-dark: darken(@primary, 10%);
+@base-url: "https://cdn.example.com";
+@prefix: my;
+@property: color;
+@name: primary;
+@min768: ~"(min-width: 768px)";
+
+.@{prefix}-button {
+  @{property}: @primary;
+  background-@{property}: @@name;
+  background-image: url("@{base-url}/images/bg.png");
+  width: ~"calc(100% - @{gutter})";
+  filter: e(%("progid:DXImageTransform.Microsoft.gradient(startColorstr='%d')", argb(@primary)));
+  height: `"hello".toUpperCase() + '!'`;
+  @media @min768 {
+    font-size: 1.2rem;
+  }
+}
+
+#@{prefix}-id, [@{attr}="on"] {
+  border+: 1px solid;
+  border+_: dashed;
+  margin: -@gutter (@gutter / 2) -1px 1px-2px;
+  line-height: @line * 1.5;
+  z-index: @z-base + 10;
+}
+
+@lazy-eval: @var;
+@var: @a;
+@a: 9%;
+.lazy { width: @lazy-eval; }
+
+@selector: ~".banner";
+@{selector} { font-weight: bold; }
