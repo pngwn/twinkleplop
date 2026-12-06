@@ -143,6 +143,23 @@ describe("declarations and style rules", () => {
     expect(of_type(".a { b:url(//x) { c: d } }", "property")).toEqual(["c"]);
   });
 
+  // dart-sass's _lookingAtPotentialPropertyHack: `*`, `.`, `#` or `:` before
+  // a name starts a declaration as a name does
+  it("reads old property hacks as declarations", () => {
+    expect(in_block("*zoom: 1;")).toEqual([
+      ["property", "*zoom"],
+      ["punctuation", ":"],
+      ["number", "1"],
+      ["punctuation", ";"],
+    ]);
+    expect(of_type(".a { *zoom:1; .b: c; #d: e }", "property")).toEqual(["*zoom", ".b", "#d"]);
+    expect(of_type(".a { :b: c; }", "comment")).toEqual([]);
+    expect(of_type(".a { :b: c; }", "selector_pseudo")).toEqual([]);
+    const rules = ".a { .b:hover { } #c:d { } *:e { } * { } :not(.f) { } ::g { } .h, .i { } }";
+    expect(of_type(rules, "property")).toEqual([]);
+    expect(of_type(rules, "selector_class")).toEqual([".a", ".b", ".f", ".h", ".i"]);
+  });
+
   it("reads a name that ends the input after its colon as a declaration", () => {
     expect(of_type(".a { color:red", "property")).toEqual(["color"]);
     expect(of_type(".a { div", "selector")).toEqual(["div"]);
