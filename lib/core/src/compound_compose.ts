@@ -171,6 +171,14 @@ export function compound_compose(config: CompoundComposeConfig): Reclassifier {
       closes ??= read_closes();
       return sure[i / 3] === 1;
     };
+    // an open input may yet bring the close of a frame that has none, or
+    // move one past its stable end, so a nesting read from it stays open
+    const stable_end = result.stable_end;
+    let settled_end = stable_end;
+    const settled = (i: number): boolean => {
+      const close = closes![i / 3];
+      return close !== -1 && tokens[close + 2] < stable_end!;
+    };
 
     for (let i = 0; i < tokens.length; i += 3) {
       const old_type_id = tokens[i];
@@ -191,7 +199,18 @@ export function compound_compose(config: CompoundComposeConfig): Reclassifier {
         // the style's check says that frame and the new one both surely pair
         const to = stack.lastIndexOf(open_style);
         const check = to === -1 ? undefined : styles.pairs.get(open_style);
-        if (to === -1 || (check !== undefined && surely_pairs(opened[to]) && surely_pairs(i))) {
+        const nests =
+          to === -1 || (check !== undefined && surely_pairs(opened[to]) && surely_pairs(i));
+        if (
+          to !== -1 &&
+          check !== undefined &&
+          stable_end !== undefined &&
+          start < settled_end! &&
+          !(settled(opened[to]) && settled(i))
+        ) {
+          settled_end = start === 0 ? 0 : input.lastIndexOf("\n", start - 1) + 1;
+        }
+        if (nests) {
           push(open_style, i);
           new_tokens[i] = intern(classes);
         } else {
@@ -224,6 +243,7 @@ export function compound_compose(config: CompoundComposeConfig): Reclassifier {
       token_types: new_token_types,
       overlays: result.overlays,
       frames: result.frames,
+      stable_end: settled_end,
     };
   };
 }
