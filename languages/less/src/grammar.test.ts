@@ -135,6 +135,13 @@ describe("declarations and style rules", () => {
     ]);
   });
 
+  it("reads a name that starts with a digit and a colon as a declaration, as less.js reads map keys", () => {
+    expect(of_type("@space: { 0: 0; 1: 0.25rem }", "property")).toEqual(["0", "1"]);
+    expect(of_type(".a { 2x: b; }", "property")).toEqual(["2x"]);
+    expect(of_type("@keyframes k { 0% { a: b } 50%{ c: d } }", "property")).toEqual(["a", "c"]);
+    expect(of_type(".a { 1:hover { b: c } }", "property")).toEqual(["b"]);
+  });
+
   it("reads `*` and a name as an old property hack", () => {
     expect(of_type(".a { *zoom: 1; * b: c; *:hover { } * { } }", "property")).toEqual([
       "*zoom",
