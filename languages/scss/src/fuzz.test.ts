@@ -690,6 +690,19 @@ describe("a watched run", () => {
     interpolations_in_value_urls: [".x{a: url(", "#{c}", ")}"],
     strings_in_value_url_interpolations: [".x{a: url(#{", "\"c\" 'd' ", "})}"],
   };
+  const nests: Record<string, string> = {
+    blocks: "a{",
+    declarations_and_blocks: "a{b:c;",
+    interpolations_in_values: "a{b:#{",
+    parens: "a{b:(",
+  };
+  for (const [name, unit] of Object.entries(nests)) {
+    it(`reads the stack in linear time past deeply nested ${name.replace(/_/g, " ")}`, () => {
+      const run = (n: number) => watched_stack_reads(unit.repeat(n));
+      const one = run(500);
+      expect(run(2000) / one).toBeLessThan(4.4);
+    });
+  }
   for (const [name, [before, unit, after]] of Object.entries(statements)) {
     it(`reads the stack in linear time on one statement of ${name.replace(/_/g, " ")}`, () => {
       const run = (n: number) => watched_stack_reads(before + unit.repeat(n) + after);
