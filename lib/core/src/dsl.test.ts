@@ -1,4 +1,6 @@
 import { describe, test, expect } from "vitest";
+import { compile } from "./compiler";
+import { tokenize } from "./tokenizer";
 import {
   ALNUM,
   DIGIT,
@@ -268,6 +270,34 @@ describe("astral_escape", () => {
         rules: [match(LOW_SURROGATE, "string_escape", leave()), fallback(leave())],
       },
     });
+  });
+
+  test("two calls with their own tokens keep their own low halves, with the default state", () => {
+    const string = astral_escape("string_escape");
+    const regex = astral_escape("regex");
+    const grammar = compile({
+      name: "two_escapes",
+      states: {
+        start: {
+          rules: [
+            match("s", "string", enter("string_esc")),
+            match("r", "regex", enter("regex_esc")),
+          ],
+        },
+        string_esc: { rules: [string.rule, fallback(leave())] },
+        regex_esc: { rules: [regex.rule, fallback(leave())] },
+        ...string.states,
+        ...regex.states,
+      },
+    });
+    const types = (input: string) => {
+      const { tokens, token_types } = tokenize(input, grammar);
+      const out = [];
+      for (let i = 0; i < tokens.length; i += 3) out.push(token_types[tokens[i]]);
+      return out;
+    };
+    expect(types("s\u{1F600}")).toEqual(["string", "string_escape"]);
+    expect(types("r\u{1F600}")).toEqual(["regex", "regex"]);
   });
 
   test("the state can be named, for a grammar with more than one escape family", () => {
