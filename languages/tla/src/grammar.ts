@@ -655,7 +655,7 @@ const word_probes = (
       ...close("word_plain"),
       on("[]"),
       on("]", enter(`${name}_bracket_close`)),
-      on(["[", ...LINE_END], resolve("word_plain")),
+      on("[", resolve("word_plain")),
     ]),
     ...comment_probe(
       `${name}_bracket_close`,
