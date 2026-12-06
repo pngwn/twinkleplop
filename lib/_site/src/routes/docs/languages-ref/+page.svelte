@@ -46,6 +46,7 @@ const md = language({
 		{ name: "powershell", notes: "Scripts, modules and data files: variables, nested interpolation, here-strings, types, attributes and PowerShell 7 operators." },
 		{ name: "python", notes: "F-strings, soft keywords, decorators." },
 		{ name: "rust", notes: "Lifetimes, attributes, generics disambiguation, macros." },
+		{ name: "scss", notes: "SCSS (.scss; fence scss): nesting, the parent selector, variables, interpolation, maps, module members and every Sass at-rule. Tells declarations from nested rules as dart-sass does." },
 		{ name: "shellsession", notes: "Terminal transcripts: prompts, prefixes and output. Embeds bash, joining continuation lines into one command." },
 		{ name: "sql", notes: "Case-insensitive keywords resolved in the reclassifier." },
 		{ name: "svelte", notes: "Blocks, directives and expressions. Embeds css and javascript." },
