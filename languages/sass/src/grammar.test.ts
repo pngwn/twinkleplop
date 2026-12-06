@@ -185,13 +185,13 @@ describe("comments", () => {
     expect(of_type(".x\n  // a\n   \t \n  b: c", "property")).toEqual(["b"]);
   });
 
-  // the grammar counts 32 columns, so a comment past them goes on over a
-  // line past them
+  // the grammar counts 64 columns, and a comment that starts past them ends
+  // at its line end, so it never takes in a line of code
   it("counts the comment's depth for every indentation", () => {
-    for (let depth = 0; depth <= 40; depth++) {
+    for (let depth = 0; depth <= 70; depth++) {
       for (const next of [depth, depth + 1, depth + 2]) {
         const input = `${" ".repeat(depth)}// a\n\n${" ".repeat(next)}b: c`;
-        const goes_on = next > depth || (depth > 32 && next > 32);
+        const goes_on = next > depth && depth < 64;
         const alone = next === 0 ? "selector" : "property";
         expect([depth, next, type_of(input, "b")]).toEqual([
           depth,
