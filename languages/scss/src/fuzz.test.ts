@@ -178,7 +178,8 @@ function url_end(input: string, at: number) {
       if (k < input.length && HEX_CHARS.includes(input[k])) {
         for (let n = 0; n < 6 && k < input.length && HEX_CHARS.includes(input[k]); n++) k++;
         if (k < input.length && SPACE_CHARS.includes(input[k])) k++;
-      } else if (k < input.length && !at_line_end(input, k)) k++;
+      } else if (k === input.length) return k;
+      else if (!at_line_end(input, k)) k++;
       else return -1;
     } else if (SPACE_CHARS.includes(c)) {
       while (k < input.length && SPACE_CHARS.includes(input[k])) k++;

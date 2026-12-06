@@ -352,7 +352,7 @@ const STATEMENTS = [
 const HACKS = ["*", ".", "#", ":"];
 
 // the statement look-ahead's url, as url_probe reads it: `)`, `{` and `}` end
-// a url, and a quote, `$`, `(` or `#` makes a call, as does a space before
+// a url, and a quote, `$` or `(` makes a call, as does a space before
 // anything but `)`. `call` is where the look-ahead goes at that sign
 const statement_url = (name: string, call: Partial<GrammarRule>): Record<string, GrammarState> => ({
   [name]: probe("property", [
@@ -362,7 +362,7 @@ const statement_url = (name: string, call: Partial<GrammarRule>): Record<string,
     on(")", enter("statement_value")),
     on(["{", "}"], goto("statement_value")),
     on("#{", goto(`${name}_interpolation`)),
-    on(['"', "'", "$", "(", "#"], call),
+    on(['"', "'", "$", "("], call),
   ]),
   [`${name}_gap`]: probe("property", [
     on(SPACE),
@@ -676,7 +676,7 @@ export default define_grammar({
       on(")", enter("url_literal")),
       on(["{", "}"], enter("url_literal")),
       on("#{", goto("url_probe_interpolation")),
-      on(['"', "'", "$", "(", "#"], enter("word_function")),
+      on(['"', "'", "$", "("], enter("word_function")),
     ]),
     // a url in the interpolation has its own look-ahead, so this one stops
     // there, and a url holding one reads as a url
