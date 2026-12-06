@@ -345,7 +345,7 @@ const URL_OPENERS = URL_NAMES.map((name) => `${name}(`);
 const URL = on(URL_OPENERS, enter("url_probe"));
 const NUMBERS = [
   match(DIGIT, TOKENS.number, enter("number")),
-  match(DECIMALS, TOKENS.number, enter("number")),
+  match(DECIMALS, TOKENS.number, enter("fraction")),
 ];
 
 const VALUE_WORDS = ["true", "false", "null", "and", "or", "not"];
