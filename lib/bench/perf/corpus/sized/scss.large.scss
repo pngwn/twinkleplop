@@ -292,296 +292,604 @@ a{color:red;b:hover{x:y}}
 
 
 // ---- unit 3 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
+// From twbs/bootstrap v5.3.3, scss/_navbar.scss.
+// Copyright (c) 2011-2024 The Bootstrap Authors. MIT License.
+// Navbar
+//
+// Provide a static navbar from which we expand to create full-width, fixed, and
+// other navbar variations.
 
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
+.navbar {
+  // scss-docs-start navbar-css-vars
+  --#{$prefix}navbar-padding-x: #{if($navbar-padding-x == null, 0, $navbar-padding-x)};
+  --#{$prefix}navbar-padding-y: #{$navbar-padding-y};
+  --#{$prefix}navbar-color: #{$navbar-light-color};
+  --#{$prefix}navbar-hover-color: #{$navbar-light-hover-color};
+  --#{$prefix}navbar-disabled-color: #{$navbar-light-disabled-color};
+  --#{$prefix}navbar-active-color: #{$navbar-light-active-color};
+  --#{$prefix}navbar-brand-padding-y: #{$navbar-brand-padding-y};
+  --#{$prefix}navbar-brand-margin-end: #{$navbar-brand-margin-end};
+  --#{$prefix}navbar-brand-font-size: #{$navbar-brand-font-size};
+  --#{$prefix}navbar-brand-color: #{$navbar-light-brand-color};
+  --#{$prefix}navbar-brand-hover-color: #{$navbar-light-brand-hover-color};
+  --#{$prefix}navbar-nav-link-padding-x: #{$navbar-nav-link-padding-x};
+  --#{$prefix}navbar-toggler-padding-y: #{$navbar-toggler-padding-y};
+  --#{$prefix}navbar-toggler-padding-x: #{$navbar-toggler-padding-x};
+  --#{$prefix}navbar-toggler-font-size: #{$navbar-toggler-font-size};
+  --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-light-toggler-icon-bg)};
+  --#{$prefix}navbar-toggler-border-color: #{$navbar-light-toggler-border-color};
+  --#{$prefix}navbar-toggler-border-radius: #{$navbar-toggler-border-radius};
+  --#{$prefix}navbar-toggler-focus-width: #{$navbar-toggler-focus-width};
+  --#{$prefix}navbar-toggler-transition: #{$navbar-toggler-transition};
+  // scss-docs-end navbar-css-vars
 
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
-}
+  position: relative;
+  display: flex;
+  flex-wrap: wrap; // allow us to do the line break for collapsing content
+  align-items: center;
+  justify-content: space-between; // space out brand from logo
+  padding: var(--#{$prefix}navbar-padding-y) var(--#{$prefix}navbar-padding-x);
+  @include gradient-bg();
 
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
+  // Because flex properties aren't inherited, we need to redeclare these first
+  // few properties so that content nested within behave properly.
+  // The `flex-wrap` property is inherited to simplify the expanded navbars
+  %container-flex-properties {
+    display: flex;
+    flex-wrap: inherit;
+    align-items: center;
+    justify-content: space-between;
   }
-}
 
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
-}
+  > .container,
+  > .container-fluid {
+    @extend %container-flex-properties;
+  }
 
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
+  @each $breakpoint, $container-max-width in $container-max-widths {
+    > .container#{breakpoint-infix($breakpoint, $container-max-widths)} {
+      @extend %container-flex-properties;
     }
   }
+}
+
+
+// Navbar brand
+//
+// Used for brand, project, or site names.
+
+.navbar-brand {
+  padding-top: var(--#{$prefix}navbar-brand-padding-y);
+  padding-bottom: var(--#{$prefix}navbar-brand-padding-y);
+  margin-right: var(--#{$prefix}navbar-brand-margin-end);
+  @include font-size(var(--#{$prefix}navbar-brand-font-size));
+  color: var(--#{$prefix}navbar-brand-color);
+  text-decoration: if($link-decoration == none, null, none);
+  white-space: nowrap;
+
   &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
-  }
-  a:not(.plain):hover {
-    text-decoration: underline;
-  }
-
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
-    }
-  }
-
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
+  &:focus {
+    color: var(--#{$prefix}navbar-brand-hover-color);
+    text-decoration: if($link-hover-decoration == underline, none, null);
   }
 }
 
-/* built at #{math.floor(1.5)} */
+
+// Navbar nav
+//
+// Custom navbar navigation (doesn't require `.nav`, but does make use of `.nav-link`).
+
+.navbar-nav {
+  // scss-docs-start navbar-nav-css-vars
+  --#{$prefix}nav-link-padding-x: 0;
+  --#{$prefix}nav-link-padding-y: #{$nav-link-padding-y};
+  @include rfs($nav-link-font-size, --#{$prefix}nav-link-font-size);
+  --#{$prefix}nav-link-font-weight: #{$nav-link-font-weight};
+  --#{$prefix}nav-link-color: var(--#{$prefix}navbar-color);
+  --#{$prefix}nav-link-hover-color: var(--#{$prefix}navbar-hover-color);
+  --#{$prefix}nav-link-disabled-color: var(--#{$prefix}navbar-disabled-color);
+  // scss-docs-end navbar-nav-css-vars
+
+  display: flex;
+  flex-direction: column; // cannot use `inherit` to get the `.navbar`s value
+  padding-left: 0;
+  margin-bottom: 0;
+  list-style: none;
+
+  .nav-link {
+    &.active,
+    &.show {
+      color: var(--#{$prefix}navbar-active-color);
+    }
+  }
+
+  .dropdown-menu {
+    position: static;
+  }
+}
+
+
+// Navbar text
+//
+//
+
+.navbar-text {
+  padding-top: $nav-link-padding-y;
+  padding-bottom: $nav-link-padding-y;
+  color: var(--#{$prefix}navbar-color);
+
+  a,
+  a:hover,
+  a:focus  {
+    color: var(--#{$prefix}navbar-active-color);
+  }
+}
+
+
+// Responsive navbar
+//
+// Custom styles for responsive collapsing and toggling of navbar contents.
+// Powered by the collapse Bootstrap JavaScript plugin.
+
+// When collapsed, prevent the toggleable navbar contents from appearing in
+// the default flexbox row orientation. Requires the use of `flex-wrap: wrap`
+// on the `.navbar` parent.
+.navbar-collapse {
+  flex-basis: 100%;
+  flex-grow: 1;
+  // For always expanded or extra full navbars, ensure content aligns itself
+  // properly vertically. Can be easily overridden with flex utilities.
+  align-items: center;
+}
+
+// Button for toggling the navbar when in its collapsed state
+.navbar-toggler {
+  padding: var(--#{$prefix}navbar-toggler-padding-y) var(--#{$prefix}navbar-toggler-padding-x);
+  @include font-size(var(--#{$prefix}navbar-toggler-font-size));
+  line-height: 1;
+  color: var(--#{$prefix}navbar-color);
+  background-color: transparent; // remove default button style
+  border: var(--#{$prefix}border-width) solid var(--#{$prefix}navbar-toggler-border-color); // remove default button style
+  @include border-radius(var(--#{$prefix}navbar-toggler-border-radius));
+  @include transition(var(--#{$prefix}navbar-toggler-transition));
+
+  &:hover {
+    text-decoration: none;
+  }
+
+  &:focus {
+    text-decoration: none;
+    outline: 0;
+    box-shadow: 0 0 0 var(--#{$prefix}navbar-toggler-focus-width);
+  }
+}
+
+// Keep as a separate element so folks can easily override it with another icon
+// or image file as needed.
+.navbar-toggler-icon {
+  display: inline-block;
+  width: 1.5em;
+  height: 1.5em;
+  vertical-align: middle;
+  background-image: var(--#{$prefix}navbar-toggler-icon-bg);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100%;
+}
+
+.navbar-nav-scroll {
+  max-height: var(--#{$prefix}scroll-height, 75vh);
+  overflow-y: auto;
+}
+
+// scss-docs-start navbar-expand-loop
+// Generate series of `.navbar-expand-*` responsive classes for configuring
+// where your navbar collapses.
+.navbar-expand {
+  @each $breakpoint in map-keys($grid-breakpoints) {
+    $next: breakpoint-next($breakpoint, $grid-breakpoints);
+    $infix: breakpoint-infix($next, $grid-breakpoints);
+
+    // stylelint-disable-next-line scss/selector-no-union-class-name
+    &#{$infix} {
+      @include media-breakpoint-up($next) {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+
+        .navbar-nav {
+          flex-direction: row;
+
+          .dropdown-menu {
+            position: absolute;
+          }
+
+          .nav-link {
+            padding-right: var(--#{$prefix}navbar-nav-link-padding-x);
+            padding-left: var(--#{$prefix}navbar-nav-link-padding-x);
+          }
+        }
+
+        .navbar-nav-scroll {
+          overflow: visible;
+        }
+
+        .navbar-collapse {
+          display: flex !important; // stylelint-disable-line declaration-no-important
+          flex-basis: auto;
+        }
+
+        .navbar-toggler {
+          display: none;
+        }
+
+        .offcanvas {
+          // stylelint-disable declaration-no-important
+          position: static;
+          z-index: auto;
+          flex-grow: 1;
+          width: auto !important;
+          height: auto !important;
+          visibility: visible !important;
+          background-color: transparent !important;
+          border: 0 !important;
+          transform: none !important;
+          @include box-shadow(none);
+          @include transition(none);
+          // stylelint-enable declaration-no-important
+
+          .offcanvas-header {
+            display: none;
+          }
+
+          .offcanvas-body {
+            display: flex;
+            flex-grow: 0;
+            padding: 0;
+            overflow-y: visible;
+          }
+        }
+      }
+    }
+  }
+}
+// scss-docs-end navbar-expand-loop
+
+// Navbar themes
+//
+// Styles for switching between navbars with light or dark background.
+
+.navbar-light {
+  @include deprecate("`.navbar-light`", "v5.2.0", "v6.0.0", true);
+}
+
+.navbar-dark,
+.navbar[data-bs-theme="dark"] {
+  // scss-docs-start navbar-dark-css-vars
+  --#{$prefix}navbar-color: #{$navbar-dark-color};
+  --#{$prefix}navbar-hover-color: #{$navbar-dark-hover-color};
+  --#{$prefix}navbar-disabled-color: #{$navbar-dark-disabled-color};
+  --#{$prefix}navbar-active-color: #{$navbar-dark-active-color};
+  --#{$prefix}navbar-brand-color: #{$navbar-dark-brand-color};
+  --#{$prefix}navbar-brand-hover-color: #{$navbar-dark-brand-hover-color};
+  --#{$prefix}navbar-toggler-border-color: #{$navbar-dark-toggler-border-color};
+  --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-dark-toggler-icon-bg)};
+  // scss-docs-end navbar-dark-css-vars
+}
+
+@if $enable-dark-mode {
+  @include color-mode(dark) {
+    .navbar-toggler-icon {
+      --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-dark-toggler-icon-bg)};
+    }
+  }
+}
 
 
 // ---- unit 4 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
+// From twbs/bootstrap v5.3.3, scss/_functions.scss.
+// Copyright (c) 2011-2024 The Bootstrap Authors. MIT License.
+// Bootstrap functions
+//
+// Utility mixins and functions for evaluating source code across our variables, maps, and mixins.
+
+// Ascending
+// Used to evaluate Sass maps like our grid breakpoints.
+@mixin _assert-ascending($map, $map-name) {
+  $prev-key: null;
+  $prev-num: null;
+  @each $key, $num in $map {
+    @if $prev-num == null or unit($num) == "%" or unit($prev-num) == "%" {
+      // Do nothing
+    } @else if not comparable($prev-num, $num) {
+      @warn "Potentially invalid value for #{$map-name}: This map must be in ascending order, but key '#{$key}' has value #{$num} whose unit makes it incomparable to #{$prev-num}, the value of the previous key '#{$prev-key}' !";
+    } @else if $prev-num >= $num {
+      @warn "Invalid value for #{$map-name}: This map must be in ascending order, but key '#{$key}' has value #{$num} which isn't greater than #{$prev-num}, the value of the previous key '#{$prev-key}' !";
+    }
+    $prev-key: $key;
+    $prev-num: $num;
   }
 }
 
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
+// Starts at zero
+// Used to ensure the min-width of the lowest breakpoint starts at 0.
+@mixin _assert-starts-at-zero($map, $map-name: "$grid-breakpoints") {
+  @if length($map) > 0 {
+    $values: map-values($map);
+    $first-value: nth($values, 1);
+    @if $first-value != 0 {
+      @warn "First breakpoint in #{$map-name} must start at 0, but starts at #{$first-value}.";
+    }
+  }
 }
 
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
+// Colors
+@function to-rgb($value) {
+  @return red($value), green($value), blue($value);
 }
 
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
+// stylelint-disable scss/dollar-variable-pattern
+@function rgba-css-var($identifier, $target) {
+  @if $identifier == "body" and $target == "bg" {
+    @return rgba(var(--#{$prefix}#{$identifier}-bg-rgb), var(--#{$prefix}#{$target}-opacity));
+  } @if $identifier == "body" and $target == "text" {
+    @return rgba(var(--#{$prefix}#{$identifier}-color-rgb), var(--#{$prefix}#{$target}-opacity));
   } @else {
-    @warn "Unknown theme #{$theme}";
+    @return rgba(var(--#{$prefix}#{$identifier}-rgb), var(--#{$prefix}#{$target}-opacity));
   }
 }
 
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
+@function map-loop($map, $func, $args...) {
+  $_map: ();
 
+  @each $key, $value in $map {
+    // allow to pass the $key and $value of the map as an function argument
+    $_args: ();
+    @each $arg in $args {
+      $_args: append($_args, if($arg == "$key", $key, if($arg == "$value", $value, $arg)));
+    }
 
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
+    $_map: map-merge($_map, ($key: call(get-function($func), $_args...)));
   }
 
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
+  @return $_map;
+}
+// stylelint-enable scss/dollar-variable-pattern
 
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
+@function varify($list) {
+  $result: null;
+  @each $entry in $list {
+    $result: append($result, var(--#{$prefix}#{$entry}), space);
   }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
+  @return $result;
 }
 
-a{color:red;b:hover{x:y}}
+// Internal Bootstrap function to turn maps into its negative variant.
+// It prefixes the keys with `n` and makes the value negative.
+@function negativify-map($map) {
+  $result: ();
+  @each $key, $value in $map {
+    @if $key != 0 {
+      $result: map-merge($result, ("n" + $key: (-$value)));
+    }
+  }
+  @return $result;
+}
+
+// Get multiple keys from a sass map
+@function map-get-multiple($map, $values) {
+  $result: ();
+  @each $key, $value in $map {
+    @if (index($values, $key) != null) {
+      $result: map-merge($result, ($key: $value));
+    }
+  }
+  @return $result;
+}
+
+// Merge multiple maps
+@function map-merge-multiple($maps...) {
+  $merged-maps: ();
+
+  @each $map in $maps {
+    $merged-maps: map-merge($merged-maps, $map);
+  }
+  @return $merged-maps;
+}
+
+// Replace `$search` with `$replace` in `$string`
+// Used on our SVG icon backgrounds for custom forms.
+//
+// @author Kitty Giraudel
+// @param {String} $string - Initial string
+// @param {String} $search - Substring to replace
+// @param {String} $replace ('') - New value
+// @return {String} - Updated string
+@function str-replace($string, $search, $replace: "") {
+  $index: str-index($string, $search);
+
+  @if $index {
+    @return str-slice($string, 1, $index - 1) + $replace + str-replace(str-slice($string, $index + str-length($search)), $search, $replace);
+  }
+
+  @return $string;
+}
+
+// See https://codepen.io/kevinweber/pen/dXWoRw
+//
+// Requires the use of quotes around data URIs.
+
+@function escape-svg($string) {
+  @if str-index($string, "data:image/svg+xml") {
+    @each $char, $encoded in $escaped-characters {
+      // Do not escape the url brackets
+      @if str-index($string, "url(") == 1 {
+        $string: url("#{str-replace(str-slice($string, 6, -3), $char, $encoded)}");
+      } @else {
+        $string: str-replace($string, $char, $encoded);
+      }
+    }
+  }
+
+  @return $string;
+}
+
+// Color contrast
+// See https://github.com/twbs/bootstrap/pull/30168
+
+// A list of pre-calculated numbers of pow(divide((divide($value, 255) + .055), 1.055), 2.4). (from 0 to 255)
+// stylelint-disable-next-line scss/dollar-variable-default, scss/dollar-variable-pattern
+$_luminance-list: .0008 .001 .0011 .0013 .0015 .0017 .002 .0022 .0025 .0027 .003 .0033 .0037 .004 .0044 .0048 .0052 .0056 .006 .0065 .007 .0075 .008 .0086 .0091 .0097 .0103 .011 .0116 .0123 .013 .0137 .0144 .0152 .016 .0168 .0176 .0185 .0194 .0203 .0212 .0222 .0232 .0242 .0252 .0262 .0273 .0284 .0296 .0307 .0319 .0331 .0343 .0356 .0369 .0382 .0395 .0409 .0423 .0437 .0452 .0467 .0482 .0497 .0513 .0529 .0545 .0561 .0578 .0595 .0612 .063 .0648 .0666 .0685 .0704 .0723 .0742 .0762 .0782 .0802 .0823 .0844 .0865 .0887 .0908 .0931 .0953 .0976 .0999 .1022 .1046 .107 .1095 .1119 .1144 .117 .1195 .1221 .1248 .1274 .1301 .1329 .1356 .1384 .1413 .1441 .147 .15 .1529 .1559 .159 .162 .1651 .1683 .1714 .1746 .1779 .1812 .1845 .1878 .1912 .1946 .1981 .2016 .2051 .2086 .2122 .2159 .2195 .2232 .227 .2307 .2346 .2384 .2423 .2462 .2502 .2542 .2582 .2623 .2664 .2705 .2747 .2789 .2831 .2874 .2918 .2961 .3005 .305 .3095 .314 .3185 .3231 .3278 .3325 .3372 .3419 .3467 .3515 .3564 .3613 .3663 .3712 .3763 .3813 .3864 .3916 .3968 .402 .4072 .4125 .4179 .4233 .4287 .4342 .4397 .4452 .4508 .4564 .4621 .4678 .4735 .4793 .4851 .491 .4969 .5029 .5089 .5149 .521 .5271 .5333 .5395 .5457 .552 .5583 .5647 .5711 .5776 .5841 .5906 .5972 .6038 .6105 .6172 .624 .6308 .6376 .6445 .6514 .6584 .6654 .6724 .6795 .6867 .6939 .7011 .7084 .7157 .7231 .7305 .7379 .7454 .7529 .7605 .7682 .7758 .7835 .7913 .7991 .807 .8148 .8228 .8308 .8388 .8469 .855 .8632 .8714 .8796 .8879 .8963 .9047 .9131 .9216 .9301 .9387 .9473 .956 .9647 .9734 .9823 .9911 1;
+
+@function color-contrast($background, $color-contrast-dark: $color-contrast-dark, $color-contrast-light: $color-contrast-light, $min-contrast-ratio: $min-contrast-ratio) {
+  $foregrounds: $color-contrast-light, $color-contrast-dark, $white, $black;
+  $max-ratio: 0;
+  $max-ratio-color: null;
+
+  @each $color in $foregrounds {
+    $contrast-ratio: contrast-ratio($background, $color);
+    @if $contrast-ratio > $min-contrast-ratio {
+      @return $color;
+    } @else if $contrast-ratio > $max-ratio {
+      $max-ratio: $contrast-ratio;
+      $max-ratio-color: $color;
+    }
+  }
+
+  @warn "Found no color leading to #{$min-contrast-ratio}:1 contrast ratio against #{$background}...";
+
+  @return $max-ratio-color;
+}
+
+@function contrast-ratio($background, $foreground: $color-contrast-light) {
+  $l1: luminance($background);
+  $l2: luminance(opaque($background, $foreground));
+
+  @return if($l1 > $l2, divide($l1 + .05, $l2 + .05), divide($l2 + .05, $l1 + .05));
+}
+
+// Return WCAG2.1 relative luminance
+// See https://www.w3.org/TR/WCAG/#dfn-relative-luminance
+// See https://www.w3.org/TR/WCAG/#dfn-contrast-ratio
+@function luminance($color) {
+  $rgb: (
+    "r": red($color),
+    "g": green($color),
+    "b": blue($color)
+  );
+
+  @each $name, $value in $rgb {
+    $value: if(divide($value, 255) < .04045, divide(divide($value, 255), 12.92), nth($_luminance-list, $value + 1));
+    $rgb: map-merge($rgb, ($name: $value));
+  }
+
+  @return (map-get($rgb, "r") * .2126) + (map-get($rgb, "g") * .7152) + (map-get($rgb, "b") * .0722);
+}
+
+// Return opaque color
+// opaque(#fff, rgba(0, 0, 0, .5)) => #808080
+@function opaque($background, $foreground) {
+  @return mix(rgba($foreground, 1), $background, opacity($foreground) * 100%);
+}
+
+// scss-docs-start color-functions
+// Tint a color: mix a color with white
+@function tint-color($color, $weight) {
+  @return mix(white, $color, $weight);
+}
+
+// Shade a color: mix a color with black
+@function shade-color($color, $weight) {
+  @return mix(black, $color, $weight);
+}
+
+// Shade the color if the weight is positive, else tint it
+@function shift-color($color, $weight) {
+  @return if($weight > 0, shade-color($color, $weight), tint-color($color, -$weight));
+}
+// scss-docs-end color-functions
+
+// Return valid calc
+@function add($value1, $value2, $return-calc: true) {
+  @if $value1 == null {
+    @return $value2;
+  }
+
+  @if $value2 == null {
+    @return $value1;
+  }
+
+  @if type-of($value1) == number and type-of($value2) == number and comparable($value1, $value2) {
+    @return $value1 + $value2;
+  }
+
+  @return if($return-calc == true, calc(#{$value1} + #{$value2}), $value1 + unquote(" + ") + $value2);
+}
+
+@function subtract($value1, $value2, $return-calc: true) {
+  @if $value1 == null and $value2 == null {
+    @return null;
+  }
+
+  @if $value1 == null {
+    @return -$value2;
+  }
+
+  @if $value2 == null {
+    @return $value1;
+  }
+
+  @if type-of($value1) == number and type-of($value2) == number and comparable($value1, $value2) {
+    @return $value1 - $value2;
+  }
+
+  @if type-of($value2) != number {
+    $value2: unquote("(") + $value2 + unquote(")");
+  }
+
+  @return if($return-calc == true, calc(#{$value1} - #{$value2}), $value1 + unquote(" - ") + $value2);
+}
+
+@function divide($dividend, $divisor, $precision: 10) {
+  $sign: if($dividend > 0 and $divisor > 0 or $dividend < 0 and $divisor < 0, 1, -1);
+  $dividend: abs($dividend);
+  $divisor: abs($divisor);
+  @if $dividend == 0 {
+    @return 0;
+  }
+  @if $divisor == 0 {
+    @error "Cannot divide by 0";
+  }
+  $remainder: $dividend;
+  $result: 0;
+  $factor: 10;
+  @while ($remainder > 0 and $precision >= 0) {
+    $quotient: 0;
+    @while ($remainder >= $divisor) {
+      $remainder: $remainder - $divisor;
+      $quotient: $quotient + 1;
+    }
+    $result: $result * 10 + $quotient;
+    $factor: $factor * .1;
+    $remainder: $remainder * 10;
+    $precision: $precision - 1;
+    @if ($precision < 0 and $remainder >= $divisor * 5) {
+      $result: $result + 1;
+    }
+  }
+  $result: $result * $factor * $sign;
+  $dividend-unit: unit($dividend);
+  $divisor-unit: unit($divisor);
+  $unit-map: (
+    "px": 1px,
+    "rem": 1rem,
+    "em": 1em,
+    "%": 1%
+  );
+  @if ($dividend-unit != $divisor-unit and map-has-key($unit-map, $dividend-unit)) {
+    $result: $result * map-get($unit-map, $dividend-unit);
+  }
+  @return $result;
+}
 
 
 // ---- unit 5 ----
@@ -878,296 +1186,604 @@ a{color:red;b:hover{x:y}}
 
 
 // ---- unit 7 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
+// From twbs/bootstrap v5.3.3, scss/_navbar.scss.
+// Copyright (c) 2011-2024 The Bootstrap Authors. MIT License.
+// Navbar
+//
+// Provide a static navbar from which we expand to create full-width, fixed, and
+// other navbar variations.
 
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
+.navbar {
+  // scss-docs-start navbar-css-vars
+  --#{$prefix}navbar-padding-x: #{if($navbar-padding-x == null, 0, $navbar-padding-x)};
+  --#{$prefix}navbar-padding-y: #{$navbar-padding-y};
+  --#{$prefix}navbar-color: #{$navbar-light-color};
+  --#{$prefix}navbar-hover-color: #{$navbar-light-hover-color};
+  --#{$prefix}navbar-disabled-color: #{$navbar-light-disabled-color};
+  --#{$prefix}navbar-active-color: #{$navbar-light-active-color};
+  --#{$prefix}navbar-brand-padding-y: #{$navbar-brand-padding-y};
+  --#{$prefix}navbar-brand-margin-end: #{$navbar-brand-margin-end};
+  --#{$prefix}navbar-brand-font-size: #{$navbar-brand-font-size};
+  --#{$prefix}navbar-brand-color: #{$navbar-light-brand-color};
+  --#{$prefix}navbar-brand-hover-color: #{$navbar-light-brand-hover-color};
+  --#{$prefix}navbar-nav-link-padding-x: #{$navbar-nav-link-padding-x};
+  --#{$prefix}navbar-toggler-padding-y: #{$navbar-toggler-padding-y};
+  --#{$prefix}navbar-toggler-padding-x: #{$navbar-toggler-padding-x};
+  --#{$prefix}navbar-toggler-font-size: #{$navbar-toggler-font-size};
+  --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-light-toggler-icon-bg)};
+  --#{$prefix}navbar-toggler-border-color: #{$navbar-light-toggler-border-color};
+  --#{$prefix}navbar-toggler-border-radius: #{$navbar-toggler-border-radius};
+  --#{$prefix}navbar-toggler-focus-width: #{$navbar-toggler-focus-width};
+  --#{$prefix}navbar-toggler-transition: #{$navbar-toggler-transition};
+  // scss-docs-end navbar-css-vars
 
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
-}
+  position: relative;
+  display: flex;
+  flex-wrap: wrap; // allow us to do the line break for collapsing content
+  align-items: center;
+  justify-content: space-between; // space out brand from logo
+  padding: var(--#{$prefix}navbar-padding-y) var(--#{$prefix}navbar-padding-x);
+  @include gradient-bg();
 
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
+  // Because flex properties aren't inherited, we need to redeclare these first
+  // few properties so that content nested within behave properly.
+  // The `flex-wrap` property is inherited to simplify the expanded navbars
+  %container-flex-properties {
+    display: flex;
+    flex-wrap: inherit;
+    align-items: center;
+    justify-content: space-between;
   }
-}
 
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
-}
+  > .container,
+  > .container-fluid {
+    @extend %container-flex-properties;
+  }
 
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
+  @each $breakpoint, $container-max-width in $container-max-widths {
+    > .container#{breakpoint-infix($breakpoint, $container-max-widths)} {
+      @extend %container-flex-properties;
     }
   }
+}
+
+
+// Navbar brand
+//
+// Used for brand, project, or site names.
+
+.navbar-brand {
+  padding-top: var(--#{$prefix}navbar-brand-padding-y);
+  padding-bottom: var(--#{$prefix}navbar-brand-padding-y);
+  margin-right: var(--#{$prefix}navbar-brand-margin-end);
+  @include font-size(var(--#{$prefix}navbar-brand-font-size));
+  color: var(--#{$prefix}navbar-brand-color);
+  text-decoration: if($link-decoration == none, null, none);
+  white-space: nowrap;
+
   &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
-  }
-  a:not(.plain):hover {
-    text-decoration: underline;
-  }
-
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
-    }
-  }
-
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
+  &:focus {
+    color: var(--#{$prefix}navbar-brand-hover-color);
+    text-decoration: if($link-hover-decoration == underline, none, null);
   }
 }
 
-/* built at #{math.floor(1.5)} */
+
+// Navbar nav
+//
+// Custom navbar navigation (doesn't require `.nav`, but does make use of `.nav-link`).
+
+.navbar-nav {
+  // scss-docs-start navbar-nav-css-vars
+  --#{$prefix}nav-link-padding-x: 0;
+  --#{$prefix}nav-link-padding-y: #{$nav-link-padding-y};
+  @include rfs($nav-link-font-size, --#{$prefix}nav-link-font-size);
+  --#{$prefix}nav-link-font-weight: #{$nav-link-font-weight};
+  --#{$prefix}nav-link-color: var(--#{$prefix}navbar-color);
+  --#{$prefix}nav-link-hover-color: var(--#{$prefix}navbar-hover-color);
+  --#{$prefix}nav-link-disabled-color: var(--#{$prefix}navbar-disabled-color);
+  // scss-docs-end navbar-nav-css-vars
+
+  display: flex;
+  flex-direction: column; // cannot use `inherit` to get the `.navbar`s value
+  padding-left: 0;
+  margin-bottom: 0;
+  list-style: none;
+
+  .nav-link {
+    &.active,
+    &.show {
+      color: var(--#{$prefix}navbar-active-color);
+    }
+  }
+
+  .dropdown-menu {
+    position: static;
+  }
+}
+
+
+// Navbar text
+//
+//
+
+.navbar-text {
+  padding-top: $nav-link-padding-y;
+  padding-bottom: $nav-link-padding-y;
+  color: var(--#{$prefix}navbar-color);
+
+  a,
+  a:hover,
+  a:focus  {
+    color: var(--#{$prefix}navbar-active-color);
+  }
+}
+
+
+// Responsive navbar
+//
+// Custom styles for responsive collapsing and toggling of navbar contents.
+// Powered by the collapse Bootstrap JavaScript plugin.
+
+// When collapsed, prevent the toggleable navbar contents from appearing in
+// the default flexbox row orientation. Requires the use of `flex-wrap: wrap`
+// on the `.navbar` parent.
+.navbar-collapse {
+  flex-basis: 100%;
+  flex-grow: 1;
+  // For always expanded or extra full navbars, ensure content aligns itself
+  // properly vertically. Can be easily overridden with flex utilities.
+  align-items: center;
+}
+
+// Button for toggling the navbar when in its collapsed state
+.navbar-toggler {
+  padding: var(--#{$prefix}navbar-toggler-padding-y) var(--#{$prefix}navbar-toggler-padding-x);
+  @include font-size(var(--#{$prefix}navbar-toggler-font-size));
+  line-height: 1;
+  color: var(--#{$prefix}navbar-color);
+  background-color: transparent; // remove default button style
+  border: var(--#{$prefix}border-width) solid var(--#{$prefix}navbar-toggler-border-color); // remove default button style
+  @include border-radius(var(--#{$prefix}navbar-toggler-border-radius));
+  @include transition(var(--#{$prefix}navbar-toggler-transition));
+
+  &:hover {
+    text-decoration: none;
+  }
+
+  &:focus {
+    text-decoration: none;
+    outline: 0;
+    box-shadow: 0 0 0 var(--#{$prefix}navbar-toggler-focus-width);
+  }
+}
+
+// Keep as a separate element so folks can easily override it with another icon
+// or image file as needed.
+.navbar-toggler-icon {
+  display: inline-block;
+  width: 1.5em;
+  height: 1.5em;
+  vertical-align: middle;
+  background-image: var(--#{$prefix}navbar-toggler-icon-bg);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100%;
+}
+
+.navbar-nav-scroll {
+  max-height: var(--#{$prefix}scroll-height, 75vh);
+  overflow-y: auto;
+}
+
+// scss-docs-start navbar-expand-loop
+// Generate series of `.navbar-expand-*` responsive classes for configuring
+// where your navbar collapses.
+.navbar-expand {
+  @each $breakpoint in map-keys($grid-breakpoints) {
+    $next: breakpoint-next($breakpoint, $grid-breakpoints);
+    $infix: breakpoint-infix($next, $grid-breakpoints);
+
+    // stylelint-disable-next-line scss/selector-no-union-class-name
+    &#{$infix} {
+      @include media-breakpoint-up($next) {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+
+        .navbar-nav {
+          flex-direction: row;
+
+          .dropdown-menu {
+            position: absolute;
+          }
+
+          .nav-link {
+            padding-right: var(--#{$prefix}navbar-nav-link-padding-x);
+            padding-left: var(--#{$prefix}navbar-nav-link-padding-x);
+          }
+        }
+
+        .navbar-nav-scroll {
+          overflow: visible;
+        }
+
+        .navbar-collapse {
+          display: flex !important; // stylelint-disable-line declaration-no-important
+          flex-basis: auto;
+        }
+
+        .navbar-toggler {
+          display: none;
+        }
+
+        .offcanvas {
+          // stylelint-disable declaration-no-important
+          position: static;
+          z-index: auto;
+          flex-grow: 1;
+          width: auto !important;
+          height: auto !important;
+          visibility: visible !important;
+          background-color: transparent !important;
+          border: 0 !important;
+          transform: none !important;
+          @include box-shadow(none);
+          @include transition(none);
+          // stylelint-enable declaration-no-important
+
+          .offcanvas-header {
+            display: none;
+          }
+
+          .offcanvas-body {
+            display: flex;
+            flex-grow: 0;
+            padding: 0;
+            overflow-y: visible;
+          }
+        }
+      }
+    }
+  }
+}
+// scss-docs-end navbar-expand-loop
+
+// Navbar themes
+//
+// Styles for switching between navbars with light or dark background.
+
+.navbar-light {
+  @include deprecate("`.navbar-light`", "v5.2.0", "v6.0.0", true);
+}
+
+.navbar-dark,
+.navbar[data-bs-theme="dark"] {
+  // scss-docs-start navbar-dark-css-vars
+  --#{$prefix}navbar-color: #{$navbar-dark-color};
+  --#{$prefix}navbar-hover-color: #{$navbar-dark-hover-color};
+  --#{$prefix}navbar-disabled-color: #{$navbar-dark-disabled-color};
+  --#{$prefix}navbar-active-color: #{$navbar-dark-active-color};
+  --#{$prefix}navbar-brand-color: #{$navbar-dark-brand-color};
+  --#{$prefix}navbar-brand-hover-color: #{$navbar-dark-brand-hover-color};
+  --#{$prefix}navbar-toggler-border-color: #{$navbar-dark-toggler-border-color};
+  --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-dark-toggler-icon-bg)};
+  // scss-docs-end navbar-dark-css-vars
+}
+
+@if $enable-dark-mode {
+  @include color-mode(dark) {
+    .navbar-toggler-icon {
+      --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-dark-toggler-icon-bg)};
+    }
+  }
+}
 
 
 // ---- unit 8 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
+// From twbs/bootstrap v5.3.3, scss/_functions.scss.
+// Copyright (c) 2011-2024 The Bootstrap Authors. MIT License.
+// Bootstrap functions
+//
+// Utility mixins and functions for evaluating source code across our variables, maps, and mixins.
+
+// Ascending
+// Used to evaluate Sass maps like our grid breakpoints.
+@mixin _assert-ascending($map, $map-name) {
+  $prev-key: null;
+  $prev-num: null;
+  @each $key, $num in $map {
+    @if $prev-num == null or unit($num) == "%" or unit($prev-num) == "%" {
+      // Do nothing
+    } @else if not comparable($prev-num, $num) {
+      @warn "Potentially invalid value for #{$map-name}: This map must be in ascending order, but key '#{$key}' has value #{$num} whose unit makes it incomparable to #{$prev-num}, the value of the previous key '#{$prev-key}' !";
+    } @else if $prev-num >= $num {
+      @warn "Invalid value for #{$map-name}: This map must be in ascending order, but key '#{$key}' has value #{$num} which isn't greater than #{$prev-num}, the value of the previous key '#{$prev-key}' !";
+    }
+    $prev-key: $key;
+    $prev-num: $num;
   }
 }
 
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
+// Starts at zero
+// Used to ensure the min-width of the lowest breakpoint starts at 0.
+@mixin _assert-starts-at-zero($map, $map-name: "$grid-breakpoints") {
+  @if length($map) > 0 {
+    $values: map-values($map);
+    $first-value: nth($values, 1);
+    @if $first-value != 0 {
+      @warn "First breakpoint in #{$map-name} must start at 0, but starts at #{$first-value}.";
+    }
+  }
 }
 
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
+// Colors
+@function to-rgb($value) {
+  @return red($value), green($value), blue($value);
 }
 
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
+// stylelint-disable scss/dollar-variable-pattern
+@function rgba-css-var($identifier, $target) {
+  @if $identifier == "body" and $target == "bg" {
+    @return rgba(var(--#{$prefix}#{$identifier}-bg-rgb), var(--#{$prefix}#{$target}-opacity));
+  } @if $identifier == "body" and $target == "text" {
+    @return rgba(var(--#{$prefix}#{$identifier}-color-rgb), var(--#{$prefix}#{$target}-opacity));
   } @else {
-    @warn "Unknown theme #{$theme}";
+    @return rgba(var(--#{$prefix}#{$identifier}-rgb), var(--#{$prefix}#{$target}-opacity));
   }
 }
 
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
+@function map-loop($map, $func, $args...) {
+  $_map: ();
 
+  @each $key, $value in $map {
+    // allow to pass the $key and $value of the map as an function argument
+    $_args: ();
+    @each $arg in $args {
+      $_args: append($_args, if($arg == "$key", $key, if($arg == "$value", $value, $arg)));
+    }
 
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
+    $_map: map-merge($_map, ($key: call(get-function($func), $_args...)));
   }
 
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
+  @return $_map;
+}
+// stylelint-enable scss/dollar-variable-pattern
 
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
+@function varify($list) {
+  $result: null;
+  @each $entry in $list {
+    $result: append($result, var(--#{$prefix}#{$entry}), space);
   }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
+  @return $result;
 }
 
-a{color:red;b:hover{x:y}}
+// Internal Bootstrap function to turn maps into its negative variant.
+// It prefixes the keys with `n` and makes the value negative.
+@function negativify-map($map) {
+  $result: ();
+  @each $key, $value in $map {
+    @if $key != 0 {
+      $result: map-merge($result, ("n" + $key: (-$value)));
+    }
+  }
+  @return $result;
+}
+
+// Get multiple keys from a sass map
+@function map-get-multiple($map, $values) {
+  $result: ();
+  @each $key, $value in $map {
+    @if (index($values, $key) != null) {
+      $result: map-merge($result, ($key: $value));
+    }
+  }
+  @return $result;
+}
+
+// Merge multiple maps
+@function map-merge-multiple($maps...) {
+  $merged-maps: ();
+
+  @each $map in $maps {
+    $merged-maps: map-merge($merged-maps, $map);
+  }
+  @return $merged-maps;
+}
+
+// Replace `$search` with `$replace` in `$string`
+// Used on our SVG icon backgrounds for custom forms.
+//
+// @author Kitty Giraudel
+// @param {String} $string - Initial string
+// @param {String} $search - Substring to replace
+// @param {String} $replace ('') - New value
+// @return {String} - Updated string
+@function str-replace($string, $search, $replace: "") {
+  $index: str-index($string, $search);
+
+  @if $index {
+    @return str-slice($string, 1, $index - 1) + $replace + str-replace(str-slice($string, $index + str-length($search)), $search, $replace);
+  }
+
+  @return $string;
+}
+
+// See https://codepen.io/kevinweber/pen/dXWoRw
+//
+// Requires the use of quotes around data URIs.
+
+@function escape-svg($string) {
+  @if str-index($string, "data:image/svg+xml") {
+    @each $char, $encoded in $escaped-characters {
+      // Do not escape the url brackets
+      @if str-index($string, "url(") == 1 {
+        $string: url("#{str-replace(str-slice($string, 6, -3), $char, $encoded)}");
+      } @else {
+        $string: str-replace($string, $char, $encoded);
+      }
+    }
+  }
+
+  @return $string;
+}
+
+// Color contrast
+// See https://github.com/twbs/bootstrap/pull/30168
+
+// A list of pre-calculated numbers of pow(divide((divide($value, 255) + .055), 1.055), 2.4). (from 0 to 255)
+// stylelint-disable-next-line scss/dollar-variable-default, scss/dollar-variable-pattern
+$_luminance-list: .0008 .001 .0011 .0013 .0015 .0017 .002 .0022 .0025 .0027 .003 .0033 .0037 .004 .0044 .0048 .0052 .0056 .006 .0065 .007 .0075 .008 .0086 .0091 .0097 .0103 .011 .0116 .0123 .013 .0137 .0144 .0152 .016 .0168 .0176 .0185 .0194 .0203 .0212 .0222 .0232 .0242 .0252 .0262 .0273 .0284 .0296 .0307 .0319 .0331 .0343 .0356 .0369 .0382 .0395 .0409 .0423 .0437 .0452 .0467 .0482 .0497 .0513 .0529 .0545 .0561 .0578 .0595 .0612 .063 .0648 .0666 .0685 .0704 .0723 .0742 .0762 .0782 .0802 .0823 .0844 .0865 .0887 .0908 .0931 .0953 .0976 .0999 .1022 .1046 .107 .1095 .1119 .1144 .117 .1195 .1221 .1248 .1274 .1301 .1329 .1356 .1384 .1413 .1441 .147 .15 .1529 .1559 .159 .162 .1651 .1683 .1714 .1746 .1779 .1812 .1845 .1878 .1912 .1946 .1981 .2016 .2051 .2086 .2122 .2159 .2195 .2232 .227 .2307 .2346 .2384 .2423 .2462 .2502 .2542 .2582 .2623 .2664 .2705 .2747 .2789 .2831 .2874 .2918 .2961 .3005 .305 .3095 .314 .3185 .3231 .3278 .3325 .3372 .3419 .3467 .3515 .3564 .3613 .3663 .3712 .3763 .3813 .3864 .3916 .3968 .402 .4072 .4125 .4179 .4233 .4287 .4342 .4397 .4452 .4508 .4564 .4621 .4678 .4735 .4793 .4851 .491 .4969 .5029 .5089 .5149 .521 .5271 .5333 .5395 .5457 .552 .5583 .5647 .5711 .5776 .5841 .5906 .5972 .6038 .6105 .6172 .624 .6308 .6376 .6445 .6514 .6584 .6654 .6724 .6795 .6867 .6939 .7011 .7084 .7157 .7231 .7305 .7379 .7454 .7529 .7605 .7682 .7758 .7835 .7913 .7991 .807 .8148 .8228 .8308 .8388 .8469 .855 .8632 .8714 .8796 .8879 .8963 .9047 .9131 .9216 .9301 .9387 .9473 .956 .9647 .9734 .9823 .9911 1;
+
+@function color-contrast($background, $color-contrast-dark: $color-contrast-dark, $color-contrast-light: $color-contrast-light, $min-contrast-ratio: $min-contrast-ratio) {
+  $foregrounds: $color-contrast-light, $color-contrast-dark, $white, $black;
+  $max-ratio: 0;
+  $max-ratio-color: null;
+
+  @each $color in $foregrounds {
+    $contrast-ratio: contrast-ratio($background, $color);
+    @if $contrast-ratio > $min-contrast-ratio {
+      @return $color;
+    } @else if $contrast-ratio > $max-ratio {
+      $max-ratio: $contrast-ratio;
+      $max-ratio-color: $color;
+    }
+  }
+
+  @warn "Found no color leading to #{$min-contrast-ratio}:1 contrast ratio against #{$background}...";
+
+  @return $max-ratio-color;
+}
+
+@function contrast-ratio($background, $foreground: $color-contrast-light) {
+  $l1: luminance($background);
+  $l2: luminance(opaque($background, $foreground));
+
+  @return if($l1 > $l2, divide($l1 + .05, $l2 + .05), divide($l2 + .05, $l1 + .05));
+}
+
+// Return WCAG2.1 relative luminance
+// See https://www.w3.org/TR/WCAG/#dfn-relative-luminance
+// See https://www.w3.org/TR/WCAG/#dfn-contrast-ratio
+@function luminance($color) {
+  $rgb: (
+    "r": red($color),
+    "g": green($color),
+    "b": blue($color)
+  );
+
+  @each $name, $value in $rgb {
+    $value: if(divide($value, 255) < .04045, divide(divide($value, 255), 12.92), nth($_luminance-list, $value + 1));
+    $rgb: map-merge($rgb, ($name: $value));
+  }
+
+  @return (map-get($rgb, "r") * .2126) + (map-get($rgb, "g") * .7152) + (map-get($rgb, "b") * .0722);
+}
+
+// Return opaque color
+// opaque(#fff, rgba(0, 0, 0, .5)) => #808080
+@function opaque($background, $foreground) {
+  @return mix(rgba($foreground, 1), $background, opacity($foreground) * 100%);
+}
+
+// scss-docs-start color-functions
+// Tint a color: mix a color with white
+@function tint-color($color, $weight) {
+  @return mix(white, $color, $weight);
+}
+
+// Shade a color: mix a color with black
+@function shade-color($color, $weight) {
+  @return mix(black, $color, $weight);
+}
+
+// Shade the color if the weight is positive, else tint it
+@function shift-color($color, $weight) {
+  @return if($weight > 0, shade-color($color, $weight), tint-color($color, -$weight));
+}
+// scss-docs-end color-functions
+
+// Return valid calc
+@function add($value1, $value2, $return-calc: true) {
+  @if $value1 == null {
+    @return $value2;
+  }
+
+  @if $value2 == null {
+    @return $value1;
+  }
+
+  @if type-of($value1) == number and type-of($value2) == number and comparable($value1, $value2) {
+    @return $value1 + $value2;
+  }
+
+  @return if($return-calc == true, calc(#{$value1} + #{$value2}), $value1 + unquote(" + ") + $value2);
+}
+
+@function subtract($value1, $value2, $return-calc: true) {
+  @if $value1 == null and $value2 == null {
+    @return null;
+  }
+
+  @if $value1 == null {
+    @return -$value2;
+  }
+
+  @if $value2 == null {
+    @return $value1;
+  }
+
+  @if type-of($value1) == number and type-of($value2) == number and comparable($value1, $value2) {
+    @return $value1 - $value2;
+  }
+
+  @if type-of($value2) != number {
+    $value2: unquote("(") + $value2 + unquote(")");
+  }
+
+  @return if($return-calc == true, calc(#{$value1} - #{$value2}), $value1 + unquote(" - ") + $value2);
+}
+
+@function divide($dividend, $divisor, $precision: 10) {
+  $sign: if($dividend > 0 and $divisor > 0 or $dividend < 0 and $divisor < 0, 1, -1);
+  $dividend: abs($dividend);
+  $divisor: abs($divisor);
+  @if $dividend == 0 {
+    @return 0;
+  }
+  @if $divisor == 0 {
+    @error "Cannot divide by 0";
+  }
+  $remainder: $dividend;
+  $result: 0;
+  $factor: 10;
+  @while ($remainder > 0 and $precision >= 0) {
+    $quotient: 0;
+    @while ($remainder >= $divisor) {
+      $remainder: $remainder - $divisor;
+      $quotient: $quotient + 1;
+    }
+    $result: $result * 10 + $quotient;
+    $factor: $factor * .1;
+    $remainder: $remainder * 10;
+    $precision: $precision - 1;
+    @if ($precision < 0 and $remainder >= $divisor * 5) {
+      $result: $result + 1;
+    }
+  }
+  $result: $result * $factor * $sign;
+  $dividend-unit: unit($dividend);
+  $divisor-unit: unit($divisor);
+  $unit-map: (
+    "px": 1px,
+    "rem": 1rem,
+    "em": 1em,
+    "%": 1%
+  );
+  @if ($dividend-unit != $divisor-unit and map-has-key($unit-map, $dividend-unit)) {
+    $result: $result * map-get($unit-map, $dividend-unit);
+  }
+  @return $result;
+}
 
 
 // ---- unit 9 ----
@@ -1464,296 +2080,604 @@ a{color:red;b:hover{x:y}}
 
 
 // ---- unit 11 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
+// From twbs/bootstrap v5.3.3, scss/_navbar.scss.
+// Copyright (c) 2011-2024 The Bootstrap Authors. MIT License.
+// Navbar
+//
+// Provide a static navbar from which we expand to create full-width, fixed, and
+// other navbar variations.
 
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
+.navbar {
+  // scss-docs-start navbar-css-vars
+  --#{$prefix}navbar-padding-x: #{if($navbar-padding-x == null, 0, $navbar-padding-x)};
+  --#{$prefix}navbar-padding-y: #{$navbar-padding-y};
+  --#{$prefix}navbar-color: #{$navbar-light-color};
+  --#{$prefix}navbar-hover-color: #{$navbar-light-hover-color};
+  --#{$prefix}navbar-disabled-color: #{$navbar-light-disabled-color};
+  --#{$prefix}navbar-active-color: #{$navbar-light-active-color};
+  --#{$prefix}navbar-brand-padding-y: #{$navbar-brand-padding-y};
+  --#{$prefix}navbar-brand-margin-end: #{$navbar-brand-margin-end};
+  --#{$prefix}navbar-brand-font-size: #{$navbar-brand-font-size};
+  --#{$prefix}navbar-brand-color: #{$navbar-light-brand-color};
+  --#{$prefix}navbar-brand-hover-color: #{$navbar-light-brand-hover-color};
+  --#{$prefix}navbar-nav-link-padding-x: #{$navbar-nav-link-padding-x};
+  --#{$prefix}navbar-toggler-padding-y: #{$navbar-toggler-padding-y};
+  --#{$prefix}navbar-toggler-padding-x: #{$navbar-toggler-padding-x};
+  --#{$prefix}navbar-toggler-font-size: #{$navbar-toggler-font-size};
+  --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-light-toggler-icon-bg)};
+  --#{$prefix}navbar-toggler-border-color: #{$navbar-light-toggler-border-color};
+  --#{$prefix}navbar-toggler-border-radius: #{$navbar-toggler-border-radius};
+  --#{$prefix}navbar-toggler-focus-width: #{$navbar-toggler-focus-width};
+  --#{$prefix}navbar-toggler-transition: #{$navbar-toggler-transition};
+  // scss-docs-end navbar-css-vars
 
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
-}
+  position: relative;
+  display: flex;
+  flex-wrap: wrap; // allow us to do the line break for collapsing content
+  align-items: center;
+  justify-content: space-between; // space out brand from logo
+  padding: var(--#{$prefix}navbar-padding-y) var(--#{$prefix}navbar-padding-x);
+  @include gradient-bg();
 
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
+  // Because flex properties aren't inherited, we need to redeclare these first
+  // few properties so that content nested within behave properly.
+  // The `flex-wrap` property is inherited to simplify the expanded navbars
+  %container-flex-properties {
+    display: flex;
+    flex-wrap: inherit;
+    align-items: center;
+    justify-content: space-between;
   }
-}
 
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
-}
+  > .container,
+  > .container-fluid {
+    @extend %container-flex-properties;
+  }
 
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
+  @each $breakpoint, $container-max-width in $container-max-widths {
+    > .container#{breakpoint-infix($breakpoint, $container-max-widths)} {
+      @extend %container-flex-properties;
     }
   }
+}
+
+
+// Navbar brand
+//
+// Used for brand, project, or site names.
+
+.navbar-brand {
+  padding-top: var(--#{$prefix}navbar-brand-padding-y);
+  padding-bottom: var(--#{$prefix}navbar-brand-padding-y);
+  margin-right: var(--#{$prefix}navbar-brand-margin-end);
+  @include font-size(var(--#{$prefix}navbar-brand-font-size));
+  color: var(--#{$prefix}navbar-brand-color);
+  text-decoration: if($link-decoration == none, null, none);
+  white-space: nowrap;
+
   &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
-  }
-  a:not(.plain):hover {
-    text-decoration: underline;
-  }
-
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
-    }
-  }
-
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
+  &:focus {
+    color: var(--#{$prefix}navbar-brand-hover-color);
+    text-decoration: if($link-hover-decoration == underline, none, null);
   }
 }
 
-/* built at #{math.floor(1.5)} */
+
+// Navbar nav
+//
+// Custom navbar navigation (doesn't require `.nav`, but does make use of `.nav-link`).
+
+.navbar-nav {
+  // scss-docs-start navbar-nav-css-vars
+  --#{$prefix}nav-link-padding-x: 0;
+  --#{$prefix}nav-link-padding-y: #{$nav-link-padding-y};
+  @include rfs($nav-link-font-size, --#{$prefix}nav-link-font-size);
+  --#{$prefix}nav-link-font-weight: #{$nav-link-font-weight};
+  --#{$prefix}nav-link-color: var(--#{$prefix}navbar-color);
+  --#{$prefix}nav-link-hover-color: var(--#{$prefix}navbar-hover-color);
+  --#{$prefix}nav-link-disabled-color: var(--#{$prefix}navbar-disabled-color);
+  // scss-docs-end navbar-nav-css-vars
+
+  display: flex;
+  flex-direction: column; // cannot use `inherit` to get the `.navbar`s value
+  padding-left: 0;
+  margin-bottom: 0;
+  list-style: none;
+
+  .nav-link {
+    &.active,
+    &.show {
+      color: var(--#{$prefix}navbar-active-color);
+    }
+  }
+
+  .dropdown-menu {
+    position: static;
+  }
+}
+
+
+// Navbar text
+//
+//
+
+.navbar-text {
+  padding-top: $nav-link-padding-y;
+  padding-bottom: $nav-link-padding-y;
+  color: var(--#{$prefix}navbar-color);
+
+  a,
+  a:hover,
+  a:focus  {
+    color: var(--#{$prefix}navbar-active-color);
+  }
+}
+
+
+// Responsive navbar
+//
+// Custom styles for responsive collapsing and toggling of navbar contents.
+// Powered by the collapse Bootstrap JavaScript plugin.
+
+// When collapsed, prevent the toggleable navbar contents from appearing in
+// the default flexbox row orientation. Requires the use of `flex-wrap: wrap`
+// on the `.navbar` parent.
+.navbar-collapse {
+  flex-basis: 100%;
+  flex-grow: 1;
+  // For always expanded or extra full navbars, ensure content aligns itself
+  // properly vertically. Can be easily overridden with flex utilities.
+  align-items: center;
+}
+
+// Button for toggling the navbar when in its collapsed state
+.navbar-toggler {
+  padding: var(--#{$prefix}navbar-toggler-padding-y) var(--#{$prefix}navbar-toggler-padding-x);
+  @include font-size(var(--#{$prefix}navbar-toggler-font-size));
+  line-height: 1;
+  color: var(--#{$prefix}navbar-color);
+  background-color: transparent; // remove default button style
+  border: var(--#{$prefix}border-width) solid var(--#{$prefix}navbar-toggler-border-color); // remove default button style
+  @include border-radius(var(--#{$prefix}navbar-toggler-border-radius));
+  @include transition(var(--#{$prefix}navbar-toggler-transition));
+
+  &:hover {
+    text-decoration: none;
+  }
+
+  &:focus {
+    text-decoration: none;
+    outline: 0;
+    box-shadow: 0 0 0 var(--#{$prefix}navbar-toggler-focus-width);
+  }
+}
+
+// Keep as a separate element so folks can easily override it with another icon
+// or image file as needed.
+.navbar-toggler-icon {
+  display: inline-block;
+  width: 1.5em;
+  height: 1.5em;
+  vertical-align: middle;
+  background-image: var(--#{$prefix}navbar-toggler-icon-bg);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100%;
+}
+
+.navbar-nav-scroll {
+  max-height: var(--#{$prefix}scroll-height, 75vh);
+  overflow-y: auto;
+}
+
+// scss-docs-start navbar-expand-loop
+// Generate series of `.navbar-expand-*` responsive classes for configuring
+// where your navbar collapses.
+.navbar-expand {
+  @each $breakpoint in map-keys($grid-breakpoints) {
+    $next: breakpoint-next($breakpoint, $grid-breakpoints);
+    $infix: breakpoint-infix($next, $grid-breakpoints);
+
+    // stylelint-disable-next-line scss/selector-no-union-class-name
+    &#{$infix} {
+      @include media-breakpoint-up($next) {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+
+        .navbar-nav {
+          flex-direction: row;
+
+          .dropdown-menu {
+            position: absolute;
+          }
+
+          .nav-link {
+            padding-right: var(--#{$prefix}navbar-nav-link-padding-x);
+            padding-left: var(--#{$prefix}navbar-nav-link-padding-x);
+          }
+        }
+
+        .navbar-nav-scroll {
+          overflow: visible;
+        }
+
+        .navbar-collapse {
+          display: flex !important; // stylelint-disable-line declaration-no-important
+          flex-basis: auto;
+        }
+
+        .navbar-toggler {
+          display: none;
+        }
+
+        .offcanvas {
+          // stylelint-disable declaration-no-important
+          position: static;
+          z-index: auto;
+          flex-grow: 1;
+          width: auto !important;
+          height: auto !important;
+          visibility: visible !important;
+          background-color: transparent !important;
+          border: 0 !important;
+          transform: none !important;
+          @include box-shadow(none);
+          @include transition(none);
+          // stylelint-enable declaration-no-important
+
+          .offcanvas-header {
+            display: none;
+          }
+
+          .offcanvas-body {
+            display: flex;
+            flex-grow: 0;
+            padding: 0;
+            overflow-y: visible;
+          }
+        }
+      }
+    }
+  }
+}
+// scss-docs-end navbar-expand-loop
+
+// Navbar themes
+//
+// Styles for switching between navbars with light or dark background.
+
+.navbar-light {
+  @include deprecate("`.navbar-light`", "v5.2.0", "v6.0.0", true);
+}
+
+.navbar-dark,
+.navbar[data-bs-theme="dark"] {
+  // scss-docs-start navbar-dark-css-vars
+  --#{$prefix}navbar-color: #{$navbar-dark-color};
+  --#{$prefix}navbar-hover-color: #{$navbar-dark-hover-color};
+  --#{$prefix}navbar-disabled-color: #{$navbar-dark-disabled-color};
+  --#{$prefix}navbar-active-color: #{$navbar-dark-active-color};
+  --#{$prefix}navbar-brand-color: #{$navbar-dark-brand-color};
+  --#{$prefix}navbar-brand-hover-color: #{$navbar-dark-brand-hover-color};
+  --#{$prefix}navbar-toggler-border-color: #{$navbar-dark-toggler-border-color};
+  --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-dark-toggler-icon-bg)};
+  // scss-docs-end navbar-dark-css-vars
+}
+
+@if $enable-dark-mode {
+  @include color-mode(dark) {
+    .navbar-toggler-icon {
+      --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-dark-toggler-icon-bg)};
+    }
+  }
+}
 
 
 // ---- unit 12 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
+// From twbs/bootstrap v5.3.3, scss/_functions.scss.
+// Copyright (c) 2011-2024 The Bootstrap Authors. MIT License.
+// Bootstrap functions
+//
+// Utility mixins and functions for evaluating source code across our variables, maps, and mixins.
+
+// Ascending
+// Used to evaluate Sass maps like our grid breakpoints.
+@mixin _assert-ascending($map, $map-name) {
+  $prev-key: null;
+  $prev-num: null;
+  @each $key, $num in $map {
+    @if $prev-num == null or unit($num) == "%" or unit($prev-num) == "%" {
+      // Do nothing
+    } @else if not comparable($prev-num, $num) {
+      @warn "Potentially invalid value for #{$map-name}: This map must be in ascending order, but key '#{$key}' has value #{$num} whose unit makes it incomparable to #{$prev-num}, the value of the previous key '#{$prev-key}' !";
+    } @else if $prev-num >= $num {
+      @warn "Invalid value for #{$map-name}: This map must be in ascending order, but key '#{$key}' has value #{$num} which isn't greater than #{$prev-num}, the value of the previous key '#{$prev-key}' !";
+    }
+    $prev-key: $key;
+    $prev-num: $num;
   }
 }
 
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
+// Starts at zero
+// Used to ensure the min-width of the lowest breakpoint starts at 0.
+@mixin _assert-starts-at-zero($map, $map-name: "$grid-breakpoints") {
+  @if length($map) > 0 {
+    $values: map-values($map);
+    $first-value: nth($values, 1);
+    @if $first-value != 0 {
+      @warn "First breakpoint in #{$map-name} must start at 0, but starts at #{$first-value}.";
+    }
+  }
 }
 
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
+// Colors
+@function to-rgb($value) {
+  @return red($value), green($value), blue($value);
 }
 
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
+// stylelint-disable scss/dollar-variable-pattern
+@function rgba-css-var($identifier, $target) {
+  @if $identifier == "body" and $target == "bg" {
+    @return rgba(var(--#{$prefix}#{$identifier}-bg-rgb), var(--#{$prefix}#{$target}-opacity));
+  } @if $identifier == "body" and $target == "text" {
+    @return rgba(var(--#{$prefix}#{$identifier}-color-rgb), var(--#{$prefix}#{$target}-opacity));
   } @else {
-    @warn "Unknown theme #{$theme}";
+    @return rgba(var(--#{$prefix}#{$identifier}-rgb), var(--#{$prefix}#{$target}-opacity));
   }
 }
 
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
+@function map-loop($map, $func, $args...) {
+  $_map: ();
 
+  @each $key, $value in $map {
+    // allow to pass the $key and $value of the map as an function argument
+    $_args: ();
+    @each $arg in $args {
+      $_args: append($_args, if($arg == "$key", $key, if($arg == "$value", $value, $arg)));
+    }
 
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
+    $_map: map-merge($_map, ($key: call(get-function($func), $_args...)));
   }
 
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
+  @return $_map;
+}
+// stylelint-enable scss/dollar-variable-pattern
 
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
+@function varify($list) {
+  $result: null;
+  @each $entry in $list {
+    $result: append($result, var(--#{$prefix}#{$entry}), space);
   }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
+  @return $result;
 }
 
-a{color:red;b:hover{x:y}}
+// Internal Bootstrap function to turn maps into its negative variant.
+// It prefixes the keys with `n` and makes the value negative.
+@function negativify-map($map) {
+  $result: ();
+  @each $key, $value in $map {
+    @if $key != 0 {
+      $result: map-merge($result, ("n" + $key: (-$value)));
+    }
+  }
+  @return $result;
+}
+
+// Get multiple keys from a sass map
+@function map-get-multiple($map, $values) {
+  $result: ();
+  @each $key, $value in $map {
+    @if (index($values, $key) != null) {
+      $result: map-merge($result, ($key: $value));
+    }
+  }
+  @return $result;
+}
+
+// Merge multiple maps
+@function map-merge-multiple($maps...) {
+  $merged-maps: ();
+
+  @each $map in $maps {
+    $merged-maps: map-merge($merged-maps, $map);
+  }
+  @return $merged-maps;
+}
+
+// Replace `$search` with `$replace` in `$string`
+// Used on our SVG icon backgrounds for custom forms.
+//
+// @author Kitty Giraudel
+// @param {String} $string - Initial string
+// @param {String} $search - Substring to replace
+// @param {String} $replace ('') - New value
+// @return {String} - Updated string
+@function str-replace($string, $search, $replace: "") {
+  $index: str-index($string, $search);
+
+  @if $index {
+    @return str-slice($string, 1, $index - 1) + $replace + str-replace(str-slice($string, $index + str-length($search)), $search, $replace);
+  }
+
+  @return $string;
+}
+
+// See https://codepen.io/kevinweber/pen/dXWoRw
+//
+// Requires the use of quotes around data URIs.
+
+@function escape-svg($string) {
+  @if str-index($string, "data:image/svg+xml") {
+    @each $char, $encoded in $escaped-characters {
+      // Do not escape the url brackets
+      @if str-index($string, "url(") == 1 {
+        $string: url("#{str-replace(str-slice($string, 6, -3), $char, $encoded)}");
+      } @else {
+        $string: str-replace($string, $char, $encoded);
+      }
+    }
+  }
+
+  @return $string;
+}
+
+// Color contrast
+// See https://github.com/twbs/bootstrap/pull/30168
+
+// A list of pre-calculated numbers of pow(divide((divide($value, 255) + .055), 1.055), 2.4). (from 0 to 255)
+// stylelint-disable-next-line scss/dollar-variable-default, scss/dollar-variable-pattern
+$_luminance-list: .0008 .001 .0011 .0013 .0015 .0017 .002 .0022 .0025 .0027 .003 .0033 .0037 .004 .0044 .0048 .0052 .0056 .006 .0065 .007 .0075 .008 .0086 .0091 .0097 .0103 .011 .0116 .0123 .013 .0137 .0144 .0152 .016 .0168 .0176 .0185 .0194 .0203 .0212 .0222 .0232 .0242 .0252 .0262 .0273 .0284 .0296 .0307 .0319 .0331 .0343 .0356 .0369 .0382 .0395 .0409 .0423 .0437 .0452 .0467 .0482 .0497 .0513 .0529 .0545 .0561 .0578 .0595 .0612 .063 .0648 .0666 .0685 .0704 .0723 .0742 .0762 .0782 .0802 .0823 .0844 .0865 .0887 .0908 .0931 .0953 .0976 .0999 .1022 .1046 .107 .1095 .1119 .1144 .117 .1195 .1221 .1248 .1274 .1301 .1329 .1356 .1384 .1413 .1441 .147 .15 .1529 .1559 .159 .162 .1651 .1683 .1714 .1746 .1779 .1812 .1845 .1878 .1912 .1946 .1981 .2016 .2051 .2086 .2122 .2159 .2195 .2232 .227 .2307 .2346 .2384 .2423 .2462 .2502 .2542 .2582 .2623 .2664 .2705 .2747 .2789 .2831 .2874 .2918 .2961 .3005 .305 .3095 .314 .3185 .3231 .3278 .3325 .3372 .3419 .3467 .3515 .3564 .3613 .3663 .3712 .3763 .3813 .3864 .3916 .3968 .402 .4072 .4125 .4179 .4233 .4287 .4342 .4397 .4452 .4508 .4564 .4621 .4678 .4735 .4793 .4851 .491 .4969 .5029 .5089 .5149 .521 .5271 .5333 .5395 .5457 .552 .5583 .5647 .5711 .5776 .5841 .5906 .5972 .6038 .6105 .6172 .624 .6308 .6376 .6445 .6514 .6584 .6654 .6724 .6795 .6867 .6939 .7011 .7084 .7157 .7231 .7305 .7379 .7454 .7529 .7605 .7682 .7758 .7835 .7913 .7991 .807 .8148 .8228 .8308 .8388 .8469 .855 .8632 .8714 .8796 .8879 .8963 .9047 .9131 .9216 .9301 .9387 .9473 .956 .9647 .9734 .9823 .9911 1;
+
+@function color-contrast($background, $color-contrast-dark: $color-contrast-dark, $color-contrast-light: $color-contrast-light, $min-contrast-ratio: $min-contrast-ratio) {
+  $foregrounds: $color-contrast-light, $color-contrast-dark, $white, $black;
+  $max-ratio: 0;
+  $max-ratio-color: null;
+
+  @each $color in $foregrounds {
+    $contrast-ratio: contrast-ratio($background, $color);
+    @if $contrast-ratio > $min-contrast-ratio {
+      @return $color;
+    } @else if $contrast-ratio > $max-ratio {
+      $max-ratio: $contrast-ratio;
+      $max-ratio-color: $color;
+    }
+  }
+
+  @warn "Found no color leading to #{$min-contrast-ratio}:1 contrast ratio against #{$background}...";
+
+  @return $max-ratio-color;
+}
+
+@function contrast-ratio($background, $foreground: $color-contrast-light) {
+  $l1: luminance($background);
+  $l2: luminance(opaque($background, $foreground));
+
+  @return if($l1 > $l2, divide($l1 + .05, $l2 + .05), divide($l2 + .05, $l1 + .05));
+}
+
+// Return WCAG2.1 relative luminance
+// See https://www.w3.org/TR/WCAG/#dfn-relative-luminance
+// See https://www.w3.org/TR/WCAG/#dfn-contrast-ratio
+@function luminance($color) {
+  $rgb: (
+    "r": red($color),
+    "g": green($color),
+    "b": blue($color)
+  );
+
+  @each $name, $value in $rgb {
+    $value: if(divide($value, 255) < .04045, divide(divide($value, 255), 12.92), nth($_luminance-list, $value + 1));
+    $rgb: map-merge($rgb, ($name: $value));
+  }
+
+  @return (map-get($rgb, "r") * .2126) + (map-get($rgb, "g") * .7152) + (map-get($rgb, "b") * .0722);
+}
+
+// Return opaque color
+// opaque(#fff, rgba(0, 0, 0, .5)) => #808080
+@function opaque($background, $foreground) {
+  @return mix(rgba($foreground, 1), $background, opacity($foreground) * 100%);
+}
+
+// scss-docs-start color-functions
+// Tint a color: mix a color with white
+@function tint-color($color, $weight) {
+  @return mix(white, $color, $weight);
+}
+
+// Shade a color: mix a color with black
+@function shade-color($color, $weight) {
+  @return mix(black, $color, $weight);
+}
+
+// Shade the color if the weight is positive, else tint it
+@function shift-color($color, $weight) {
+  @return if($weight > 0, shade-color($color, $weight), tint-color($color, -$weight));
+}
+// scss-docs-end color-functions
+
+// Return valid calc
+@function add($value1, $value2, $return-calc: true) {
+  @if $value1 == null {
+    @return $value2;
+  }
+
+  @if $value2 == null {
+    @return $value1;
+  }
+
+  @if type-of($value1) == number and type-of($value2) == number and comparable($value1, $value2) {
+    @return $value1 + $value2;
+  }
+
+  @return if($return-calc == true, calc(#{$value1} + #{$value2}), $value1 + unquote(" + ") + $value2);
+}
+
+@function subtract($value1, $value2, $return-calc: true) {
+  @if $value1 == null and $value2 == null {
+    @return null;
+  }
+
+  @if $value1 == null {
+    @return -$value2;
+  }
+
+  @if $value2 == null {
+    @return $value1;
+  }
+
+  @if type-of($value1) == number and type-of($value2) == number and comparable($value1, $value2) {
+    @return $value1 - $value2;
+  }
+
+  @if type-of($value2) != number {
+    $value2: unquote("(") + $value2 + unquote(")");
+  }
+
+  @return if($return-calc == true, calc(#{$value1} - #{$value2}), $value1 + unquote(" - ") + $value2);
+}
+
+@function divide($dividend, $divisor, $precision: 10) {
+  $sign: if($dividend > 0 and $divisor > 0 or $dividend < 0 and $divisor < 0, 1, -1);
+  $dividend: abs($dividend);
+  $divisor: abs($divisor);
+  @if $dividend == 0 {
+    @return 0;
+  }
+  @if $divisor == 0 {
+    @error "Cannot divide by 0";
+  }
+  $remainder: $dividend;
+  $result: 0;
+  $factor: 10;
+  @while ($remainder > 0 and $precision >= 0) {
+    $quotient: 0;
+    @while ($remainder >= $divisor) {
+      $remainder: $remainder - $divisor;
+      $quotient: $quotient + 1;
+    }
+    $result: $result * 10 + $quotient;
+    $factor: $factor * .1;
+    $remainder: $remainder * 10;
+    $precision: $precision - 1;
+    @if ($precision < 0 and $remainder >= $divisor * 5) {
+      $result: $result + 1;
+    }
+  }
+  $result: $result * $factor * $sign;
+  $dividend-unit: unit($dividend);
+  $divisor-unit: unit($divisor);
+  $unit-map: (
+    "px": 1px,
+    "rem": 1rem,
+    "em": 1em,
+    "%": 1%
+  );
+  @if ($dividend-unit != $divisor-unit and map-has-key($unit-map, $dividend-unit)) {
+    $result: $result * map-get($unit-map, $dividend-unit);
+  }
+  @return $result;
+}
 
 
 // ---- unit 13 ----
@@ -2050,3516 +2974,601 @@ a{color:red;b:hover{x:y}}
 
 
 // ---- unit 15 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
+// From twbs/bootstrap v5.3.3, scss/_navbar.scss.
+// Copyright (c) 2011-2024 The Bootstrap Authors. MIT License.
+// Navbar
+//
+// Provide a static navbar from which we expand to create full-width, fixed, and
+// other navbar variations.
 
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
+.navbar {
+  // scss-docs-start navbar-css-vars
+  --#{$prefix}navbar-padding-x: #{if($navbar-padding-x == null, 0, $navbar-padding-x)};
+  --#{$prefix}navbar-padding-y: #{$navbar-padding-y};
+  --#{$prefix}navbar-color: #{$navbar-light-color};
+  --#{$prefix}navbar-hover-color: #{$navbar-light-hover-color};
+  --#{$prefix}navbar-disabled-color: #{$navbar-light-disabled-color};
+  --#{$prefix}navbar-active-color: #{$navbar-light-active-color};
+  --#{$prefix}navbar-brand-padding-y: #{$navbar-brand-padding-y};
+  --#{$prefix}navbar-brand-margin-end: #{$navbar-brand-margin-end};
+  --#{$prefix}navbar-brand-font-size: #{$navbar-brand-font-size};
+  --#{$prefix}navbar-brand-color: #{$navbar-light-brand-color};
+  --#{$prefix}navbar-brand-hover-color: #{$navbar-light-brand-hover-color};
+  --#{$prefix}navbar-nav-link-padding-x: #{$navbar-nav-link-padding-x};
+  --#{$prefix}navbar-toggler-padding-y: #{$navbar-toggler-padding-y};
+  --#{$prefix}navbar-toggler-padding-x: #{$navbar-toggler-padding-x};
+  --#{$prefix}navbar-toggler-font-size: #{$navbar-toggler-font-size};
+  --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-light-toggler-icon-bg)};
+  --#{$prefix}navbar-toggler-border-color: #{$navbar-light-toggler-border-color};
+  --#{$prefix}navbar-toggler-border-radius: #{$navbar-toggler-border-radius};
+  --#{$prefix}navbar-toggler-focus-width: #{$navbar-toggler-focus-width};
+  --#{$prefix}navbar-toggler-transition: #{$navbar-toggler-transition};
+  // scss-docs-end navbar-css-vars
 
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
-}
+  position: relative;
+  display: flex;
+  flex-wrap: wrap; // allow us to do the line break for collapsing content
+  align-items: center;
+  justify-content: space-between; // space out brand from logo
+  padding: var(--#{$prefix}navbar-padding-y) var(--#{$prefix}navbar-padding-x);
+  @include gradient-bg();
 
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
+  // Because flex properties aren't inherited, we need to redeclare these first
+  // few properties so that content nested within behave properly.
+  // The `flex-wrap` property is inherited to simplify the expanded navbars
+  %container-flex-properties {
+    display: flex;
+    flex-wrap: inherit;
+    align-items: center;
+    justify-content: space-between;
   }
-}
 
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
-}
+  > .container,
+  > .container-fluid {
+    @extend %container-flex-properties;
+  }
 
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
+  @each $breakpoint, $container-max-width in $container-max-widths {
+    > .container#{breakpoint-infix($breakpoint, $container-max-widths)} {
+      @extend %container-flex-properties;
     }
   }
+}
+
+
+// Navbar brand
+//
+// Used for brand, project, or site names.
+
+.navbar-brand {
+  padding-top: var(--#{$prefix}navbar-brand-padding-y);
+  padding-bottom: var(--#{$prefix}navbar-brand-padding-y);
+  margin-right: var(--#{$prefix}navbar-brand-margin-end);
+  @include font-size(var(--#{$prefix}navbar-brand-font-size));
+  color: var(--#{$prefix}navbar-brand-color);
+  text-decoration: if($link-decoration == none, null, none);
+  white-space: nowrap;
+
   &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
-  }
-  a:not(.plain):hover {
-    text-decoration: underline;
-  }
-
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
-    }
-  }
-
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
+  &:focus {
+    color: var(--#{$prefix}navbar-brand-hover-color);
+    text-decoration: if($link-hover-decoration == underline, none, null);
   }
 }
 
-/* built at #{math.floor(1.5)} */
+
+// Navbar nav
+//
+// Custom navbar navigation (doesn't require `.nav`, but does make use of `.nav-link`).
+
+.navbar-nav {
+  // scss-docs-start navbar-nav-css-vars
+  --#{$prefix}nav-link-padding-x: 0;
+  --#{$prefix}nav-link-padding-y: #{$nav-link-padding-y};
+  @include rfs($nav-link-font-size, --#{$prefix}nav-link-font-size);
+  --#{$prefix}nav-link-font-weight: #{$nav-link-font-weight};
+  --#{$prefix}nav-link-color: var(--#{$prefix}navbar-color);
+  --#{$prefix}nav-link-hover-color: var(--#{$prefix}navbar-hover-color);
+  --#{$prefix}nav-link-disabled-color: var(--#{$prefix}navbar-disabled-color);
+  // scss-docs-end navbar-nav-css-vars
+
+  display: flex;
+  flex-direction: column; // cannot use `inherit` to get the `.navbar`s value
+  padding-left: 0;
+  margin-bottom: 0;
+  list-style: none;
+
+  .nav-link {
+    &.active,
+    &.show {
+      color: var(--#{$prefix}navbar-active-color);
+    }
+  }
+
+  .dropdown-menu {
+    position: static;
+  }
+}
+
+
+// Navbar text
+//
+//
+
+.navbar-text {
+  padding-top: $nav-link-padding-y;
+  padding-bottom: $nav-link-padding-y;
+  color: var(--#{$prefix}navbar-color);
+
+  a,
+  a:hover,
+  a:focus  {
+    color: var(--#{$prefix}navbar-active-color);
+  }
+}
+
+
+// Responsive navbar
+//
+// Custom styles for responsive collapsing and toggling of navbar contents.
+// Powered by the collapse Bootstrap JavaScript plugin.
+
+// When collapsed, prevent the toggleable navbar contents from appearing in
+// the default flexbox row orientation. Requires the use of `flex-wrap: wrap`
+// on the `.navbar` parent.
+.navbar-collapse {
+  flex-basis: 100%;
+  flex-grow: 1;
+  // For always expanded or extra full navbars, ensure content aligns itself
+  // properly vertically. Can be easily overridden with flex utilities.
+  align-items: center;
+}
+
+// Button for toggling the navbar when in its collapsed state
+.navbar-toggler {
+  padding: var(--#{$prefix}navbar-toggler-padding-y) var(--#{$prefix}navbar-toggler-padding-x);
+  @include font-size(var(--#{$prefix}navbar-toggler-font-size));
+  line-height: 1;
+  color: var(--#{$prefix}navbar-color);
+  background-color: transparent; // remove default button style
+  border: var(--#{$prefix}border-width) solid var(--#{$prefix}navbar-toggler-border-color); // remove default button style
+  @include border-radius(var(--#{$prefix}navbar-toggler-border-radius));
+  @include transition(var(--#{$prefix}navbar-toggler-transition));
+
+  &:hover {
+    text-decoration: none;
+  }
+
+  &:focus {
+    text-decoration: none;
+    outline: 0;
+    box-shadow: 0 0 0 var(--#{$prefix}navbar-toggler-focus-width);
+  }
+}
+
+// Keep as a separate element so folks can easily override it with another icon
+// or image file as needed.
+.navbar-toggler-icon {
+  display: inline-block;
+  width: 1.5em;
+  height: 1.5em;
+  vertical-align: middle;
+  background-image: var(--#{$prefix}navbar-toggler-icon-bg);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100%;
+}
+
+.navbar-nav-scroll {
+  max-height: var(--#{$prefix}scroll-height, 75vh);
+  overflow-y: auto;
+}
+
+// scss-docs-start navbar-expand-loop
+// Generate series of `.navbar-expand-*` responsive classes for configuring
+// where your navbar collapses.
+.navbar-expand {
+  @each $breakpoint in map-keys($grid-breakpoints) {
+    $next: breakpoint-next($breakpoint, $grid-breakpoints);
+    $infix: breakpoint-infix($next, $grid-breakpoints);
+
+    // stylelint-disable-next-line scss/selector-no-union-class-name
+    &#{$infix} {
+      @include media-breakpoint-up($next) {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+
+        .navbar-nav {
+          flex-direction: row;
+
+          .dropdown-menu {
+            position: absolute;
+          }
+
+          .nav-link {
+            padding-right: var(--#{$prefix}navbar-nav-link-padding-x);
+            padding-left: var(--#{$prefix}navbar-nav-link-padding-x);
+          }
+        }
+
+        .navbar-nav-scroll {
+          overflow: visible;
+        }
+
+        .navbar-collapse {
+          display: flex !important; // stylelint-disable-line declaration-no-important
+          flex-basis: auto;
+        }
+
+        .navbar-toggler {
+          display: none;
+        }
+
+        .offcanvas {
+          // stylelint-disable declaration-no-important
+          position: static;
+          z-index: auto;
+          flex-grow: 1;
+          width: auto !important;
+          height: auto !important;
+          visibility: visible !important;
+          background-color: transparent !important;
+          border: 0 !important;
+          transform: none !important;
+          @include box-shadow(none);
+          @include transition(none);
+          // stylelint-enable declaration-no-important
+
+          .offcanvas-header {
+            display: none;
+          }
+
+          .offcanvas-body {
+            display: flex;
+            flex-grow: 0;
+            padding: 0;
+            overflow-y: visible;
+          }
+        }
+      }
+    }
+  }
+}
+// scss-docs-end navbar-expand-loop
+
+// Navbar themes
+//
+// Styles for switching between navbars with light or dark background.
+
+.navbar-light {
+  @include deprecate("`.navbar-light`", "v5.2.0", "v6.0.0", true);
+}
+
+.navbar-dark,
+.navbar[data-bs-theme="dark"] {
+  // scss-docs-start navbar-dark-css-vars
+  --#{$prefix}navbar-color: #{$navbar-dark-color};
+  --#{$prefix}navbar-hover-color: #{$navbar-dark-hover-color};
+  --#{$prefix}navbar-disabled-color: #{$navbar-dark-disabled-color};
+  --#{$prefix}navbar-active-color: #{$navbar-dark-active-color};
+  --#{$prefix}navbar-brand-color: #{$navbar-dark-brand-color};
+  --#{$prefix}navbar-brand-hover-color: #{$navbar-dark-brand-hover-color};
+  --#{$prefix}navbar-toggler-border-color: #{$navbar-dark-toggler-border-color};
+  --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-dark-toggler-icon-bg)};
+  // scss-docs-end navbar-dark-css-vars
+}
+
+@if $enable-dark-mode {
+  @include color-mode(dark) {
+    .navbar-toggler-icon {
+      --#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-dark-toggler-icon-bg)};
+    }
+  }
+}
 
 
 // ---- unit 16 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
+// From twbs/bootstrap v5.3.3, scss/_functions.scss.
+// Copyright (c) 2011-2024 The Bootstrap Authors. MIT License.
+// Bootstrap functions
+//
+// Utility mixins and functions for evaluating source code across our variables, maps, and mixins.
+
+// Ascending
+// Used to evaluate Sass maps like our grid breakpoints.
+@mixin _assert-ascending($map, $map-name) {
+  $prev-key: null;
+  $prev-num: null;
+  @each $key, $num in $map {
+    @if $prev-num == null or unit($num) == "%" or unit($prev-num) == "%" {
+      // Do nothing
+    } @else if not comparable($prev-num, $num) {
+      @warn "Potentially invalid value for #{$map-name}: This map must be in ascending order, but key '#{$key}' has value #{$num} whose unit makes it incomparable to #{$prev-num}, the value of the previous key '#{$prev-key}' !";
+    } @else if $prev-num >= $num {
+      @warn "Invalid value for #{$map-name}: This map must be in ascending order, but key '#{$key}' has value #{$num} which isn't greater than #{$prev-num}, the value of the previous key '#{$prev-key}' !";
+    }
+    $prev-key: $key;
+    $prev-num: $num;
   }
 }
 
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
-}
-
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
-}
-
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
-  } @else {
-    @warn "Unknown theme #{$theme}";
-  }
-}
-
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
-
-
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
-  }
-
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
-
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
-  }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
-}
-
-a{color:red;b:hover{x:y}}
-
-
-// ---- unit 17 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
-
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
-
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
-}
-
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
-  }
-}
-
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
-}
-
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
+// Starts at zero
+// Used to ensure the min-width of the lowest breakpoint starts at 0.
+@mixin _assert-starts-at-zero($map, $map-name: "$grid-breakpoints") {
+  @if length($map) > 0 {
+    $values: map-values($map);
+    $first-value: nth($values, 1);
+    @if $first-value != 0 {
+      @warn "First breakpoint in #{$map-name} must start at 0, but starts at #{$first-value}.";
     }
   }
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
+}
+
+// Colors
+@function to-rgb($value) {
+  @return red($value), green($value), blue($value);
+}
+
+// stylelint-disable scss/dollar-variable-pattern
+@function rgba-css-var($identifier, $target) {
+  @if $identifier == "body" and $target == "bg" {
+    @return rgba(var(--#{$prefix}#{$identifier}-bg-rgb), var(--#{$prefix}#{$target}-opacity));
+  } @if $identifier == "body" and $target == "text" {
+    @return rgba(var(--#{$prefix}#{$identifier}-color-rgb), var(--#{$prefix}#{$target}-opacity));
+  } @else {
+    @return rgba(var(--#{$prefix}#{$identifier}-rgb), var(--#{$prefix}#{$target}-opacity));
   }
-  a:not(.plain):hover {
-    text-decoration: underline;
+}
+
+@function map-loop($map, $func, $args...) {
+  $_map: ();
+
+  @each $key, $value in $map {
+    // allow to pass the $key and $value of the map as an function argument
+    $_args: ();
+    @each $arg in $args {
+      $_args: append($_args, if($arg == "$key", $key, if($arg == "$value", $value, $arg)));
+    }
+
+    $_map: map-merge($_map, ($key: call(get-function($func), $_args...)));
   }
 
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
+  @return $_map;
+}
+// stylelint-enable scss/dollar-variable-pattern
+
+@function varify($list) {
+  $result: null;
+  @each $entry in $list {
+    $result: append($result, var(--#{$prefix}#{$entry}), space);
+  }
+  @return $result;
+}
+
+// Internal Bootstrap function to turn maps into its negative variant.
+// It prefixes the keys with `n` and makes the value negative.
+@function negativify-map($map) {
+  $result: ();
+  @each $key, $value in $map {
+    @if $key != 0 {
+      $result: map-merge($result, ("n" + $key: (-$value)));
+    }
+  }
+  @return $result;
+}
+
+// Get multiple keys from a sass map
+@function map-get-multiple($map, $values) {
+  $result: ();
+  @each $key, $value in $map {
+    @if (index($values, $key) != null) {
+      $result: map-merge($result, ($key: $value));
+    }
+  }
+  @return $result;
+}
+
+// Merge multiple maps
+@function map-merge-multiple($maps...) {
+  $merged-maps: ();
+
+  @each $map in $maps {
+    $merged-maps: map-merge($merged-maps, $map);
+  }
+  @return $merged-maps;
+}
+
+// Replace `$search` with `$replace` in `$string`
+// Used on our SVG icon backgrounds for custom forms.
+//
+// @author Kitty Giraudel
+// @param {String} $string - Initial string
+// @param {String} $search - Substring to replace
+// @param {String} $replace ('') - New value
+// @return {String} - Updated string
+@function str-replace($string, $search, $replace: "") {
+  $index: str-index($string, $search);
+
+  @if $index {
+    @return str-slice($string, 1, $index - 1) + $replace + str-replace(str-slice($string, $index + str-length($search)), $search, $replace);
+  }
+
+  @return $string;
+}
+
+// See https://codepen.io/kevinweber/pen/dXWoRw
+//
+// Requires the use of quotes around data URIs.
+
+@function escape-svg($string) {
+  @if str-index($string, "data:image/svg+xml") {
+    @each $char, $encoded in $escaped-characters {
+      // Do not escape the url brackets
+      @if str-index($string, "url(") == 1 {
+        $string: url("#{str-replace(str-slice($string, 6, -3), $char, $encoded)}");
+      } @else {
+        $string: str-replace($string, $char, $encoded);
+      }
     }
   }
 
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
-  }
+  @return $string;
 }
 
-/* built at #{math.floor(1.5)} */
+// Color contrast
+// See https://github.com/twbs/bootstrap/pull/30168
 
+// A list of pre-calculated numbers of pow(divide((divide($value, 255) + .055), 1.055), 2.4). (from 0 to 255)
+// stylelint-disable-next-line scss/dollar-variable-default, scss/dollar-variable-pattern
+$_luminance-list: .0008 .001 .0011 .0013 .0015 .0017 .002 .0022 .0025 .0027 .003 .0033 .0037 .004 .0044 .0048 .0052 .0056 .006 .0065 .007 .0075 .008 .0086 .0091 .0097 .0103 .011 .0116 .0123 .013 .0137 .0144 .0152 .016 .0168 .0176 .0185 .0194 .0203 .0212 .0222 .0232 .0242 .0252 .0262 .0273 .0284 .0296 .0307 .0319 .0331 .0343 .0356 .0369 .0382 .0395 .0409 .0423 .0437 .0452 .0467 .0482 .0497 .0513 .0529 .0545 .0561 .0578 .0595 .0612 .063 .0648 .0666 .0685 .0704 .0723 .0742 .0762 .0782 .0802 .0823 .0844 .0865 .0887 .0908 .0931 .0953 .0976 .0999 .1022 .1046 .107 .1095 .1119 .1144 .117 .1195 .1221 .1248 .1274 .1301 .1329 .1356 .1384 .1413 .1441 .147 .15 .1529 .1559 .159 .162 .1651 .1683 .1714 .1746 .1779 .1812 .1845 .1878 .1912 .1946 .1981 .2016 .2051 .2086 .2122 .2159 .2195 .2232 .227 .2307 .2346 .2384 .2423 .2462 .2502 .2542 .2582 .2623 .2664 .2705 .2747 .2789 .2831 .2874 .2918 .2961 .3005 .305 .3095 .314 .3185 .3231 .3278 .3325 .3372 .3419 .3467 .3515 .3564 .3613 .3663 .3712 .3763 .3813 .3864 .3916 .3968 .402 .4072 .4125 .4179 .4233 .4287 .4342 .4397 .4452 .4508 .4564 .4621 .4678 .4735 .4793 .4851 .491 .4969 .5029 .5089 .5149 .521 .5271 .5333 .5395 .5457 .552 .5583 .5647 .5711 .5776 .5841 .5906 .5972 .6038 .6105 .6172 .624 .6308 .6376 .6445 .6514 .6584 .6654 .6724 .6795 .6867 .6939 .7011 .7084 .7157 .7231 .7305 .7379 .7454 .7529 .7605 .7682 .7758 .7835 .7913 .7991 .807 .8148 .8228 .8308 .8388 .8469 .855 .8632 .8714 .8796 .8879 .8963 .9047 .9131 .9216 .9301 .9387 .9473 .956 .9647 .9734 .9823 .9911 1;
 
-// ---- unit 18 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
-  }
-}
+@function color-contrast($background, $color-contrast-dark: $color-contrast-dark, $color-contrast-light: $color-contrast-light, $min-contrast-ratio: $min-contrast-ratio) {
+  $foregrounds: $color-contrast-light, $color-contrast-dark, $white, $black;
+  $max-ratio: 0;
+  $max-ratio-color: null;
 
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
-}
-
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
-}
-
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
-  } @else {
-    @warn "Unknown theme #{$theme}";
-  }
-}
-
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
-
-
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
-  }
-
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
-
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
-  }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
-}
-
-a{color:red;b:hover{x:y}}
-
-
-// ---- unit 19 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
-
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
-
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
-}
-
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
-  }
-}
-
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
-}
-
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
-    }
-  }
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
-  }
-  a:not(.plain):hover {
-    text-decoration: underline;
-  }
-
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
+  @each $color in $foregrounds {
+    $contrast-ratio: contrast-ratio($background, $color);
+    @if $contrast-ratio > $min-contrast-ratio {
+      @return $color;
+    } @else if $contrast-ratio > $max-ratio {
+      $max-ratio: $contrast-ratio;
+      $max-ratio-color: $color;
     }
   }
 
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
-  }
+  @warn "Found no color leading to #{$min-contrast-ratio}:1 contrast ratio against #{$background}...";
+
+  @return $max-ratio-color;
 }
 
-/* built at #{math.floor(1.5)} */
+@function contrast-ratio($background, $foreground: $color-contrast-light) {
+  $l1: luminance($background);
+  $l2: luminance(opaque($background, $foreground));
 
-
-// ---- unit 20 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
-  }
+  @return if($l1 > $l2, divide($l1 + .05, $l2 + .05), divide($l2 + .05, $l1 + .05));
 }
 
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
-}
+// Return WCAG2.1 relative luminance
+// See https://www.w3.org/TR/WCAG/#dfn-relative-luminance
+// See https://www.w3.org/TR/WCAG/#dfn-contrast-ratio
+@function luminance($color) {
+  $rgb: (
+    "r": red($color),
+    "g": green($color),
+    "b": blue($color)
+  );
 
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
-}
-
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
-  } @else {
-    @warn "Unknown theme #{$theme}";
-  }
-}
-
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
-
-
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
+  @each $name, $value in $rgb {
+    $value: if(divide($value, 255) < .04045, divide(divide($value, 255), 12.92), nth($_luminance-list, $value + 1));
+    $rgb: map-merge($rgb, ($name: $value));
   }
 
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
-
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
-  }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
+  @return (map-get($rgb, "r") * .2126) + (map-get($rgb, "g") * .7152) + (map-get($rgb, "b") * .0722);
 }
 
-a{color:red;b:hover{x:y}}
-
-
-// ---- unit 21 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
-
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
-
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
+// Return opaque color
+// opaque(#fff, rgba(0, 0, 0, .5)) => #808080
+@function opaque($background, $foreground) {
+  @return mix(rgba($foreground, 1), $background, opacity($foreground) * 100%);
 }
 
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
+// scss-docs-start color-functions
+// Tint a color: mix a color with white
+@function tint-color($color, $weight) {
+  @return mix(white, $color, $weight);
+}
+
+// Shade a color: mix a color with black
+@function shade-color($color, $weight) {
+  @return mix(black, $color, $weight);
+}
+
+// Shade the color if the weight is positive, else tint it
+@function shift-color($color, $weight) {
+  @return if($weight > 0, shade-color($color, $weight), tint-color($color, -$weight));
+}
+// scss-docs-end color-functions
+
+// Return valid calc
+@function add($value1, $value2, $return-calc: true) {
+  @if $value1 == null {
+    @return $value2;
   }
+
+  @if $value2 == null {
+    @return $value1;
+  }
+
+  @if type-of($value1) == number and type-of($value2) == number and comparable($value1, $value2) {
+    @return $value1 + $value2;
+  }
+
+  @return if($return-calc == true, calc(#{$value1} + #{$value2}), $value1 + unquote(" + ") + $value2);
 }
 
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
+@function subtract($value1, $value2, $return-calc: true) {
+  @if $value1 == null and $value2 == null {
+    @return null;
+  }
+
+  @if $value1 == null {
+    @return -$value2;
+  }
+
+  @if $value2 == null {
+    @return $value1;
+  }
+
+  @if type-of($value1) == number and type-of($value2) == number and comparable($value1, $value2) {
+    @return $value1 - $value2;
+  }
+
+  @if type-of($value2) != number {
+    $value2: unquote("(") + $value2 + unquote(")");
+  }
+
+  @return if($return-calc == true, calc(#{$value1} - #{$value2}), $value1 + unquote(" - ") + $value2);
 }
 
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
+@function divide($dividend, $divisor, $precision: 10) {
+  $sign: if($dividend > 0 and $divisor > 0 or $dividend < 0 and $divisor < 0, 1, -1);
+  $dividend: abs($dividend);
+  $divisor: abs($divisor);
+  @if $dividend == 0 {
+    @return 0;
+  }
+  @if $divisor == 0 {
+    @error "Cannot divide by 0";
+  }
+  $remainder: $dividend;
+  $result: 0;
+  $factor: 10;
+  @while ($remainder > 0 and $precision >= 0) {
+    $quotient: 0;
+    @while ($remainder >= $divisor) {
+      $remainder: $remainder - $divisor;
+      $quotient: $quotient + 1;
+    }
+    $result: $result * 10 + $quotient;
+    $factor: $factor * .1;
+    $remainder: $remainder * 10;
+    $precision: $precision - 1;
+    @if ($precision < 0 and $remainder >= $divisor * 5) {
+      $result: $result + 1;
     }
   }
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
-  }
-  a:not(.plain):hover {
-    text-decoration: underline;
-  }
-
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
-    }
-  }
-
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
-  }
-}
-
-/* built at #{math.floor(1.5)} */
-
-
-// ---- unit 22 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
-  }
-}
-
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
-}
-
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
-}
-
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
-  } @else {
-    @warn "Unknown theme #{$theme}";
-  }
-}
-
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
-
-
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
-  }
-
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
-
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
-  }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
-}
-
-a{color:red;b:hover{x:y}}
-
-
-// ---- unit 23 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
-
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
-
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
-}
-
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
-  }
-}
-
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
-}
-
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
-    }
-  }
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
-  }
-  a:not(.plain):hover {
-    text-decoration: underline;
-  }
-
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
-    }
-  }
-
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
-  }
-}
-
-/* built at #{math.floor(1.5)} */
-
-
-// ---- unit 24 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
-  }
-}
-
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
-}
-
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
-}
-
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
-  } @else {
-    @warn "Unknown theme #{$theme}";
-  }
-}
-
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
-
-
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
-  }
-
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
-
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
-  }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
-}
-
-a{color:red;b:hover{x:y}}
-
-
-// ---- unit 25 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
-
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
-
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
-}
-
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
-  }
-}
-
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
-}
-
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
-    }
-  }
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
-  }
-  a:not(.plain):hover {
-    text-decoration: underline;
-  }
-
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
-    }
-  }
-
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
-  }
-}
-
-/* built at #{math.floor(1.5)} */
-
-
-// ---- unit 26 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
-  }
-}
-
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
-}
-
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
-}
-
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
-  } @else {
-    @warn "Unknown theme #{$theme}";
-  }
-}
-
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
-
-
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
-  }
-
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
-
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
-  }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
-}
-
-a{color:red;b:hover{x:y}}
-
-
-// ---- unit 27 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
-
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
-
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
-}
-
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
-  }
-}
-
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
-}
-
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
-    }
-  }
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
-  }
-  a:not(.plain):hover {
-    text-decoration: underline;
-  }
-
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
-    }
-  }
-
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
-  }
-}
-
-/* built at #{math.floor(1.5)} */
-
-
-// ---- unit 28 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
-  }
-}
-
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
-}
-
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
-}
-
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
-  } @else {
-    @warn "Unknown theme #{$theme}";
-  }
-}
-
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
-
-
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
-  }
-
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
-
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
-  }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
-}
-
-a{color:red;b:hover{x:y}}
-
-
-// ---- unit 29 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
-
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
-
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
-}
-
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
-  }
-}
-
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
-}
-
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
-    }
-  }
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
-  }
-  a:not(.plain):hover {
-    text-decoration: underline;
-  }
-
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
-    }
-  }
-
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
-  }
-}
-
-/* built at #{math.floor(1.5)} */
-
-
-// ---- unit 30 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
-  }
-}
-
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
-}
-
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
-}
-
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
-  } @else {
-    @warn "Unknown theme #{$theme}";
-  }
-}
-
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
-
-
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
-  }
-
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
-
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
-  }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
-}
-
-a{color:red;b:hover{x:y}}
-
-
-// ---- unit 31 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
-
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
-
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
-}
-
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
-  }
-}
-
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
-}
-
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
-    }
-  }
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
-  }
-  a:not(.plain):hover {
-    text-decoration: underline;
-  }
-
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
-    }
-  }
-
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
-  }
-}
-
-/* built at #{math.floor(1.5)} */
-
-
-// ---- unit 32 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
-  }
-}
-
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
-}
-
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
-}
-
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
-  } @else {
-    @warn "Unknown theme #{$theme}";
-  }
-}
-
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
-
-
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
-  }
-
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
-
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
-  }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
-}
-
-a{color:red;b:hover{x:y}}
-
-
-// ---- unit 33 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
-
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
-
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
-}
-
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
-  }
-}
-
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
-}
-
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
-    }
-  }
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
-  }
-  a:not(.plain):hover {
-    text-decoration: underline;
-  }
-
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
-    }
-  }
-
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
-  }
-}
-
-/* built at #{math.floor(1.5)} */
-
-
-// ---- unit 34 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
-  }
-}
-
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
-}
-
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
-}
-
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
-  } @else {
-    @warn "Unknown theme #{$theme}";
-  }
-}
-
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
-
-
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
-  }
-
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
-
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
-  }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
-}
-
-a{color:red;b:hover{x:y}}
-
-
-// ---- unit 35 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
-
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
-
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
-}
-
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
-  }
-}
-
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
-}
-
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
-    }
-  }
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
-  }
-  a:not(.plain):hover {
-    text-decoration: underline;
-  }
-
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
-    }
-  }
-
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
-  }
-}
-
-/* built at #{math.floor(1.5)} */
-
-
-// ---- unit 36 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
-  }
-}
-
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
-}
-
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
-}
-
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
-  } @else {
-    @warn "Unknown theme #{$theme}";
-  }
-}
-
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
-
-
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
-  }
-
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
-
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
-  }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
-}
-
-a{color:red;b:hover{x:y}}
-
-
-// ---- unit 37 ----
-@use "sass:math";
-@use "config" as cfg with (
-  $radius: 4px
-);
-
-// tokens for the card component
-$spacer: 1rem !default;
-$sizes: (
-  sm: 576px,
-  "md": 768px,
-  lg: 992px,
-);
-
-@function rem($px, $base: 16px) {
-  @return math.div($px, $base) * 1rem;
-}
-
-@mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) {
-    @content;
-  }
-}
-
-%surface {
-  border-radius: cfg.$radius;
-  background: url(/img/noise.png) repeat;
-}
-
-.card {
-  @extend %surface;
-  padding: rem(24px) $spacer * 2;
-
-  &__title {
-    font: {
-      weight: 600;
-      size: 1.25em;
-    }
-  }
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
-  }
-  a:not(.plain):hover {
-    text-decoration: underline;
-  }
-
-  @each $name, $width in $sizes {
-    @include respond($name) {
-      max-width: if($width > 700px, 80%, 100%);
-      --card-#{$name}: #{$width};
-    }
-  }
-
-  @if $spacer == null {
-    @warn "no spacer";
-  } @else {
-    margin-block: -$spacer;
-  }
-}
-
-/* built at #{math.floor(1.5)} */
-
-
-// ---- unit 38 ----
-// ---- control.scss ----
-@each $name, $size in $breakpoints {
-  .container-#{$name} {
-    max-width: $size;
-  }
-}
-
-@for $i from 1 through 12 {
-  .col-#{$i} { width: math.percentage(math.div($i, 12)); }
-}
-
-@for $i from 0 to 3 {
-  .mt-#{$i} { margin-top: $i * .25rem; }
-}
-
-$i: 6;
-@while $i > 0 {
-  .item-#{$i} { width: 2em * $i; }
-  $i: $i - 2;
-}
-
-@mixin theme($theme: light) {
-  @if $theme == dark and not $enable-shadows {
-    background: #000;
-  } @else if $theme == light or $theme == null {
-    background: #fff;
-  } @else {
-    @warn "Unknown theme #{$theme}";
-  }
-}
-
-@debug "spacer is #{$spacer}";
-@debug math.div(10px, 3);
-
-
-// ---- css.scss ----
-@charset "UTF-8";
-@import "reset", "grid";
-@import url("https://fonts.example.com/css?family=Inter");
-
-:root {
-  --brand: #ff3e00;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@font-face {
-  font-family: "Inter";
-  src: url(fonts/inter.woff2) format("woff2"), url('fonts/inter.woff') format('woff');
-  font-display: swap;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  50% { opacity: .5; }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) and (not (display: inline-grid)) {
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
-
-@media screen and (min-width: 768px), print {
-  body { font-size: 1.125em !important; }
-}
-
-@layer base, components;
-
-*,
-*::before {
-  box-sizing: border-box;
-}
-
-#main > .content a[href^='http'] {
-  color: var(--brand, #333);
-  margin: -1px auto 0 -0.5em;
-  transition: color .2s ease-in-out;
-  background: url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=) center / cover;
-}
-
-.md\:flex { display: flex; }
-/* a block
-   comment */
-
-
-// ---- interpolation.scss ----
-$prefix: "bs";
-$side: top;
-$query: "(min-width: 768px)";
-
-.btn-#{$prefix} {
-  margin-#{$side}: 0;
-  #{$side}: 1px;
-  border-#{$side}-width: 2px;
-  --#{$prefix}-gap: #{$spacer * 2};
-  --#{$prefix}-font: "Inter", sans-serif;
-  width: calc(100% - #{$side-width});
-  background-image: url("#{$path}/bg.png");
-  mask: url(#{$path}/mask.svg) no-repeat;
-  content: "#{$prefix}-#{"nested #{$side}"}";
-}
-
-#{$selector}:hover,
-.a#{&}__b {
-  color: red;
-}
-
-@media #{$query} and (max-width: #{$max - 1px}) {
-  .x { display: none; }
-}
-
-/* compiled at #{$build-time} */
-
-
-// ---- modules.scss ----
-// Theme tokens, loaded once and shared by every component.
-@use "sass:math";
-@use "sass:map";
-@use "config/colors" as c;
-@use "config/type" as * with (
-  $base-size: 16px,
-  $scale: 1.25 !default
-);
-@forward "src/list" as list-* hide list-reset, $horizontal-list-gap;
-@forward "src/buttons" show button-size, $button-radius;
-
-$spacer: 1rem !default;
-$breakpoints: (
-  "sm": 576px,
-  "md": 768px,
-  lg: 992px,
-  xl: (min: 1200px, max: null),
-) !default;
-$enable-shadows: false !global;
-$font-stack: -apple-system, "Segoe UI", Roboto, sans-serif;
-$grid: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end];
-c.$primary: #0d6efd;
-
-@function rem($px, $base: 16px) {
-  @if math.unit($px) != "px" {
-    @error "Expected px, got #{math.unit($px)}.";
-  }
-  @return math.div($px, $base) * 1rem;
-}
-
-@function breakpoint($name) {
-  $value: map.get($breakpoints, $name);
-  @return if($value == null, 0, $value);
-}
-
-@mixin respond($name) {
-  @media (min-width: breakpoint($name)) {
-    @content;
-  }
-}
-
-@mixin button-variant($bg, $color: white, $args...) {
-  background: $bg;
-  color: $color;
-  @content ($bg);
-}
-
-
-// ---- nesting.scss ----
-%card-base {
-  border: 1px solid rgba(#000, .125);
-  border-radius: .25rem;
-}
-
-.card {
-  @extend %card-base;
-  padding: $spacer * 2;
-
-  &-header {
-    font-weight: bold;
-  }
-
-  &__body,
-  &__footer {
-    margin: 0 auto;
-  }
-
-  &:hover,
-  &.is-active {
-    box-shadow: 0 0 0 .2rem rgba(c.$primary, .5);
-  }
-
-  a:hover {
-    text-decoration: underline;
-  }
-
-  > .title + p ~ span {
-    color: inherit;
-  }
-
-  input[type="checkbox"]:checked::after,
-  li:nth-child(2n + 1):not(.skip) {
-    content: "\2713";
-  }
-
-  .theme-dark & {
-    background: #222;
-  }
-
-  font: {
-    family: $font-stack;
-    size: 1.25rem;
-  }
-
-  @at-root .card-group {
-    display: flex;
-  }
-
-  @at-root (without: media) {
-    color: red;
-  }
-
-  @include respond(md) {
-    padding: $spacer * 3;
-  }
-
-  @include button-variant(#fff) using ($bg) {
-    border-color: darken($bg, 10%);
-  }
+  $result: $result * $factor * $sign;
+  $dividend-unit: unit($dividend);
+  $divisor-unit: unit($divisor);
+  $unit-map: (
+    "px": 1px,
+    "rem": 1rem,
+    "em": 1em,
+    "%": 1%
+  );
+  @if ($dividend-unit != $divisor-unit and map-has-key($unit-map, $dividend-unit)) {
+    $result: $result * map-get($unit-map, $dividend-unit);
+  }
+  @return $result;
 }
-
-a{color:red;b:hover{x:y}}
