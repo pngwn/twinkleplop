@@ -1,5 +1,5 @@
 {
-  "corpus_hash": "3fe43ab8623e1e90",
+  "corpus_hash": "aedd7a6505509cd6",
   "generated_from": "bin/build-corpus.mjs",
   "entries": [
     {
@@ -375,6 +375,21 @@
         "numbers.rs",
         "operators.rs",
         "strings.rs"
+      ]
+    },
+    {
+      "family": "fixtures",
+      "lang": "scss",
+      "file": "scss.scss",
+      "bytes": 4317,
+      "lines": 227,
+      "hash": "7fa4130f5ced9cc0",
+      "sources": [
+        "control.scss",
+        "css.scss",
+        "interpolation.scss",
+        "modules.scss",
+        "nesting.scss"
       ]
     },
     {
@@ -758,6 +773,17 @@
       "hash": "bb2d2253b3dbc3ad",
       "sources": [
         "lib/_site/src/lib/explore/demos/rust.rs"
+      ]
+    },
+    {
+      "family": "micro",
+      "lang": "scss",
+      "file": "scss.scss",
+      "bytes": 991,
+      "lines": 62,
+      "hash": "0bec74ed958c3788",
+      "sources": [
+        "lib/_site/src/lib/explore/demos/scss.scss"
       ]
     },
     {
@@ -1407,6 +1433,17 @@
       "hash": "8cd5f4b04ff68607",
       "sources": [
         "2 distinct sources cycled to ~200k"
+      ]
+    },
+    {
+      "family": "scale",
+      "lang": "scss",
+      "file": "scss.scss",
+      "bytes": 202991,
+      "lines": 10715,
+      "hash": "4c2df7948138d7dc",
+      "sources": [
+        "1 distinct sources cycled to ~200k"
       ]
     },
     {
@@ -2155,6 +2192,39 @@
       "hash": "abb3a7da4565328f",
       "sources": [
         "small tier, target ~1KB, 2 unit(s) cycled from 3 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "scss",
+      "file": "scss.large.scss",
+      "bytes": 101715,
+      "lines": 5566,
+      "hash": "fd6071c78f5942d1",
+      "sources": [
+        "large tier, target ~100KB, 38 unit(s) cycled from 2 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "scss",
+      "file": "scss.medium.scss",
+      "bytes": 10702,
+      "lines": 585,
+      "hash": "9015b71e419f1084",
+      "sources": [
+        "medium tier, target ~10KB, 4 unit(s) cycled from 2 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "scss",
+      "file": "scss.small.scss",
+      "bytes": 1011,
+      "lines": 63,
+      "hash": "b4d7ba64c9c6d864",
+      "sources": [
+        "small tier, target ~1KB, 1 unit(s) cycled from 2 distinct source(s)"
       ]
     },
     {
