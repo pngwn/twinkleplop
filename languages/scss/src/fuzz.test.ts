@@ -587,9 +587,10 @@ describe("linear time", () => {
 
 // a look-ahead passes an escape in at most a read for each character its state
 // does something with, whatever character follows the `\`, so text full of
-// escapes costs a bounded number of reads a character
+// escapes costs a bounded number of reads a character. a run of hex escapes in a
+// value costs the most, about 76 reads a character, so it has its own bound
 describe("escapes in a look-ahead", () => {
-  const runs: Record<string, [string, string, string]> = {
+  const runs: Record<string, [string, string, string, number?]> = {
     names: ["x {", "e\\", "}"],
     top_level_names: ["", "e\\", ""],
     names_before_colons: ["x {", "a\\a:b ", "}"],
@@ -599,11 +600,12 @@ describe("escapes in a look-ahead", () => {
     interpolations: ["x {", "#{\\~", "}"],
     words_in_expressions: ["x { a: ", "b\\~ ", "}"],
     control_characters_in_names: ["x {", "e\\\x01", "}"],
+    hex_escapes_in_values: ["x { a:b ", "\\0", "}", 80],
   };
-  for (const [name, [before, unit, after]] of Object.entries(runs)) {
+  for (const [name, [before, unit, after, bound = 48]] of Object.entries(runs)) {
     it(`reads escapes in ${name.replace(/_/g, " ")} in a bounded number of reads a character`, () => {
       const input = before + unit.repeat(Math.ceil(8000 / unit.length)) + after;
-      expect(steps(input) / input.length).toBeLessThan(48);
+      expect(steps(input) / input.length).toBeLessThan(bound);
     });
   }
 });
