@@ -513,6 +513,20 @@ describe("expressions", () => {
     ]);
   });
 
+  // dart-sass's _importantExpression reads comments as spaces there too
+  it("reads comments between `!` and its word as part of the flag", () => {
+    expect(in_block("b: c ! /**/ important;")).toEqual([
+      ["property", "b"],
+      ["punctuation", ":"],
+      ["identifier", "c"],
+      ["keyword", "!"],
+      ["comment", "/**/"],
+      ["keyword", "important"],
+      ["punctuation", ";"],
+    ]);
+    expect(of_type(".a { b: c !// d\nimportant; }", "keyword")).toEqual(["!", "important"]);
+  });
+
   // dart-sass reads a `-` with no space before it after an operand as
   // subtraction, `(2)-1` as `1`
   it("reads a minus after a closing paren or bracket and before a digit as an operator", () => {
