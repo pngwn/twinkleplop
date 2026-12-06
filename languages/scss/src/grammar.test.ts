@@ -215,6 +215,17 @@ describe("declarations and style rules", () => {
     expect(of_type(".x{--a#{/* } */b}:c; d:e}", "css_variable")).toEqual(["--a"]);
   });
 
+  it("decides past a string in an interpolation in a string or a url", () => {
+    for (const input of [
+      `.r { a:b "#{'}"{'}"; c: d; }`,
+      `.r { a:b '#{"}'{"}'; c: d; }`,
+      `.r { a:b url(#{url(x)}#{"}{"}); c: d; }`,
+      `.r { a:b url(#{url(x)}#{'}{'}); c: d; }`,
+    ]) {
+      expect([input, of_type(input, "property")]).toEqual([input, ["a", "c"]]);
+    }
+  });
+
   it("reads a name that ends the input after its colon as a declaration", () => {
     expect(of_type(".a { color:red", "property")).toEqual(["color"]);
     expect(of_type(".a { div", "selector")).toEqual(["div"]);
