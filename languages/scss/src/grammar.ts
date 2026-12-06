@@ -796,6 +796,7 @@ export default define_grammar({
       rules: [
         match("}", TOKENS.punctuation, leave()),
         match("{", TOKENS.punctuation, enter("custom_braces")),
+        match(";", TOKENS.punctuation),
         ...expression(false),
       ],
     },
