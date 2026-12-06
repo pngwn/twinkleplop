@@ -13,11 +13,15 @@
   "dependencies": {
     "@speed-highlight/core": "^2.1.0",
     "@twinkleplop/bash": "workspace:*",
+    "@twinkleplop/css": "workspace:*",
     "@twinkleplop/go": "workspace:*",
     "@twinkleplop/javascript": "workspace:*",
+    "@twinkleplop/json": "workspace:*",
     "@twinkleplop/python": "workspace:*",
     "@twinkleplop/rust": "workspace:*",
     "@twinkleplop/sql": "workspace:*",
+    "@twinkleplop/svelte": "workspace:*",
+    "@twinkleplop/toml": "workspace:*",
     "@twinkleplop/tsx": "workspace:*",
     "@twinkleplop/typescript": "workspace:*",
     "sugar-high": "^1.1.0"
@@ -25,6 +29,7 @@
   "devDependencies": {
     "@twinkleplop/annotation": "workspace:*",
     "@twinkleplop/core": "workspace:*",
+    "fast-check": "^4.11.0",
     "prismjs": "^1.30.0",
     "shiki": "^3.12.0",
     "vitest": "^4.1.5"

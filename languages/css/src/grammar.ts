@@ -7,6 +7,7 @@ import {
   LETTER,
   HEX,
   DIGIT,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -44,6 +45,8 @@ const CSS_VARIABLE = match("--", TOKENS.css_variable, enter("css_custom_property
 
 const ATTRIBUTE_OPERATORS = match(["~=", "|=", "^=", "$=", "*=", "="], TOKENS.operator);
 const COMBINATORS = match([">", "+", "~"], TOKENS.operator);
+
+const ASTRAL = astral_escape(TOKENS.string_escape);
 
 /**
  * Simplified CSS Grammar — no nested block tracking.
@@ -509,9 +512,12 @@ export default define_grammar({
     esc_start: {
       rules: [
         match(HEX, TOKENS.string_escape, goto("esc_hex_d2")),
+        ASTRAL.rule,
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },
+
+    ...ASTRAL.states,
 
     // Each hex_dN state: accept one more hex digit (up to 6 total), a
     // single trailing whitespace, or unwind without consuming.

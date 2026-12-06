@@ -39,6 +39,7 @@ import {
   DIGIT,
   HEX,
   LETTER,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -221,6 +222,8 @@ const WHITESPACE = on([" ", "\t", "\n", "\r"]);
 // grammar
 // ---------------------------------------------------------------------------
 
+const ASTRAL = astral_escape(TOKENS.string_escape);
+
 export default define_grammar({
   name: "go",
   states: {
@@ -372,11 +375,14 @@ export default define_grammar({
         // so esc_oct_d2 and esc_oct_d3 are strict (fallback leaves
         // without consuming on anything non-octal).
         match(range([["0", "7"]]), TOKENS.string_escape, goto("esc_oct_d2")),
+        ASTRAL.rule,
         // simple 1-char escape (\n, \t, \\, \", \', \a, \b, \f, \r,
         // \v, and unrecognized \z etc.).
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },
+
+    ...ASTRAL.states,
 
     // \xNN — exactly 2 hex digits.
     esc_hex_d1: {
