@@ -888,3 +888,20 @@ describe("counted work (tokenizer steps, TokenView calls) grows linearly with un
     expect(growth("svelte", make)).toBeLessThan(2.5);
   });
 });
+
+// a read-ahead that runs to the end of the input picks the old reading, and
+// the next one on the same line must not read the same rest again
+describe("counted work grows linearly when unclosed text fills one line", () => {
+  const shapes: [string, string][] = [
+    ["svelte", "{(/[}"],
+    ["svelte", "<p>{a + /x[}</p>"],
+    ["svelte", "{f('x}"],
+    ["svelte", '{f("x}'],
+    ["svelte", "{a /re}"],
+    ["mdsvex", "{(/[}"],
+    ["mdsvex", "{f('x}"],
+  ];
+  test.each(shapes)("%s: %j", (name, unit) => {
+    expect(growth(name, (count) => unit.repeat(count))).toBeLessThan(2.5);
+  });
+});
