@@ -191,6 +191,21 @@ describe("declarations and style rules", () => {
     }
   });
 
+  // the look-ahead passes a comment in an interpolation, as the interpolation
+  // state reads it, a `}` in the comment ended the interpolation
+  it("decides past a comment in an interpolation", () => {
+    for (const [input, properties] of [
+      [".x{a:#{/* } */ b} {c:d}}", ["c"]],
+      [".x{a:#{b // }\n} {c:d}}", ["c"]],
+      [".x{a#{/* } */b}:c; d:e}", ["a", "d"]],
+      [".x{a#{b // }\n}:c; d:e}", ["a", "d"]],
+    ] as const) {
+      expect([input, of_type(input, "property")]).toEqual([input, properties]);
+    }
+    expect(of_type(".x{--a#{/* } */b}:c; d:e}", "property")).toEqual(["d"]);
+    expect(of_type(".x{--a#{/* } */b}:c; d:e}", "css_variable")).toEqual(["--a"]);
+  });
+
   it("reads a name that ends the input after its colon as a declaration", () => {
     expect(of_type(".a { color:red", "property")).toEqual(["color"]);
     expect(of_type(".a { div", "selector")).toEqual(["div"]);
