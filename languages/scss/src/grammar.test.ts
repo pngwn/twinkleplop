@@ -240,6 +240,19 @@ describe("declarations and style rules", () => {
     }
   });
 
+  // dart-sass reads `--` and a name as a custom property only when a colon
+  // follows it, `::` too, and as a style rule's selector before anything else
+  it("reads `--` and a name as a custom property only before a colon", () => {
+    const rules = ".x { --a {z:1} --b.c {y:1} --#{d} {w:1} }";
+    expect(of_type(rules, "css_variable")).toEqual([]);
+    expect(of_type(rules, "property")).toEqual(["z", "y", "w"]);
+    const declarations = ".x { --a:hover{z:1}; --b::c{z:1}; --e : f; --g/**/: h }";
+    expect(of_type(declarations, "css_variable")).toEqual(["--a", "--b", "--e", "--g"]);
+    expect(of_type(declarations, "property")).toEqual([]);
+    expect(of_type("--a { z: 1 }", "css_variable")).toEqual([]);
+    expect(of_type("--a { z: 1 }", "selector")).toEqual(["--a"]);
+  });
+
   // Sass keeps a custom property's value as written, but for interpolation
   it("keeps a custom property's value free of variables and silent comments", () => {
     expect(in_block("--x: $y // z;")).toEqual([
