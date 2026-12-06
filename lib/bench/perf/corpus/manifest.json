@@ -1,5 +1,5 @@
 {
-  "corpus_hash": "aedd7a6505509cd6",
+  "corpus_hash": "aff9a992fe84ef75",
   "generated_from": "bin/build-corpus.mjs",
   "entries": [
     {
@@ -375,6 +375,22 @@
         "numbers.rs",
         "operators.rs",
         "strings.rs"
+      ]
+    },
+    {
+      "family": "fixtures",
+      "lang": "sass",
+      "file": "sass.sass",
+      "bytes": 2759,
+      "lines": 152,
+      "hash": "47bf32555452d5d9",
+      "sources": [
+        "comments.sass",
+        "control.sass",
+        "css.sass",
+        "modules.sass",
+        "nesting.sass",
+        "old.sass"
       ]
     },
     {
@@ -773,6 +789,17 @@
       "hash": "bb2d2253b3dbc3ad",
       "sources": [
         "lib/_site/src/lib/explore/demos/rust.rs"
+      ]
+    },
+    {
+      "family": "micro",
+      "lang": "sass",
+      "file": "sass.sass",
+      "bytes": 924,
+      "lines": 47,
+      "hash": "b6f29cd54a111c0a",
+      "sources": [
+        "lib/_site/src/lib/explore/demos/sass.sass"
       ]
     },
     {
@@ -1433,6 +1460,17 @@
       "hash": "8cd5f4b04ff68607",
       "sources": [
         "2 distinct sources cycled to ~200k"
+      ]
+    },
+    {
+      "family": "scale",
+      "lang": "sass",
+      "file": "sass.sass",
+      "bytes": 201551,
+      "lines": 11168,
+      "hash": "27f003a4adaea1dc",
+      "sources": [
+        "1 distinct sources cycled to ~200k"
       ]
     },
     {
@@ -2192,6 +2230,39 @@
       "hash": "abb3a7da4565328f",
       "sources": [
         "small tier, target ~1KB, 2 unit(s) cycled from 3 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "sass",
+      "file": "sass.large.sass",
+      "bytes": 100672,
+      "lines": 5480,
+      "hash": "51afeaab4415ae09",
+      "sources": [
+        "large tier, target ~100KB, 54 unit(s) cycled from 2 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "sass",
+      "file": "sass.medium.sass",
+      "bytes": 11179,
+      "lines": 608,
+      "hash": "e7e557b1701098f8",
+      "sources": [
+        "medium tier, target ~10KB, 6 unit(s) cycled from 2 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "sass",
+      "file": "sass.small.sass",
+      "bytes": 944,
+      "lines": 48,
+      "hash": "2bd4266ca4e949cb",
+      "sources": [
+        "small tier, target ~1KB, 1 unit(s) cycled from 2 distinct source(s)"
       ]
     },
     {

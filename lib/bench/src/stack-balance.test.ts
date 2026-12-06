@@ -45,6 +45,12 @@ function leaks(input: string, grammar: CompiledGrammar): boolean {
   return many > once;
 }
 
+// languages where a construct at the end of a file closes at the end of the
+// input, so a whole file can end deeper than it started
+const ENDS_OPEN: Readonly<Record<string, string>> = {
+  sass: "a block or a comment goes on over deeper lines, so the last one is still open at the end",
+};
+
 const languages = Object.keys(modules)
   .sort()
   .map((path) => ({
@@ -60,7 +66,7 @@ describe("every grammar pops each state it pushes", () => {
       (entry) => entry.lang === name && ["micro", "fixtures", "real"].includes(entry.family),
     );
 
-    test(`${name}: whole files end at depth 0`, () => {
+    test.skipIf(name in ENDS_OPEN)(`${name}: whole files end at depth 0`, () => {
       for (const { family, file } of corpus.filter((entry) => entry.family !== "fixtures")) {
         const source = readFileSync(join(corpus_dir, family, file), "utf8");
         expect(depth_at_end(source, grammar!), `${family}/${file}`).toBe(0);
