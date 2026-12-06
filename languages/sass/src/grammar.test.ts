@@ -292,17 +292,22 @@ describe("declarations and style rules", () => {
     expect(in_rule("#a")).toEqual([["selector_id", "#a"]]);
   });
 
-  it("reads the old syntax's `:name value` as a declaration", () => {
+  // dart-sass's _declarationOrBuffer reads `:` before a name as a property
+  // hack, as it reads `*`, so the old `:name value` syntax is a selector
+  it("reads `:` before a name as a property hack, as dart-sass does", () => {
     expect(in_rule(":color red")).toEqual([
+      ["selector_pseudo", ":color"],
+      ["selector", "red"],
+    ]);
+    expect(in_rule(":hover: red")).toEqual([
+      ["property", ":hover"],
       ["punctuation", ":"],
-      ["property", "color"],
       ["identifier", "red"],
     ]);
-    expect(in_rule(":margin 0 auto")[1]).toEqual(["property", "margin"]);
-    // a pseudo-class before a space, a pseudo-class alone and `::` stay
-    // selectors
+    expect(in_rule(": a: b")[0]).toEqual(["property", ":"]);
+    expect(in_rule(":#{a}: b")[0]).toEqual(["property", ":"]);
+    expect(of_type(".a\n  :-webkit-autofill b\n    c: d", "property")).toEqual(["c"]);
     expect(in_rule(":hover a")[0]).toEqual(["selector_pseudo", ":hover"]);
-    expect(in_rule(":first-child b")[0]).toEqual(["selector_pseudo", ":first-child"]);
     expect(in_rule(":color")[0]).toEqual(["selector_pseudo", ":color"]);
     expect(in_rule("::before a")[0]).toEqual(["selector_pseudo", "::before"]);
     expect(in_rule(":not(.a) b")[0]).toEqual(["selector_pseudo", ":not"]);
