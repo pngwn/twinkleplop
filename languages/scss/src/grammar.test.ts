@@ -938,6 +938,65 @@ describe("comments and strings", () => {
     expect(of_type('@media screen /* #{"x */ { .a { e: f; } }', "property")).toEqual(["e"]);
   });
 
+  // dart-sass's scanElse skips comments as space after an `@if` block to look
+  // for `@else`, so a comment there is no loud comment when `@else` follows
+  it("reads no interpolation in a comment between an `@if` block and `@else`", () => {
+    expect(in_block('@if $x { b: c; } /* #{"x */ @else { b: d; }')).toEqual([
+      ["keyword", "@if"],
+      ["variable", "$x"],
+      ["punctuation", "{"],
+      ["property", "b"],
+      ["punctuation", ":"],
+      ["identifier", "c"],
+      ["punctuation", ";"],
+      ["punctuation", "}"],
+      ["comment", '/* #{"x '],
+      ["comment", "*/"],
+      ["keyword", "@else"],
+      ["punctuation", "{"],
+      ["property", "b"],
+      ["punctuation", ":"],
+      ["identifier", "d"],
+      ["punctuation", ";"],
+      ["punctuation", "}"],
+    ]);
+    for (const input of [
+      ".a { @if $x { b: c; } /* #{$x} */ @else { b: d; } }",
+      ".a { @if $x { b: c; } /* #{$x} */ @else{ b: d; } }",
+      ".a { @if $x { b: c; } /* #{$x} */ @else/**/{ b: d; } }",
+      ".a { @if $x { b: c; } /* #{$x} */ @else if $y { b: d; } }",
+      ".a { @if $x { b: c; } @else if $y { b: e; } /* #{$x} */ @else { b: d; } }",
+      ".a { @if $x { b: c; } @elseif $y { b: e; } /* #{$x} */ @else { b: d; } }",
+      ".a { @if $x { b: c; } /* #{$x} */ // e\n /* f */ @else { b: d; } }",
+      "@if $x { .b { c: d } } /* #{$x} */ @else { .b { c: e } }",
+      "@function f($x) { @if $x { @return 1; } /* #{$x} */ @else { @return 2; } }",
+    ]) {
+      expect([input, of_type(input, "comment").join("").includes("/* #{$x} */")]).toEqual([
+        input,
+        true,
+      ]);
+    }
+    // a comment with no `@else` after it, as a whole word, starts a statement
+    for (const input of [
+      ".a { @if $x { b: c; } /* #{$y} */ }",
+      ".a { @if $x { b: c; } /* #{$y} */ .e { f: g; } }",
+      ".a { @if $x { b: c; } /* a */ /* #{$y} */ /* b */ }",
+      ".a { @if $x { b: c; } /* #{$y} */ @elseif $x { b: d; } }",
+      ".a { @if $x { b: c; } /* #{$y} */ @ELSE { b: d; } }",
+      ".a { @if $x { b: c; } /* #{$y} */ @elsea { b: d; } }",
+      ".a { @if $x { b: c; } /* #{$y} */ @else-a { b: d; } }",
+      ".a { @if $x { b: c; } /* #{$y} */ @else\\61 { b: d; } }",
+      ".a { @if $x { b: c; } @else { b: e; } /* #{$y} */ }",
+      ".a { @while $x { b: c; } /* #{$y} */ }",
+      "@if $x { .b { c: d } } /* #{$y} */",
+    ]) {
+      expect([input, of_type(input, "variable").includes("$y")]).toEqual([input, true]);
+    }
+    expect(
+      of_type('.a { @if $x { b: c; } /* #{"x */ @else { b: d; } }\n.e { f: g; }', "property"),
+    ).toEqual(["b", "b", "f"]);
+  });
+
   it("reads interpolation and CSS escapes in strings, and ends them at the line end", () => {
     expect(pairs('$a: "b#{$c}\\"\\41 d";')).toEqual([
       ["variable", "$a"],
