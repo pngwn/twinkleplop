@@ -788,3 +788,26 @@ describe("a crlf ends a link destination or title as an lf does", () => {
     expect(read(input.replace(/\n/g, "\r\n"))).toEqual(read(input));
   });
 });
+
+// a lone cr is no line break for the grammar, but micromark ends a paragraph
+// at one before a blank line or a block start, and a heading at every one
+describe("same-kind emphasis over a lone cr that ends the paragraph does not nest", () => {
+  const emphasis = (input: string) => {
+    const result = language(input);
+    const marks = [...input].map(() => ".");
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (/\b(italic|bold|strike)\b/.test(result.token_types[result.tokens[i]])) {
+        marks.fill("e", result.tokens[i + 1], result.tokens[i + 2]);
+      }
+    }
+    return marks.join("");
+  };
+  it.each([
+    ["_a *b\r\rc* d_ e", "eeeeeeee.ee..."],
+    ["_a *b\r# c* d_ e", "eeeeeeeee.ee..."],
+    ["# _a *b\rc* d_ e", "..eeeeeee.ee..."],
+    ["**a __b\r\rc__ d**", "eeeeeeeeee..ee.."],
+  ])("%j", (input, marks) => {
+    expect(emphasis(input)).toBe(marks);
+  });
+});
