@@ -82,6 +82,11 @@
  *     six, so a space after a seventh digit joins the name. the statement
  *     look-ahead reads one in a string so too, which differs from Sass only
  *     where a line end follows a seventh digit, a string Sass does not close
+ *   - `#` and a digit take every hex digit after them, not eight
+ *   - an old IE `progid:` filter value reads as a map key, namespaces and a
+ *     call, Sass reads it as one unquoted string
+ *   - `@charset` reads its prelude to `;` or `{` as other CSS at-rules do,
+ *     Sass ends it after its string
  *   - the indented syntax (.sass) is not read
  */
 import {
