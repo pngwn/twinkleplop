@@ -394,7 +394,11 @@ const expression = (sass: boolean, words: GrammarRule[] = []): GrammarRule[] => 
   ...(sass ? COMMENTS : [BLOCK_COMMENT]),
   ...STRINGS,
   INTERPOLATION,
-  ...(sass ? [match("$", TOKENS.variable, enter("variable_ref"))] : []),
+  match(
+    "$",
+    sass ? TOKENS.variable : TOKENS.identifier,
+    enter(sass ? "variable_ref" : "custom_word"),
+  ),
   match(["==", "!=", "<=", ">=", "..."], TOKENS.operator),
   match("!", TOKENS.keyword, enter("flag")),
   on("#", enter("hash")),
@@ -1058,6 +1062,9 @@ export default define_grammar({
       rules: [match("}", TOKENS.punctuation, leave()), on("*/", leave()), ...expression(true)],
     },
     variable_ref: word_state(TOKENS.variable),
+    // Sass keeps `$b` in a custom property's value as written, so it reads as
+    // one plain word like the others there
+    custom_word: word_state(TOKENS.identifier),
     // spaces and comments may come between `!` and `important`, as dart-sass's
     // _importantExpression reads it
     flag: {
