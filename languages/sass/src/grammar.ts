@@ -88,6 +88,8 @@
  *     `@at-root` reads as a declaration, which dart-sass reads as a style
  *     rule
  *   - a hex escape outside a string takes every hex digit after it, not six
+ *   - after `!` and a line end, `important` in other mixed cases, as
+ *     `iMportant`, ends the statement, dart-sass reads any case
  */
 import {
   ALNUM,
@@ -982,8 +984,8 @@ export default define_grammar({
     variable_ref: word_state(TOKENS.variable),
     // spaces, comments and line ends may come between `!` and `important`,
     // as dart-sass's _importantExpression reads it. a line end goes on only
-    // where `important` follows it past spaces and comments, else it ends
-    // the statement
+    // where `important`, `IMPORTANT` or `Important` follows it past spaces
+    // and comments, else it ends the statement
     flag: {
       rules: [
         on(BLANK),
@@ -1000,7 +1002,7 @@ export default define_grammar({
       on(SPACE),
       on("/*", goto("flag_line_end_comment")),
       on("//", goto("flag_line_end_line")),
-      { match: ["important"], boundary: true, ...goto("flag_lines") },
+      { match: ["important", "IMPORTANT", "Important"], boundary: true, ...goto("flag_lines") },
       fallback(goto("operand_done")),
     ]),
     flag_line_end_comment: probe("flag_rest", [on("*/", goto("flag_line_end"))]),
