@@ -725,3 +725,26 @@ describe("expressions", () => {
     expect(of_type('.a\n  b: "c\n  d: e', "property")).toEqual(["b", "d"]);
   });
 });
+
+describe("as scss reads them", () => {
+  // `$` got no token and the name after it was an identifier, so `$b` looked half styled
+  it("reads `$` and a name in a custom property's value as one plain word", () => {
+    expect(pairs(".a\n  --x: $b\n").slice(1)).toEqual([
+      ["css_variable", "--x"],
+      ["punctuation", ":"],
+      ["identifier", "$b"],
+    ]);
+    expect(of_type(".a\n  --x: $b\n", "variable")).toEqual([]);
+  });
+
+  // the suffix after `#{&}` was a plain selector, where after `&` it is a class
+  it("styles a suffix after `#{&}` as after `&`", () => {
+    expect(pairs(".a\n  @at-root #{&}__x\n    b: c\n").slice(2, 6)).toEqual([
+      ["punctuation", "#{"],
+      ["selector", "&"],
+      ["punctuation", "}"],
+      ["selector_class", "__x"],
+    ]);
+    expect(of_type(".a\n  #{$p}__x\n    b: c\n", "selector_class")).toEqual([".a"]);
+  });
+});
