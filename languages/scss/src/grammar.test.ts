@@ -441,6 +441,21 @@ describe("expressions", () => {
     expect(of_type("$a: 1-b 1--c;", "operator")).toEqual([]);
   });
 
+  // dart-sass's _importantExpression allows spaces between `!` and `important`
+  it("reads spaces between `!` and its word as part of the flag", () => {
+    expect(of_type(".a { b: c ! important; d: e !\nimportant x; }", "keyword")).toEqual([
+      "!",
+      "important",
+      "!",
+      "important",
+    ]);
+    expect(of_type(".a { b: c ! important; d: e !\nimportant x; }", "identifier")).toEqual([
+      "c",
+      "e",
+      "x",
+    ]);
+  });
+
   // dart-sass reads a `-` with no space before it after an operand as
   // subtraction, `(2)-1` as `1`
   it("reads a minus after a closing paren or bracket and before a digit as an operator", () => {
