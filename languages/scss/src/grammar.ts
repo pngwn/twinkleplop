@@ -402,7 +402,7 @@ const STATEMENTS = [
   ...AT_RULES,
   match("$", TOKENS.variable, enter("variable_name")),
   match("--", TOKENS.css_variable, enter("custom_name")),
-  on(["&", "%", "[", ">", "+", "~", "|", ",", "\\", DIGIT], enter("selector_probe")),
+  on(["&", "%", "[", ">", "+", "~", "|", ",", DIGIT], enter("selector_probe")),
 ];
 // what may start a selector, or a declaration with a property hack before
 // its name in a block
@@ -454,7 +454,7 @@ export default define_grammar({
         // a closer with nothing open is punctuation
         match(["}", ")", "]"], TOKENS.punctuation),
         ...STATEMENTS,
-        on(HACKS, enter("selector_probe")),
+        on([...HACKS, "\\"], enter("selector_probe")),
         on("#{", enter("selector_probe")),
         on(["-", ...START], enter("stylesheet_name")),
       ],
@@ -475,6 +475,8 @@ export default define_grammar({
         on(HACKS, enter("statement_hack")),
         on("#{", enter("statement_interpolation")),
         on(["-", ...START], enter("statement_plain_name")),
+        // an escape starts a name, as css-syntax reads it
+        on("\\", enter("statement_name_escape")),
       ],
     },
 
