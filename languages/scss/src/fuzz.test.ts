@@ -211,14 +211,40 @@ function url_at(input: string, at: number): boolean | null {
 // own up to the statement's end
 const STATEMENT_START = /[\w\-\u0080-\uffff$@&%[>+~|,*.#:\\]/;
 
+// the start of an `@if`, `@elseif` or `@else if` statement, whose block
+// dart-sass's scanElse looks past for `@else`, and one the grammar reads as a
+// keyword where Sass reads a longer name, which the reference does not know
+const IF_HEAD =
+  /^@(?:if|elseif|else(?:\s|\/\*[^]*?\*\/|\/\/[^\n\r\f]*[\n\r\f])*if)(?![\w\-\u0080-\uffff\\])/;
+const IF_HEAD_DASHED =
+  /^@(?:if|elseif|else(?:\s|\/\*[^]*?\*\/|\/\/[^\n\r\f]*[\n\r\f])*if)[\-\u0080-\uffff\\]/;
+
+// whether `@else` follows the spaces and comments from `at`, as a whole word,
+// as scanElse reads them
+function else_follows(input: string, at: number) {
+  let k = at;
+  for (;;) {
+    while (k < input.length && SPACE_CHARS.includes(input[k])) k++;
+    if (input.startsWith("/*", k)) {
+      const end = input.indexOf("*/", k + 2);
+      if (end < 0) return false;
+      k = end + 2;
+    } else if (input.startsWith("//", k)) {
+      while (k < input.length && !at_line_end(input, k)) k++;
+    } else break;
+  }
+  return input.startsWith("@else", k) && !/[\w\-\u0080-\uffff\\]/.test(input[k + 5] ?? "");
+}
+
 // comments, strings, interpolations and urls as dart-sass reads them, or null
 // for input the reference does not know, for input without `--`, whose
 // contents Sass reads raw. a `\` escapes the character after it in code, and a
 // `*/` unwinds the interpolations a loud comment holds, as the grammar's nests
 // give it back. a comment that starts a statement is loud and reads `#{}`, one
-// inside a statement does not. the reference does not know a comment with `#{`
-// in it inside a statement Sass rejects, one that starts with a sign that
-// starts none, or a variable with no colon after it
+// inside a statement does not, nor one between an `@if` or `@else if` block
+// and `@else`. the reference does not know a comment with `#{` in it inside a
+// statement Sass rejects, one that starts with a sign that starts none, or a
+// variable with no colon after it
 function reference_extents(input: string) {
   const out = new Array<string>(input.length).fill("code");
   type Frame = "comment" | "loud" | "interpolation" | '"' | "'";
@@ -227,15 +253,31 @@ function reference_extents(input: string) {
   // the statement's first character at the top, and its text so far
   let first = "";
   let statement = "";
+  // where the statement starts, whether each open block is an `@if` block,
+  // and whether the last thing at the top closed one
+  let start = -1;
+  const blocks: boolean[] = [];
+  let after_if = false;
+  let unknown = false;
   const top = () => stack[stack.length - 1];
   const in_code = () => stack.length === 0 || top() === "interpolation";
   const at_top = (text: string) => {
     if (stack.length !== 0) return;
+    after_if = false;
     if (text === "{" || text === "}" || text === ";") {
+      if (text === "{") {
+        const head = start < 0 ? "" : input.slice(start, i);
+        if (IF_HEAD_DASHED.test(head)) unknown = true;
+        blocks.push(IF_HEAD.test(head));
+      } else if (text === "}") after_if = blocks.pop() === true;
       first = "";
       statement = "";
+      start = -1;
     } else {
-      if (first === "") first = text[0];
+      if (first === "") {
+        first = text[0];
+        start = i;
+      }
       statement += text;
     }
   };
@@ -303,11 +345,14 @@ function reference_extents(input: string) {
       } else if (input.startsWith("//", i)) {
         while (i < input.length && !at_line_end(input, i)) out[i++] = "comment";
       } else if (input.startsWith("/*", i)) {
-        const loud = stack.length === 0 && first === "";
-        if (!loud && stack.length === 0 && odd()) {
+        const loud = stack.length === 0 && first === "" && !(after_if && else_follows(input, i));
+        if (!loud && stack.length === 0 && first !== "" && odd()) {
           const end = input.indexOf("*/", i + 2);
           if (input.slice(i + 2, end < 0 ? input.length : end).includes("#{")) return null;
         }
+        // a loud comment is a statement of its own, so no `@else` joins the
+        // chain after it
+        if (loud) after_if = false;
         out[i++] = "comment";
         out[i++] = "comment";
         stack.push(loud ? "loud" : "comment");
@@ -329,7 +374,7 @@ function reference_extents(input: string) {
       }
     }
   }
-  return out;
+  return unknown ? null : out;
 }
 
 function extents(input: string) {
@@ -430,25 +475,51 @@ describe("fuzz", () => {
     }
   });
 
-  it("ends comments, strings, interpolations and urls where Sass ends them", () => {
-    let checked = 0;
-    for (let seed = 1; checked < 600; seed++) {
-      const input = generate(random(seed), 1 + (seed % 80));
-      if (input.includes("--")) continue;
-      const want = reference_extents(input);
-      if (want === null) continue;
-      checked++;
-      const got = extents(input);
-      for (let k = 0; k < input.length; k++) {
-        if (/\s/.test(input[k])) continue;
-        if (got[k] !== want[k]) {
-          throw new Error(
-            `seed ${seed}: offset ${k} is ${got[k]}, Sass reads ${want[k]} in ${JSON.stringify(input)}`,
-          );
-        }
+  // `@if` and `@else` chains with spaces and comments between their blocks
+  const pick = (rand: () => number, from: string[]) => from[Math.floor(rand() * from.length)];
+  const if_chain = (rand: () => number) => {
+    let out = "";
+    for (let n = 1 + Math.floor(rand() * 3); n > 0; n--) {
+      out += pick(rand, ["@if $x ", "@else if $y ", "@elseif $y ", "@else ", ".q "]) + "{ a: b; }";
+      for (let m = Math.floor(rand() * 4); m > 0; m--) {
+        out += pick(rand, [" ", "\n", "/* #{$z} */", '/* #{"z */', "// c #{\n", "/* a */", "/*/"]);
       }
     }
-  });
+    out += pick(rand, [
+      "@else { a: c; }",
+      "@else if $y { }",
+      "@elsea { }",
+      "@ELSE { }",
+      ".e { }",
+      "",
+    ]);
+    out += pick(rand, ["", "@else", "/* #{", '"', "}"]);
+    return rand() < 0.5 ? `.a { ${out} }` : out;
+  };
+  for (const [name, generated] of [
+    ["", (rand: () => number, size: number) => generate(rand, size)],
+    [" after `@if` blocks", (rand: () => number) => if_chain(rand)],
+  ] as const) {
+    it(`ends comments, strings, interpolations and urls where Sass ends them${name}`, () => {
+      let checked = 0;
+      for (let seed = 1; checked < 600; seed++) {
+        const input = generated(random(seed), 1 + (seed % 80));
+        if (input.includes("--")) continue;
+        const want = reference_extents(input);
+        if (want === null) continue;
+        checked++;
+        const got = extents(input);
+        for (let k = 0; k < input.length; k++) {
+          if (/\s/.test(input[k])) continue;
+          if (got[k] !== want[k]) {
+            throw new Error(
+              `seed ${seed}: offset ${k} is ${got[k]}, Sass reads ${want[k]} in ${JSON.stringify(input)}`,
+            );
+          }
+        }
+      }
+    });
+  }
 
   it("never lets an unclosed string or line comment color the next line", () => {
     for (let seed = 1; seed <= 300; seed++) {
