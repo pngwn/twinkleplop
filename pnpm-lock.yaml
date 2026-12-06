@@ -373,6 +373,9 @@ importers:
       '@twinkleplop/rust':
         specifier: workspace:*
         version: link:../../languages/rust
+      '@twinkleplop/sass':
+        specifier: workspace:*
+        version: link:../../languages/sass
       '@twinkleplop/scss':
         specifier: workspace:*
         version: link:../../languages/scss

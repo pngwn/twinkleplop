@@ -45,6 +45,7 @@
     "@twinkleplop/powershell": "workspace:*",
     "@twinkleplop/python": "workspace:*",
     "@twinkleplop/rust": "workspace:*",
+    "@twinkleplop/sass": "workspace:*",
     "@twinkleplop/scss": "workspace:*",
     "@twinkleplop/shellsession": "workspace:*",
     "@twinkleplop/sql": "workspace:*",
