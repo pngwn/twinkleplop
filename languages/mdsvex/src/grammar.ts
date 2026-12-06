@@ -7,8 +7,9 @@
 //
 // known limitations
 //   link text, subscript and superscript stop at a line end
-//   a link title ends before a blank line or a line that starts a block, as in markdown, but not at
-//   the end of a table row, since a `|` line may be a paragraph
+//   a link title ends before a blank line or a line that starts a block, as in markdown, or a
+//   svelte block, a directive or a script or style tag, but not at the end of a table row, since a
+//   `|` line may be a paragraph
 //   a link title reads its paragraph as maybe in a block quote or list item, so a setext underline
 //   of `=` or `--`, a `>` line and an empty list item go on in it, though they may end the
 //   paragraph. after a destination that holds a quote they end it, and a list item from any
@@ -124,7 +125,24 @@ const MARKDOWN_STATES = [
   "title_line_start_q",
 ];
 
-const link_title_states = borrow(markdown, "@twinkleplop/markdown", MARKDOWN_STATES);
+// a svelte block, a directive or a script or style tag at a line start ends
+// the paragraph here, so the title too, as the markdown blocks do
+const BLOCK_STARTS = ["{#", "{:", "{/", "::", "<script", "<style"];
+const NEXT_LINE_STATES: ReadonlySet<string> = new Set([
+  "title_next_line",
+  "title_next_line_x",
+  "title_next_quoted_line",
+]);
+const link_title_states = Object.fromEntries(
+  Object.entries(borrow(markdown, "@twinkleplop/markdown", MARKDOWN_STATES)).map(
+    ([name, state]) => [
+      name,
+      NEXT_LINE_STATES.has(name)
+        ? { ...state, rules: [on(BLOCK_STARTS, goto("title_end")), ...(state.rules ?? [])] }
+        : state,
+    ],
+  ),
+);
 
 const WS = [" ", "\t"];
 const WS_EOL = [" ", "\t", "\n", "\r"];
