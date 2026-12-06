@@ -132,6 +132,67 @@ describe("fuzz", () => {
   });
 });
 
+// the tokenizer's reads of the input, a count of its work at any stack depth.
+// core's introspection build counts characters too, but stops at a stack
+// depth of 100, so a deep nest would cut the count short. core gets a stand-in
+// for the string that counts each character a member reads, and a member
+// that is a function it does not know throws with the member's name, so a
+// change in how core reads cannot make the count miss reads
+const counted_read = (input: string) => {
+  let reads = 0;
+  const members: Record<string, unknown> = {
+    length: input.length,
+    charCodeAt: (index: number) => {
+      reads++;
+      return input.charCodeAt(index);
+    },
+    codePointAt: (index: number) => {
+      reads++;
+      return input.codePointAt(index);
+    },
+    charAt: (index: number) => {
+      reads++;
+      return input.charAt(index);
+    },
+    startsWith: (search: string, from?: number) => {
+      reads += search.length;
+      return input.startsWith(search, from);
+    },
+    indexOf: (search: string, from = 0) => {
+      const at = input.indexOf(search, from);
+      reads += (at < 0 ? input.length : at + search.length) - from;
+      return at;
+    },
+    lastIndexOf: (search: string, from = input.length) => {
+      const at = input.lastIndexOf(search, from);
+      reads += from - (at < 0 ? 0 : at) + 1;
+      return at;
+    },
+    includes: (search: string, from = 0) => {
+      const at = input.indexOf(search, from);
+      reads += (at < 0 ? input.length : at + search.length) - from;
+      return at >= 0;
+    },
+    // copies of text the tokenizer has read already
+    substring: (start: number, end?: number) => input.substring(start, end),
+    slice: (start?: number, end?: number) => input.slice(start, end),
+  };
+  const counted = new Proxy(members, {
+    get(target, key) {
+      if (typeof key === "string" && Object.hasOwn(target, key)) return target[key];
+      if (typeof key === "string" && /^\d+$/.test(key)) {
+        reads++;
+        return input[Number(key)];
+      }
+      const value = Reflect.get(Object(input), key);
+      if (typeof key === "symbol" || typeof value !== "function") return value;
+      throw new Error(`core read the input through ${key}, which steps does not count`);
+    },
+  });
+  const result = core_tokenize(counted as unknown as string, grammar);
+  return { reads, result };
+};
+
 describe("linear time", () => {
   const units = {
     config: 'CONSTANTS N = {"a", 1} Op <- Impl \\* c\nINIT Init\n',
@@ -152,5 +213,56 @@ describe("linear time", () => {
       expect(steps(unit.repeat(256)) / one).toBeLessThan(4.2);
       expect(steps(unit.repeat(1024)) / one).toBeLessThan(16.5);
     });
+  }
+});
+
+// core's state stack holds 256 states, and a pop past them lands in no state,
+// which core reads with state 0's character table and none of its
+// multi-character patterns, so the tail after a deeper nest must still read
+// in linear time, and styles as it does on its own where it nests no comment
+describe("past the state stack", () => {
+  const tokens_of = (input: string, from = 0) => {
+    const { tokens, token_types } = core_tokenize(input, grammar);
+    const out = [];
+    for (let i = 0; i < tokens.length; i += 3) {
+      if (tokens[i + 1] < from) continue;
+      out.push([token_types[tokens[i]], tokens[i + 1] - from, tokens[i + 2] - from]);
+    }
+    return out;
+  };
+  const tails: Record<string, string> = {
+    config: 'CONSTANTS N = {"a\\"", 1} Op <- Impl F(1) = 2 \\* c\nINIT Init (* c *)\n',
+    line_comments: "a \\* ",
+    line_comment_words: "F\\*",
+    line_comment_after_tabs: "x\t\\*=",
+    comment_pairs: "_\\*(*)",
+    path_gaps: "a\n! (* c *) \\* d\n",
+    chain_gaps: "a ! b\n(* c *) ! ",
+    long_path: "a (* c *) ! \\* d\n",
+    long_chain: "a (* c *) ! b ",
+    strings: '"a\\"b" ',
+  };
+  const ends: Record<string, string> = { long_path: "b = 1", long_chain: "" };
+  // a nest the stack holds closes as it opened, one past it closes at its
+  // first `*)`, so the open shape reaches the tail only past the stack
+  const shapes: Record<string, [(depth: number) => string, number[]]> = {
+    open_comments: [(d) => "(*".repeat(d) + "*)\n", [257, 300]],
+    closed_comments: [(d) => "(*".repeat(d) + "*)".repeat(d) + "\n", [256, 257, 300]],
+  };
+  for (const [tail_name, unit] of Object.entries(tails)) {
+    for (const [name, [shape, depths]] of Object.entries(shapes)) {
+      for (const depth of depths) {
+        const tail = (n: number) => unit.repeat(n) + (ends[tail_name] ?? "");
+        const label = `${tail_name.replace(/_/g, " ")} after ${depth} ${name.replace(/_/g, " ")}`;
+        it(`reads a tail of ${label} in linear time`, () => {
+          const one = counted_read(shape(depth) + tail(250)).reads;
+          expect(counted_read(shape(depth) + tail(1000)).reads / one).toBeLessThan(4.4);
+        });
+        it(`styles a tail of ${label} as it does on its own`, () => {
+          const head = shape(depth);
+          expect(tokens_of(head + tail(3), head.length)).toEqual(tokens_of(tail(3)));
+        });
+      }
+    }
   }
 });
