@@ -51,6 +51,13 @@ const ENDS_OPEN: Readonly<Record<string, string>> = {
   sass: "a block or a comment goes on over deeper lines, so the last one is still open at the end",
 };
 
+// a top-level line that ends what a whole file's last statement still waits
+// for, where a language reads past a construct's end: scss looks past an
+// `@if` block's `}` for `@else` until the next statement
+const NEXT_LINE: Readonly<Record<string, string>> = {
+  scss: "\na {}\n",
+};
+
 const languages = Object.keys(modules)
   .sort()
   .map((path) => ({
@@ -69,7 +76,8 @@ describe("every grammar pops each state it pushes", () => {
     test.skipIf(name in ENDS_OPEN)(`${name}: whole files end at depth 0`, () => {
       for (const { family, file } of corpus.filter((entry) => entry.family !== "fixtures")) {
         const source = readFileSync(join(corpus_dir, family, file), "utf8");
-        expect(depth_at_end(source, grammar!), `${family}/${file}`).toBe(0);
+        const whole = source + (NEXT_LINE[name] ?? "");
+        expect(depth_at_end(whole, grammar!), `${family}/${file}`).toBe(0);
       }
     });
 
@@ -88,6 +96,13 @@ describe("every grammar pops each state it pushes", () => {
       }
     });
   }
+});
+
+test("a whole scss file ending in an @if block ends at depth 0 once a next line comes", () => {
+  const scss = languages.find((entry) => entry.name === "scss")!.grammar!;
+  expect(depth_at_end("@if $a {}\n", scss)).toBe(1);
+  expect(depth_at_end("@if $a {}\n" + NEXT_LINE.scss, scss)).toBe(0);
+  expect(depth_at_end("a {\n" + NEXT_LINE.scss, scss)).toBe(1);
 });
 
 test("a grammar that never pops what it pushes is caught", () => {

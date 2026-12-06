@@ -1,5 +1,5 @@
 {
-  "corpus_hash": "aff9a992fe84ef75",
+  "corpus_hash": "4147687fa5a5d77d",
   "generated_from": "bin/build-corpus.mjs",
   "entries": [
     {
@@ -1128,6 +1128,28 @@
     },
     {
       "family": "real",
+      "lang": "scss",
+      "file": "bootstrap-functions.scss",
+      "bytes": 10670,
+      "lines": 305,
+      "hash": "a730f368e72d54bd",
+      "sources": [
+        "corpus/seed/scss/bootstrap-functions.scss"
+      ]
+    },
+    {
+      "family": "real",
+      "lang": "scss",
+      "file": "bootstrap-navbar.scss",
+      "bytes": 9268,
+      "lines": 292,
+      "hash": "9bab4801ab603bd9",
+      "sources": [
+        "corpus/seed/scss/bootstrap-navbar.scss"
+      ]
+    },
+    {
+      "family": "real",
       "lang": "shellsession",
       "file": "release.sh-session",
       "bytes": 7642,
@@ -1477,11 +1499,11 @@
       "family": "scale",
       "lang": "scss",
       "file": "scss.scss",
-      "bytes": 202991,
-      "lines": 10715,
-      "hash": "4c2df7948138d7dc",
+      "bytes": 209077,
+      "lines": 7149,
+      "hash": "2118da706619722b",
       "sources": [
-        "1 distinct sources cycled to ~200k"
+        "3 distinct sources cycled to ~200k"
       ]
     },
     {
@@ -2269,22 +2291,22 @@
       "family": "sized",
       "lang": "scss",
       "file": "scss.large.scss",
-      "bytes": 101715,
-      "lines": 5566,
-      "hash": "fd6071c78f5942d1",
+      "bytes": 101341,
+      "lines": 3575,
+      "hash": "85d63d61adbc9767",
       "sources": [
-        "large tier, target ~100KB, 38 unit(s) cycled from 2 distinct source(s)"
+        "large tier, target ~100KB, 16 unit(s) cycled from 4 distinct source(s)"
       ]
     },
     {
       "family": "sized",
       "lang": "scss",
       "file": "scss.medium.scss",
-      "bytes": 10702,
-      "lines": 585,
-      "hash": "9015b71e419f1084",
+      "bytes": 14640,
+      "lines": 586,
+      "hash": "cdba11ab3a3f1849",
       "sources": [
-        "medium tier, target ~10KB, 4 unit(s) cycled from 2 distinct source(s)"
+        "medium tier, target ~10KB, 3 unit(s) cycled from 4 distinct source(s)"
       ]
     },
     {
@@ -2295,7 +2317,7 @@
       "lines": 63,
       "hash": "b4d7ba64c9c6d864",
       "sources": [
-        "small tier, target ~1KB, 1 unit(s) cycled from 2 distinct source(s)"
+        "small tier, target ~1KB, 1 unit(s) cycled from 4 distinct source(s)"
       ]
     },
     {
@@ -2769,6 +2791,17 @@
       "hash": "1a4505ab4bee9995",
       "sources": [
         "https://github.com/shikijs/textmate-grammars-themes@45e292ef67d3 samples/rust.sample"
+      ]
+    },
+    {
+      "family": "upstream",
+      "lang": "scss",
+      "file": "scss.scss",
+      "bytes": 224,
+      "lines": 18,
+      "hash": "73dff11477d32655",
+      "sources": [
+        "https://github.com/shikijs/textmate-grammars-themes@45e292ef67d3 samples/scss.sample"
       ]
     },
     {
