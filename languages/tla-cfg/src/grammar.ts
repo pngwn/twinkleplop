@@ -17,6 +17,11 @@
  *   - strings end at their quote or at the line end
  *   - a left side passes comments one deep, so `a` in `a (* (* c *) *) = 1`
  *     stays plain
+ *   - core's state stack holds 256 states, so a block comment keeps its
+ *     depth up to 256 open `(*`. past that its first `*)` ends it, and so
+ *     does the first `*)` of every later nest, the pop lands in no defined
+ *     state, which hands on to main, so the rest styles as it would on its
+ *     own, in linear time, but for comments nested two deep or more
  */
 import {
   ALNUM,
@@ -76,6 +81,25 @@ const COMMENTS = [
   match("\\*", TOKENS.comment, enter("line_comment")),
   match("(*", TOKENS.comment, enter("block_comment")),
 ];
+
+// a comment inside a state that styles what it reads goes to states of its
+// own and back by goto, not by enter, so it returns to that state at any stack
+// depth (see the limitations)
+const comments_to = (name: string) => [
+  match("\\*", TOKENS.comment, goto(`${name}_line`)),
+  match("(*", TOKENS.comment, goto(`${name}_comment`)),
+];
+const comment_states = (name: string, back: string): Record<string, GrammarState> => ({
+  // goto on one character does not consume it, the line end is read as space
+  [`${name}_line`]: { rules: [on(LINE_END, goto(back)), fallback({ token: TOKENS.comment })] },
+  [`${name}_comment`]: {
+    rules: [
+      match("*)", TOKENS.comment, goto(back)),
+      match("(*", TOKENS.comment, enter("block_comment")),
+      fallback({ token: TOKENS.comment }),
+    ],
+  },
+});
 
 const word_state = (token: string): GrammarState => ({
   rules: [match(WORD, token), fallback(leave())],
@@ -148,6 +172,10 @@ const left_side = (name: string, set: string, unset: string): Record<string, Gra
 export default define_grammar({
   name: "tla-cfg",
   states: {
+    // a pop past core's state stack lands in no state, which core reads with
+    // state 0's character table and none of its multi-character patterns, so
+    // state 0 hands every character to main
+    start: { rules: [fallback(goto("main"))] },
     main: {
       rules: [
         on(SPACE),
@@ -172,14 +200,17 @@ export default define_grammar({
     string: {
       rules: [
         match('"', TOKENS.string, leave()),
-        match("\\", TOKENS.string, enter("string_pair")),
+        match("\\", TOKENS.string, goto("string_pair")),
         on(LINE_END, leave()),
         fallback({ token: TOKENS.string }),
       ],
     },
     // a pair SANY's tokenizer reads as an escape keeps the string open
     string_pair: {
-      rules: [match(["n", "t", "r", "f", "\\", '"'], TOKENS.string, leave()), fallback(leave())],
+      rules: [
+        match(["n", "t", "r", "f", "\\", '"'], TOKENS.string, goto("string")),
+        fallback(goto("string")),
+      ],
     },
     // a number is a run of digits, a run with letters in it is a name
     number_probe: probe("number", [
@@ -205,39 +236,38 @@ export default define_grammar({
         match(WORD, TOKENS.constant),
         match("!", TOKENS.constant),
         on(SPACE),
-        ...COMMENTS,
+        ...comments_to("path"),
         fallback(leave()),
       ],
     },
+    ...comment_states("path", "path"),
     // a chain reads as far as its probe did, so no probe reads it again
     chain: {
       rules: [
         match(WORD, TOKENS.identifier),
         on(SPACE, goto("chain_gap")),
-        match("\\*", TOKENS.comment, goto("chain_line")),
-        match("(*", TOKENS.comment, goto("chain_comment")),
+        ...comments_to("chain_gap"),
         on("!", goto("chain_bang")),
         fallback(leave()),
       ],
     },
-    chain_line: { rules: [on(LINE_END, goto("chain_gap")), fallback({ token: TOKENS.comment })] },
-    chain_comment: {
+    chain_gap: {
       rules: [
-        match("*)", TOKENS.comment, goto("chain_gap")),
-        match("(*", TOKENS.comment, enter("block_comment")),
-        fallback({ token: TOKENS.comment }),
+        on(SPACE),
+        ...comments_to("chain_gap"),
+        on("!", goto("chain_bang")),
+        fallback(leave()),
       ],
     },
-    chain_gap: {
-      rules: [on(SPACE), ...COMMENTS, on("!", goto("chain_bang")), fallback(leave())],
-    },
+    ...comment_states("chain_gap", "chain_gap"),
     chain_bang: {
       rules: [
         on(["!", ...SPACE]),
-        ...COMMENTS,
+        ...comments_to("chain_bang"),
         match(WORD, TOKENS.identifier, goto("chain")),
         fallback(leave()),
       ],
     },
+    ...comment_states("chain_bang", "chain_bang"),
   },
 });
