@@ -199,6 +199,13 @@ describe("names", () => {
     expect(of_type("f[x [] S] == 1\ng[x □ S] == 1", "function")).toEqual(["f", "g"]);
   });
 
+  it("reads a function definition's brackets over several lines, as its parentheses", () => {
+    for (const end of ["\n", "\r\n", "\r"]) {
+      const input = `f[x \\in S,${end} y \\in T] == x${end}g(x,${end} y) == x`;
+      expect([input, of_type(input, "function")]).toEqual([input, ["f", "g"]]);
+    }
+  });
+
   it("does not treat a bracket that holds another bracket as a definition", () => {
     expect(of_type("f[x \\in [S -> T]] == 1", "function")).toEqual([]);
   });

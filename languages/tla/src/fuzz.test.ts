@@ -771,6 +771,8 @@ describe("linear time", () => {
     proofs: "<1>1. x < 2 /\\ y > 1 BY <1>1 ",
     actions: "[][Next]_vars /\\ WF_vars(Next) ",
     open_brackets: "a[a[",
+    open_bracket_lines: "a[a\n",
+    bracket_lines: "f[x \\in S,\n y \\in T] == x\n",
     open_angles: "<1<2<",
     open_strings: '"a\n',
     comments: "(* a *) \\* b\n",
