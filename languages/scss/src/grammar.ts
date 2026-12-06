@@ -700,7 +700,12 @@ export default define_grammar({
       rules: [match("}", TOKENS.punctuation, leave()), on("*/", leave()), ...expression(true)],
     },
     variable_ref: word_state(TOKENS.variable),
-    flag: { rules: [match(LETTER, TOKENS.keyword), fallback(leave())] },
+    // spaces may come between `!` and `important`, as dart-sass's
+    // _importantExpression reads it
+    flag: {
+      rules: [on(SPACE), match(LETTER, TOKENS.keyword, goto("flag_word")), fallback(leave())],
+    },
+    flag_word: { rules: [match(LETTER, TOKENS.keyword), fallback(leave())] },
     hex_color: { rules: [match(HEX, TOKENS.number), fallback(leave())] },
     number: number_state([match(".", TOKENS.number, goto("fraction"))]),
     fraction: number_state([]),
