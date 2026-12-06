@@ -1,16 +1,24 @@
 @use "sass:math";
-@use "config" as cfg with ($radius: 4px);
+@use "config" as cfg with (
+  $radius: 4px
+);
 
 // tokens for the card component
 $spacer: 1rem !default;
-$sizes: (sm: 576px, "md": 768px, lg: 992px);
+$sizes: (
+  sm: 576px,
+  "md": 768px,
+  lg: 992px,
+);
 
 @function rem($px, $base: 16px) {
   @return math.div($px, $base) * 1rem;
 }
 
 @mixin respond($name) {
-  @media (min-width: map-get($sizes, $name)) { @content; }
+  @media (min-width: map-get($sizes, $name)) {
+    @content;
+  }
 }
 
 %surface {
@@ -22,9 +30,19 @@ $sizes: (sm: 576px, "md": 768px, lg: 992px);
   @extend %surface;
   padding: rem(24px) $spacer * 2;
 
-  &__title { font: { weight: 600; size: 1.25em; } }
-  &:hover, &.is-active { box-shadow: 0 0 0 2px rgba(#0d6efd, .5); }
-  a:not(.plain):hover { text-decoration: underline; }
+  &__title {
+    font: {
+      weight: 600;
+      size: 1.25em;
+    }
+  }
+  &:hover,
+  &.is-active {
+    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5);
+  }
+  a:not(.plain):hover {
+    text-decoration: underline;
+  }
 
   @each $name, $width in $sizes {
     @include respond($name) {
@@ -33,7 +51,11 @@ $sizes: (sm: 576px, "md": 768px, lg: 992px);
     }
   }
 
-  @if $spacer == null { @warn "no spacer"; } @else { margin-block: -$spacer; }
+  @if $spacer == null {
+    @warn "no spacer";
+  } @else {
+    margin-block: -$spacer;
+  }
 }
 
 /* built at #{math.floor(1.5)} */
