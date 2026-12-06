@@ -10,8 +10,9 @@
  *     the first `{` outside brackets makes a style rule, the first `;` or `}`
  *     (or the end) a declaration, as less.js tries a declaration first and a
  *     ruleset when the value does not end there. a name followed by anything
- *     else, and `&`, `:`, a combinator, a digit, an escape or a name past
- *     ASCII starts a selector, as less.js reads no such declaration
+ *     else, and `&`, `:`, a combinator, an escape or a name past ASCII
+ *     starts a selector, as less.js reads no such declaration. a name may
+ *     start with a digit, as a map key does
  *   - `.` or `#` starts a mixin call or a style rule (a mixin definition too)
  *     by the same test: the first `{` outside brackets makes a rule, the
  *     first `;` or `}` a call
@@ -501,9 +502,9 @@ const STATEMENTS: GrammarRule[] = [
   on([".", "#"], enter(scan_at(0))),
   on("*", enter("star_probe")),
   on("--", enter("custom_probe")),
-  on(["-", "_", LETTER], enter("name_probe")),
+  on(["-", "_", LETTER, DIGIT], enter("name_probe")),
   on(
-    ["&", ":", "[", ">", "+", "~", ",", "|", "%", "\\", DIGIT, NON_ASCII],
+    ["&", ":", "[", ">", "+", "~", ",", "|", "%", "\\", NON_ASCII],
     enter("selector_probe"),
   ),
 ];
