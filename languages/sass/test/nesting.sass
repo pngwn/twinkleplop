@@ -1,0 +1,33 @@
+// selectors, the parent selector and declarations
+.card
+  padding: 1rem 2rem
+  border: 1px solid #ddd
+
+  &__title
+    font-weight: 600
+  &:hover,
+  &.is-active
+    box-shadow: 0 0 0 2px rgba(#0d6efd, 0.5)
+  a:not(.plain):hover
+    text-decoration: underline
+  > .body + .footer ~ p
+    margin: 0
+  [data-state="open"] &
+    display: block
+  a:b
+    c: d
+
+%surface
+  border-radius: 4px
+
+.list
+  @extend %surface
+  font:
+    family: $font-stack
+    size: 1.25em
+  margin: auto
+    top: -1px
+  *zoom: 1
+  --gap: { a; b }
+  \:root-like
+    color: red

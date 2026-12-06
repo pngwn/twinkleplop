@@ -1,0 +1,34 @@
+=respond($name)
+  @media (min-width: map-get($sizes, $name))
+    @content
+
+@mixin theme($color: blue, $args...)
+  color: $color
+
+@function rem($px, $base: 16px)
+  @return math.div($px, $base) * 1rem
+
+.button
+  +respond(md)
+    padding: 0
+  @include theme($color: red)
+  + .sibling
+    margin-left: 1px
+  @each $name, $glyph in $icons
+    .icon-#{$name}:before
+      content: $glyph
+  @for $i from 1 through 3
+    .item-#{$i}
+      width: 2em * $i
+  @if $a == 1 and not $b
+    x: y
+  @else if $a > 2
+    x: z
+  @else
+    x: w
+  @while $i > 0
+    $i: $i - 1 !global
+  @debug "value: #{$i}"
+  @warn 'careful'
+  @at-root .root
+    a: b
