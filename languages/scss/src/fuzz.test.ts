@@ -158,10 +158,58 @@ const SPACE_CHARS = " \t\n\r\f";
 const HEX_CHARS = "0123456789abcdefABCDEF";
 const at_line_end = (input: string, k: number) => "\n\r\f".includes(input[k]);
 
-// comments, strings and interpolations as dart-sass reads them, for input
-// without `url(` and `--`, whose contents Sass reads raw. a `\` escapes the
-// character after it in code, and a `*/` unwinds the interpolations a loud
-// comment holds, as the grammar's nests give it back
+const NAME_CHAR = /[\w\-\u0080-\uffff]/;
+const URL_CHAR = /[!%&#*-~\u0080-\uffff]/;
+
+// where dart-sass's _tryUrlContents ends the url `url(` opens at `at`, -1
+// when it reads a call instead, or -2 at interpolation, which the reference
+// does not read in a url. the grammar ends a url at `{` or `}` and at the
+// input's end, and the reference does too
+function url_end(input: string, at: number) {
+  let k = at + 4;
+  while (k < input.length && SPACE_CHARS.includes(input[k])) k++;
+  while (k < input.length) {
+    const c = input[k];
+    if (input.startsWith("#{", k)) return -2;
+    if (c === "{" || c === "}") return k;
+    if (c === ")") return k + 1;
+    if (c === "\\") {
+      k++;
+      if (k < input.length && HEX_CHARS.includes(input[k])) {
+        for (let n = 0; n < 6 && k < input.length && HEX_CHARS.includes(input[k]); n++) k++;
+        if (k < input.length && SPACE_CHARS.includes(input[k])) k++;
+      } else if (k < input.length && !at_line_end(input, k)) k++;
+      else return -1;
+    } else if (SPACE_CHARS.includes(c)) {
+      while (k < input.length && SPACE_CHARS.includes(input[k])) k++;
+      if (k === input.length) return k;
+      return input[k] === ")" ? k + 1 : -1;
+    } else if (URL_CHAR.test(c)) k++;
+    else return -1;
+  }
+  return k;
+}
+
+// whether `url(` at `at` starts a url wherever the grammar meets it: a name
+// before it holds it, and a reference that does not know the context returns
+// null, for `url(` after a sign that starts a name in some contexts and not in
+// others, in an attribute, in a mixin's, function's or module's prelude, and
+// with interpolation in it
+function url_at(input: string, at: number): boolean | null {
+  const before = input[at - 1] ?? "";
+  if (input[at - 2] === "\\") return null;
+  if (NAME_CHAR.test(before)) return false;
+  if (before !== "" && "$!@%.&#\\=".includes(before)) return null;
+  const head = input.slice(0, at);
+  if (/\[|@include|@mixin|@function|@use|@forward/.test(head)) return null;
+  return url_end(input, at) === -2 ? null : true;
+}
+
+// comments, strings, interpolations and urls as dart-sass reads them, or null
+// for input the reference does not know, for input without `--`, whose
+// contents Sass reads raw. a `\` escapes the character after it in code, and a
+// `*/` unwinds the interpolations a loud comment holds, as the grammar's nests
+// give it back
 function reference_extents(input: string) {
   const out = new Array<string>(input.length).fill("code");
   type Frame = "comment" | "interpolation" | '"' | "'";
@@ -209,6 +257,16 @@ function reference_extents(input: string) {
         // the nests unwind to the comment or string that holds them
         while (top() === "interpolation") stack.pop();
         if (stack.length === 0) i++;
+      } else if (input.startsWith("url(", i)) {
+        const url = url_at(input, i);
+        if (url === null) return null;
+        const end = url ? url_end(input, i) : -1;
+        i += 4;
+        if (end >= 0) {
+          for (; i < end; i++) {
+            if (!(input[i] === ")" && i === end - 1)) out[i] = "string";
+          }
+        }
       } else if (input.startsWith("//", i)) {
         while (i < input.length && !at_line_end(input, i)) out[i++] = "comment";
       } else if (input.startsWith("/*", i)) {
@@ -328,13 +386,14 @@ describe("fuzz", () => {
     }
   });
 
-  it("ends comments, strings and interpolations where Sass ends them", () => {
+  it("ends comments, strings, interpolations and urls where Sass ends them", () => {
     let checked = 0;
     for (let seed = 1; checked < 600; seed++) {
       const input = generate(random(seed), 1 + (seed % 80));
-      if (/url\(|--/.test(input)) continue;
-      checked++;
+      if (input.includes("--")) continue;
       const want = reference_extents(input);
+      if (want === null) continue;
+      checked++;
       const got = extents(input);
       for (let k = 0; k < input.length; k++) {
         if (/\s/.test(input[k])) continue;
@@ -439,6 +498,8 @@ describe("linear time", () => {
     url_words: "a: url(x y ",
     url_interpolations: "a: url(#{x}/y.png) ",
     urls_in_url_interpolations: "a: url(#{",
+    urls_after_colons: ".a{b:url(http://x/a.png)}",
+    urls_in_selectors: ".a { b:url(//x) { c: d } }\n",
     dashes: "-",
     minus_runs: "a: - - -1 -a -$b; ",
     words_in_values: "a: b c d e; ",
@@ -487,6 +548,10 @@ describe("linear time", () => {
     long_comment: ["/*", " ", "*/"],
     hex_escapes_before_line_ends_in_ambiguous_strings: ["x {", 'a:b "\\41\n"c; ', "}"],
     escaped_interpolations_in_ambiguous_strings: ["x {", "a:b '\\#{' ; ", "}"],
+    line_comment_openers_in_urls_after_colons: ["x {", "b:url(//x);", "}"],
+    block_comment_openers_in_urls_after_colons: ["x {", "b:url(/*x);", "}"],
+    urls_after_interpolated_names: ["x {", "#{a}:url(//x);", "}"],
+    urls_after_interpolations_after_colons: ["x {", "b:#{a}url(//x);", "}"],
   };
   // a run of units starts after 300 of them, so a unit that nests is past the
   // first 256 states at every size, and the reads it adds are compared

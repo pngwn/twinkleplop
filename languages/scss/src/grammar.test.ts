@@ -91,6 +91,58 @@ describe("declarations and style rules", () => {
     expect(of_type('.a { a:b #{"}"} { d: e } }', "selector")).toEqual(["a"]);
   });
 
+  // dart-sass reads a url in the value whole (_tryUrlContents), so `//` and
+  // `/*` in it decide nothing
+  it("decides past a url after the colon", () => {
+    expect(in_block("background:url(http://x/a.png) no-repeat;")).toEqual([
+      ["property", "background"],
+      ["punctuation", ":"],
+      ["function", "url"],
+      ["punctuation", "("],
+      ["string", "http://x/a.png"],
+      ["punctuation", ")"],
+      ["identifier", "no-repeat"],
+      ["punctuation", ";"],
+    ]);
+    const rule = "a {\n  background:url(http://x/a.png) no-repeat;\n  &:hover { d: e }\n}";
+    expect(of_type(rule, "property")).toEqual(["background", "d"]);
+    expect(of_type(rule, "selector_pseudo")).toEqual([":hover"]);
+    for (const statement of ["b:url(//x);", "b:url(/*x);", "#{a}:url(//x);", "b:#{a}url(//x);"]) {
+      expect([statement, of_type(`.a { ${statement} c: d; }`, "comment")]).toEqual([statement, []]);
+      expect([statement, of_type(`.a { ${statement} c: d; }`, "property")]).toEqual([
+        statement,
+        statement.startsWith("b") ? ["b", "c"] : ["c"],
+      ]);
+    }
+    // a url's `{` and `}` end it, as the url state ends it
+    expect(of_type(".a { b:url(x{ c: d } }", "selector")).toEqual(["b"]);
+    expect(of_type(".a { b:url(x} c: d; }", "property")).toEqual(["b", "c"]);
+  });
+
+  it("reads `url(` in a value as a url only where a name does not hold it", () => {
+    // a name before `url(` holds it, so `//` in the call is a comment
+    expect(of_type(".a { b:c xurl(//x) { f: g }\n; }", "property")).toEqual(["b"]);
+    expect(of_type(".a { b:c $url(//x) { f: g }\n; }", "property")).toEqual(["b"]);
+    // a hex color ends at the first letter past `f`
+    expect(of_type(".a { b:c #abcurl(//x) d; }", "comment")).toEqual([]);
+    expect(of_type(".a { b:c #abcurl(//x) d; }", "property")).toEqual(["b"]);
+    // a quote makes a call, so the string in it decides nothing
+    expect(of_type('.a { b:c url(d"{") { f: g } }', "property")).toEqual(["f"]);
+  });
+
+  it("reads a url in a selector as one string", () => {
+    expect(pairs("a:url(//x) { b: c }").slice(0, 6)).toEqual([
+      ["selector", "a"],
+      ["selector_pseudo", ":"],
+      ["function", "url"],
+      ["punctuation", "("],
+      ["string", "//x"],
+      ["punctuation", ")"],
+    ]);
+    expect(of_type(".a { b:url(//x) { c: d } }", "comment")).toEqual([]);
+    expect(of_type(".a { b:url(//x) { c: d } }", "property")).toEqual(["c"]);
+  });
+
   it("reads a name that ends the input after its colon as a declaration", () => {
     expect(of_type(".a { color:red", "property")).toEqual(["color"]);
     expect(of_type(".a { div", "selector")).toEqual(["div"]);
