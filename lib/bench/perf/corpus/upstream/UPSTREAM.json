@@ -6,7 +6,9 @@
   "note": "vendored verbatim. these are the sample files shiki's own benchmark uses, included so our numbers can be checked against inputs we did not choose.",
   "uncovered": [
     "diff-basic",
-    "whitespace"
+    "whitespace",
+    "tla",
+    "tla-cfg"
   ],
   "entries": [
     {

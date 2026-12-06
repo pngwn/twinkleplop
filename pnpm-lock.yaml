@@ -244,6 +244,18 @@ importers:
         specifier: workspace:*
         version: link:../javascript
 
+  languages/tla:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+
+  languages/tla-cfg:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+
   languages/toml:
     dependencies:
       '@twinkleplop/core':
@@ -394,6 +406,12 @@ importers:
       '@twinkleplop/theme-solarized':
         specifier: workspace:*
         version: link:../theme-solarized
+      '@twinkleplop/tla':
+        specifier: workspace:*
+        version: link:../../languages/tla
+      '@twinkleplop/tla-cfg':
+        specifier: workspace:*
+        version: link:../../languages/tla-cfg
       '@twinkleplop/toml':
         specifier: workspace:*
         version: link:../../languages/toml

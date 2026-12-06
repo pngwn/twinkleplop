@@ -56,6 +56,8 @@
     "@twinkleplop/theme-night-owl": "workspace:*",
     "@twinkleplop/theme-rose-pine": "workspace:*",
     "@twinkleplop/theme-solarized": "workspace:*",
+    "@twinkleplop/tla": "workspace:*",
+    "@twinkleplop/tla-cfg": "workspace:*",
     "@twinkleplop/toml": "workspace:*",
     "@twinkleplop/tsx": "workspace:*",
     "@twinkleplop/twoslash": "workspace:*",
