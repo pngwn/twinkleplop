@@ -12,7 +12,8 @@
 //   - Datetime: offset datetime, local datetime, local date, local time.
 //   - Table headers: [key] and [[key]] (array of tables).
 //   - Arrays: [...] with trailing comma, newlines, and comments allowed.
-//   - Inline tables: { key = value, ... } — no newlines in v1.0.0.
+//   - Inline tables: { key = value, ... } — no newlines in v1.0.0, so an
+//     unclosed one ends at the line break, as does an unclosed table header.
 //   - Comments: # through end of line.
 //
 // Architecture:
@@ -468,6 +469,7 @@ export default define_grammar({
     table_header_key: {
       rules: [
         WS,
+        LINE_END,
         COMMENT,
         BASIC_KEY,
         LITERAL_KEY,
@@ -487,6 +489,7 @@ export default define_grammar({
     array_table_header_key: {
       rules: [
         WS,
+        LINE_END,
         COMMENT,
         BASIC_KEY,
         LITERAL_KEY,
@@ -540,6 +543,7 @@ export default define_grammar({
     value_inline_table: {
       rules: [
         WS,
+        LINE_END,
         ML_BASIC_KEY,
         ML_LITERAL_KEY,
         BASIC_KEY,
@@ -560,6 +564,7 @@ export default define_grammar({
         // Comma and } terminate the value
         on(",", goto("value_inline_table")),
         on("}", goto("value_inline_table")),
+        LINE_END,
       ],
     },
 
