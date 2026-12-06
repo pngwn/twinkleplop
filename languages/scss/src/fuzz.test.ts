@@ -422,6 +422,7 @@ describe("linear time", () => {
     interpolated_name_strings: '#{"a"}-b: c; ',
     declarations: "a: b; c : d; e:f; ",
     open_interpolations: "#{",
+    braces_in_open_interpolations: "#{--{",
     open_interpolations_in_values: "a: #{",
     open_strings: '"a\n',
     open_strings_in_values: "a: 'b\n",
@@ -437,6 +438,7 @@ describe("linear time", () => {
     open_urls: "a: url(",
     url_words: "a: url(x y ",
     url_interpolations: "a: url(#{x}/y.png) ",
+    urls_in_url_interpolations: "a: url(#{",
     dashes: "-",
     minus_runs: "a: - - -1 -a -$b; ",
     words_in_values: "a: b c d e; ",
@@ -483,6 +485,8 @@ describe("linear time", () => {
     long_value: ["a: ", "b ", ";"],
     long_string: ['a: "', "b", '"'],
     long_comment: ["/*", " ", "*/"],
+    hex_escapes_before_line_ends_in_ambiguous_strings: ["x {", 'a:b "\\41\n"c; ', "}"],
+    escaped_interpolations_in_ambiguous_strings: ["x {", "a:b '\\#{' ; ", "}"],
   };
   // a run of units starts after 300 of them, so a unit that nests is past the
   // state stack at every size, and the reads it adds are compared
