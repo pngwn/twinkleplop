@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { tokenize as core_tokenize } from "@twinkleplop/core";
+import { TokenizerIntrospector } from "@twinkleplop/core/introspector";
 import { grammar, language, tokenize } from "./index.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -636,5 +637,70 @@ describe("past the state stack", () => {
         expect(more / (deep.reads - steps(head))).toBeLessThan(4.4);
       });
     }
+  }
+});
+
+// a watcher stops once more than 100 states are open, so a look-ahead keeps its
+// stack as deep at the end of a long statement as at its start, escapes and all
+const watched = (input: string) => {
+  let deepest = 0;
+  class Deepest extends TokenizerIntrospector {
+    before_char(event: Parameters<TokenizerIntrospector["before_char"]>[0]) {
+      deepest = Math.max(deepest, event.stack_ptr);
+      super.before_char(event);
+    }
+  }
+  const tokens = Array.from(core_tokenize(input, grammar, new Deepest()).tokens);
+  return { tokens, deepest };
+};
+const plain = (input: string) => Array.from(core_tokenize(input, grammar).tokens);
+
+describe("a watched run", () => {
+  const escapes = "\\,\\41 \\{\\\\";
+  const statements: Record<string, [string, string, string]> = {
+    escapes_in_top_level_names: ["a", escapes, " {}"],
+    escapes_in_names: ["x { a", escapes, ": b; }"],
+    escapes_in_hacked_names: ["x { *a", escapes, ": b; }"],
+    escapes_in_name_interpolations: ["x { a#{", escapes, "}: b; }"],
+    escapes_in_words_after_colons: [".x { a:b", escapes, "}"],
+    escapes_in_urls_after_colons: ["x { a:b url(", escapes, ")}"],
+    escapes_in_url_bodies: ["x { a:b url(#{url(c)}", escapes, ")}"],
+    escapes_in_value_interpolations: ["x { a:#{", escapes, "}}"],
+    escapes_in_custom_names: ["x { --a", escapes, ":b}"],
+    escapes_in_custom_name_interpolations: ["x { --a#{", escapes, "}:b}"],
+    escapes_in_words_in_values: ["$v: a", escapes, ";"],
+    escapes_in_urls_in_values: ["$v: url(", escapes, ");"],
+    escapes_in_included_mixins: ["@include a", escapes, ";"],
+    escapes_in_strings_after_colons: ['x { a:b "', escapes, '"}'],
+    escapes_in_strings_in_name_interpolations: ['x { a#{"', escapes, '"}:b}'],
+    escapes_in_strings_in_value_interpolations: ['x { a:#{"', escapes, '"}}'],
+    escapes_in_strings_in_url_interpolations: ['x { a:b url(#{"', escapes, '"})}'],
+    escapes_in_strings_in_value_urls: ['$v: url(#{"', escapes, '"});'],
+    line_ends_in_strings: ['x { a:b "', "c\\\n", '"}'],
+    words_in_values: ["x { a:b ", "c ", "}"],
+    strings_in_values: ["x { a:b ", "\"c\" 'd' ", "}"],
+    interpolations_in_values: ["x { a:b ", "#{c} ", "}"],
+    interpolations_in_names: ["x { a", "#{b}c", ":d}"],
+    urls_in_values: ["x { a:b url(", "c;", ")}"],
+  };
+  for (const [name, [before, unit, after]] of Object.entries(statements)) {
+    it(`gives the tokens a plain run does on long ${name.replace(/_/g, " ")}`, () => {
+      const short = watched(before + unit.repeat(3) + after);
+      const input = before + unit.repeat(150) + after;
+      const long = watched(input);
+      expect(long.tokens).toEqual(plain(input));
+      expect(long.deepest).toBe(short.deepest);
+    });
+  }
+  const nests: Record<string, string> = {
+    blocks: "a{".repeat(90) + "b:c" + "}".repeat(90),
+    parens: "a{b:" + "(".repeat(90) + ")".repeat(90) + "}",
+    interpolations: "a{b:" + "#{".repeat(90) + "}".repeat(90) + "}",
+    selectors_and_declarations: "a{b:c;".repeat(90) + "}".repeat(90),
+  };
+  for (const [name, input] of Object.entries(nests)) {
+    it(`gives the tokens a plain run does past 90 nested ${name.replace(/_/g, " ")}`, () => {
+      expect(watched(input).tokens).toEqual(plain(input));
+    });
   }
 });
