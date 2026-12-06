@@ -174,6 +174,7 @@ const expression = (sass: boolean, words: GrammarRule[] = []): GrammarRule[] => 
   match("!", TOKENS.keyword, enter("flag")),
   match("#", TOKENS.number, enter("hex_color")),
   URL,
+  match(["U+", "u+"], TOKENS.number, enter("unicode_range")),
   ...words,
   keyword(["true", "false"], {}, TOKENS.boolean),
   keyword(["null"], {}, TOKENS.constant),
@@ -631,6 +632,15 @@ export default define_grammar({
     number: number_state([match(".", TOKENS.number, goto("fraction"))]),
     fraction: number_state([]),
     unit: { rules: [match(LETTER, TOKENS.unit), fallback(leave())] },
+    // `U+0025-00FF` and `U+4??`, as dart-sass's _unicodeRange reads them
+    unicode_range: {
+      rules: [
+        match([HEX, "?"], TOKENS.number),
+        match("-", TOKENS.number, goto("unicode_range_end")),
+        fallback(leave()),
+      ],
+    },
+    unicode_range_end: { rules: [match(HEX, TOKENS.number), fallback(leave())] },
 
     // a name in an expression: function before `(`, namespace before `.` and
     // a name, property before `:`
