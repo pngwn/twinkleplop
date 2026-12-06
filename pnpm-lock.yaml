@@ -162,6 +162,12 @@ importers:
         specifier: workspace:*
         version: link:../../lib/core
 
+  languages/less:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+
   languages/markdown:
     dependencies:
       '@twinkleplop/core':

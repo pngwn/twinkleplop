@@ -1,0 +1,36 @@
+// variables, interpolation and escaping
+@primary: #428bca;
+@primary-dark: darken(@primary, 10%);
+@base-url: "https://cdn.example.com";
+@prefix: my;
+@property: color;
+@name: primary;
+@min768: ~"(min-width: 768px)";
+
+.@{prefix}-button {
+  @{property}: @primary;
+  background-@{property}: @@name;
+  background-image: url("@{base-url}/images/bg.png");
+  width: ~"calc(100% - @{gutter})";
+  filter: e(%("progid:DXImageTransform.Microsoft.gradient(startColorstr='%d')", argb(@primary)));
+  height: `"hello".toUpperCase() + '!'`;
+  @media @min768 {
+    font-size: 1.2rem;
+  }
+}
+
+#@{prefix}-id, [@{attr}="on"] {
+  border+: 1px solid;
+  border+_: dashed;
+  margin: -@gutter (@gutter / 2) -1px 1px-2px;
+  line-height: @line * 1.5;
+  z-index: @z-base + 10;
+}
+
+@lazy-eval: @var;
+@var: @a;
+@a: 9%;
+.lazy { width: @lazy-eval; }
+
+@selector: ~".banner";
+@{selector} { font-weight: bold; }

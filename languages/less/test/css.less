@@ -1,0 +1,50 @@
+@charset "UTF-8";
+@namespace svg url(http://www.w3.org/2000/svg);
+
+/* plain CSS reads as it does in css */
+html, body {
+  margin: 0;
+  font: 400 1rem/1.5 "Helvetica Neue", Arial, sans-serif;
+}
+
+a:hover:not(.plain) > span::before,
+input[type="text" i],
+ul li + li ~ li {
+  color: #0d6efd;
+  background: url(/img/bg.png) no-repeat, url( "x.svg" );
+  content: "\201C";
+  width: calc(100% - 2px);
+  transition: opacity .3s ease-in-out !important;
+}
+
+@media screen and (min-width: 768px) and (max-width: 1023.98px) {
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); }
+}
+
+@supports not (display: grid) {
+  .grid { float: left; }
+}
+
+@font-face {
+  font-family: "Body";
+  src: url(body.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  50% { opacity: .5; }
+  to { transform: rotate(360deg); }
+}
+
+:root {
+  --brand: #ff6600;
+  --gap: { top: 1px; };
+  --shadow: 0 1px 2px rgba(0, 0, 0, .2);
+}
+
+.legacy {
+  *zoom: 1;
+  filter: alpha(opacity=50);
+  color: var(--brand, red);
+}
