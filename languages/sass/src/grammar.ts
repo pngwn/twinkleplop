@@ -1310,16 +1310,28 @@ export default define_grammar({
       ],
     },
     // the indented syntax reads an `@import` url with no quotes to a comma or
-    // the line end, as dart-sass's importArgument does
+    // the line end, as dart-sass's importArgument does, and a quoted url or a
+    // `url()` with a media query after it, whose commas are the query's
     import_prelude: {
       rules: [
         ...ENDS_ON_LINE,
         on(BLANK),
         ...COMMENTS,
-        ...STRINGS,
-        URL,
+        on(['"', "'", ...URL_OPENERS], goto("import_probe")),
         match(",", TOKENS.punctuation),
         fallback({ token: TOKENS.string }),
+      ],
+    },
+    // reads the quote or `url(` again in `import_url`
+    import_probe: probe("import_url", [fallback(goto("import_url"))]),
+    import_url: { rules: [...STRINGS, URL, fallback(goto("import_modifiers"))] },
+    import_modifiers: {
+      rules: [
+        ...ENDS_ON_LINE,
+        on(BLANK),
+        ...COMMENTS,
+        match(",", TOKENS.punctuation, goto("import_prelude")),
+        fallback(goto("prelude")),
       ],
     },
     // CSS at-rules and unknown ones, words style as keywords as in css

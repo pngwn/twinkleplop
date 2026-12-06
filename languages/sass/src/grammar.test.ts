@@ -556,8 +556,7 @@ describe("at-rules", () => {
       ["punctuation", ":"],
       ["number", "1"],
       ["unit", "px"],
-      ["punctuation", ")"],
-      ["punctuation", ","],
+      ["punctuation", "),"],
       ["keyword", "print"],
     ]);
     expect(pairs("@import url(a.css) print")).toEqual([
@@ -572,7 +571,8 @@ describe("at-rules", () => {
       ["keyword", "@import"],
       ["string", "'a'"],
       ["punctuation", ","],
-      ["string", "b c"],
+      ["string", "b"],
+      ["string", "c"],
       ["punctuation", ","],
       ["string", "'d'"],
       ["keyword", "e"],

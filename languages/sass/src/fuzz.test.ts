@@ -516,6 +516,7 @@ describe("linear time", () => {
     at_rules: "@use 'a' as b\n+c.d(1) using ($e)\n=f\n@if $a == b\n@else if c\n@else\n",
     loops: "@each $a, $b in $c\n@for $i from 1 through 3\n@while $i > 0\n",
     open_loops: "@each $a",
+    imports: "@import a b, 'c' screen and (d: 1), print, url(e) f\n",
     media: "@media screen and (min-width: $a + 1px)\n  a\n    b: c\n",
     custom_properties: ".a\n  --b: { c; } $d\n",
     open_custom_braces: ".a\n  --b: {",
