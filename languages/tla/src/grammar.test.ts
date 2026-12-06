@@ -1276,11 +1276,11 @@ describe("an open input", () => {
   };
 
   it("shows the finished lines of a fragment with no module header", () => {
+    // a definition can go on over the next line, so the last one waits
     const input = "Init == x = 0\nNext == x' = x + 1\n";
-    expect(read(input, { open: true }).stable_end).toBe(input.length);
+    expect(read(input, { open: true }).stable_end).toBe(input.indexOf("Next"));
     const html = language()(input, { open: true, held_tail: "hide" });
     expect(html).toContain("Init");
-    expect(html).toContain("Next");
   });
 
   it("holds the tokens before stable_end at every cut of a fragment", () => {
@@ -1300,10 +1300,10 @@ describe("an open input", () => {
   // SANY skips the text before a module header, so the header is the one
   // continuation that changes the tokens before stable_end
   it("reads the text before a header that comes later as plain", () => {
-    const fragment = "IF a THEN b\n";
-    const open = read(fragment, { open: true });
-    expect(open.stable_end).toBe(fragment.length);
-    expect(settled(fragment, fragment.length)).not.toEqual([]);
-    expect(settled(fragment + "---- MODULE M ----\n", fragment.length)).toEqual([]);
+    const fragment = "Init == x = 0\nNext == x' = x + 1\n";
+    const end = read(fragment, { open: true }).stable_end!;
+    expect(end).toBeGreaterThan(0);
+    expect(settled(fragment, end)).not.toEqual([]);
+    expect(settled(fragment + "---- MODULE M ----\n", end)).toEqual([]);
   });
 });
