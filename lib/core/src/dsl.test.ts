@@ -264,9 +264,11 @@ describe("fallback helper", () => {
 describe("astral_escape", () => {
   test("the rule takes a high half to the state, which takes the low half and leaves", () => {
     const astral = astral_escape("string_escape");
-    expect(astral.rule).toEqual(match(HIGH_SURROGATE, "string_escape", goto("esc_low_surrogate")));
+    expect(astral.rule).toEqual(
+      match(HIGH_SURROGATE, "string_escape", goto("string_escape_low_surrogate")),
+    );
     expect(astral.states).toEqual({
-      esc_low_surrogate: {
+      string_escape_low_surrogate: {
         rules: [match(LOW_SURROGATE, "string_escape", leave()), fallback(leave())],
       },
     });

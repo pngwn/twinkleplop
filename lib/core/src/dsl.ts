@@ -164,7 +164,8 @@ export const fallback = (opts: Partial<GrammarRule> = {}): GrammarRule => ({
  * An escape that takes any one char must take an astral char (an emoji, many
  * CJK chars) whole, both of its UTF-16 halves. Put `rule` before the escape
  * state's fallback and spread `states` into the grammar's states. A lone high
- * half is still taken alone.
+ * half is still taken alone. The state is named after the token unless named,
+ * so calls with different tokens get their own states.
  *
  * ```ts
  * const ASTRAL = astral_escape(TOKENS.string_escape);
@@ -174,7 +175,7 @@ export const fallback = (opts: Partial<GrammarRule> = {}): GrammarRule => ({
  */
 export const astral_escape = (
   token: string,
-  state = "esc_low_surrogate",
+  state = `${token}_low_surrogate`,
 ): { rule: GrammarRule; states: Record<string, GrammarState> } => ({
   rule: match(HIGH_SURROGATE, token, goto(state)),
   states: { [state]: { rules: [match(LOW_SURROGATE, token, leave()), fallback(leave())] } },

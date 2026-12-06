@@ -183,7 +183,7 @@ fallback(goto("division")); // sideways transition (doesn't consume the char)
 An escape that takes any one char should take an astral char (an emoji, many CJK chars) whole: both of its UTF-16 halves. `astral_escape` returns the rule for that and the state it goes to, so every grammar does it the same way. A lone high half is still taken alone.
 
 ```js
-const ASTRAL = astral_escape(TOKENS.string_escape); // state defaults to "esc_low_surrogate"
+const ASTRAL = astral_escape(TOKENS.string_escape); // state defaults to "string_escape_low_surrogate"
 
 esc_simple: { rules: [ASTRAL.rule, fallback({ token: TOKENS.string_escape, exit: true })] },
 ...ASTRAL.states,
