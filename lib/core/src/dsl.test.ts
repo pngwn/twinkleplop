@@ -281,7 +281,7 @@ describe("astral_escape", () => {
         start: {
           rules: [
             match("s", "string", enter("string_esc")),
-            match("r", "regex", enter("regex_esc")),
+            match("r", "string", enter("regex_esc")),
           ],
         },
         string_esc: { rules: [string.rule, fallback(leave())] },
@@ -297,7 +297,7 @@ describe("astral_escape", () => {
       return out;
     };
     expect(types("s\u{1F600}")).toEqual(["string", "string_escape"]);
-    expect(types("r\u{1F600}")).toEqual(["regex", "regex"]);
+    expect(types("r\u{1F600}")).toEqual(["string", "regex"]);
   });
 
   test("the state can be named, for a grammar with more than one escape family", () => {
