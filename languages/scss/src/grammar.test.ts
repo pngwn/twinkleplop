@@ -433,6 +433,22 @@ describe("expressions", () => {
     expect(of_type(".a { b:url(#c) { d: e } }", "property")).toEqual(["d"]);
   });
 
+  // _tryUrlContents skips the spaces after `(` before it reads the url
+  it("reads a url with spaces after its paren as one string", () => {
+    expect(pairs("$a: url( a.png ) url( );").slice(2)).toEqual([
+      ["function", "url"],
+      ["punctuation", "("],
+      ["string", "a.png"],
+      ["punctuation", ")"],
+      ["function", "url"],
+      ["punctuation", "("],
+      ["punctuation", ");"],
+    ]);
+    expect(of_type(".a { b:url( //x) c; d: e }", "comment")).toEqual([]);
+    expect(of_type(".a { b:url( //x) c; d: e }", "property")).toEqual(["b", "d"]);
+    expect(of_type(".a { b:url( x) { c: d } }", "property")).toEqual(["c"]);
+  });
+
   it("gives a statement's end back from an unclosed paren or bracket", () => {
     expect(of_type(".a { b: c(d; e: f; g: [h }\n.i { }", "property")).toEqual(["b", "e", "g"]);
     expect(of_type(".a { b: c(d }\n.i { }", "selector_class")).toEqual([".a", ".i"]);
