@@ -808,11 +808,14 @@ describe("linear time", () => {
     plus_cal_bangs: "(* --algorithm a { M ! \\* *)\n",
     plus_cal_paren_bangs: "(* --algorithm a { I(x) ! (* c *) *)\n",
     plus_cal_fairness_bangs: "(* --algorithm a { WF_N ! \\* *)\n",
+    fairness_prefixes: "WF_M ! (* c *) N\n! v(A) SF_M \\* c\n! ",
   };
   // runs that need text around them, [before, unit, after]
   const framed: Record<string, [string, string, string]> = {
     dashes_after_module: ["---- MODULE A ----\n====\n", "---- ", ""],
     dashes_before_header: ["", "---- ", "\n---- MODULE A ----\n====\n"],
+    fairness_prefix_runs: ["WF_", "M ! (* c *) ", "v(A)"],
+    plus_cal_fairness_prefix_runs: ["(* --algorithm a { x := WF_", "M ! \\* c\n", "v(A); } *)"],
     // a comment left open at the end, as a repeat of it would nest past the
     // state stack, and the read before and after that differs
     comments_before_define_open: [
@@ -870,6 +873,7 @@ describe("past the state stack", () => {
       "M (* c *) ! (* c *) Op",
       "I(x) (* c *) ! (* c *) Op",
       "WF_N (* c *) ! (* c *) x(A)",
+      "WF_M ! (* c *) N\n! v(A)",
       "",
     ]
       .join("\n")
