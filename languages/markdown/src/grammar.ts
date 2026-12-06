@@ -526,7 +526,7 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
   // paren in the destination (`(http://x/it's)`), or first after the `(`
   // (`("t")`, the destination is `"t"`), is url text. a lone cr is url text
   // that may come before a title, as a space
-  const close_rules = [match(")", TOKENS.url_link, leave()), on("\n", leave())];
+  const close_rules = [match(")", TOKENS.url_link, leave()), on(["\n", "\r\n"], leave())];
   // in a paragraph, a quote in the destination moves to the _x states. the
   // title after them ends at every line that may end the paragraph (see
   // line_interrupts)
