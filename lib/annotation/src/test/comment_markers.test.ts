@@ -115,6 +115,29 @@ describe("a marker between a bracket or separator and an operator char", () => {
   });
 });
 
+describe("a combining mark before a marker", () => {
+  test("belongs to the char before it, so a bracket with a mark leaves no gap", () => {
+    const input = "a(\u0301/*[!hl]*/b)";
+    const result = js_tokenize({ annotation: { plugins: [hl] } })(input);
+    expect(text_of(to_html(input, result))).toBe("a(\u0301b)");
+    expect(visible_text(input, result)).toBe("a(\u0301b)");
+  });
+
+  test("belongs to the char before it, so a separator with a mark meeting an operator keeps the gap", () => {
+    const input = "a:\u0301/*[!hl]*/:b";
+    const result = js_tokenize({ annotation: { plugins: [hl] } })(input);
+    expect(text_of(to_html(input, result))).toBe("a:\u0301 :b");
+    expect(visible_text(input, result)).toBe("a:\u0301 :b");
+  });
+
+  test("an operator char outside the basic plane is read whole, so it keeps the gap beside a bracket", () => {
+    const input = "a(/*[!hl]*/\u{1d6c1}x)";
+    const result = js_tokenize({ annotation: { plugins: [hl] } })(input);
+    expect(text_of(to_html(input, result))).toBe("a( \u{1d6c1}x)");
+    expect(visible_text(input, result)).toBe("a( \u{1d6c1}x)");
+  });
+});
+
 // one toy grammar holds the other comment openers so each is checked on its own
 const grammar = compile<Grammar>({
   name: "toy-comments",
