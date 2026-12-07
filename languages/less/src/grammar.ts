@@ -326,6 +326,7 @@ const scan_states = (): Record<string, GrammarState> => {
       on(INTERPOLATIONS, goto(`${at}_interpolation`)),
       on("url(", goto(`${inner}_url`)),
       on("...", goto(at)),
+      on("U+", goto(`${at}_range`)),
       on('"', goto(`${at}_double_open`)),
       on("'", goto(`${at}_single_open`)),
       on("`", goto(`${at}_js_open`)),
@@ -344,11 +345,15 @@ const scan_states = (): Record<string, GrammarState> => {
         fallback(goto(at)),
       ]),
     );
+    // `!`, spaces and the letters of a flag, which hold no unicode range
     states[`${at}_flag`] = probe("plain_statement", [
       on(" "),
       on("url(", goto(`${inner}_maybe_url`)),
+      on(LETTER, goto(`${at}_word`)),
       fallback(goto(at)),
     ]);
+    // `U+` and the hex digits, `?` and `-` of a unicode range
+    states[`${at}_range`] = probe("plain_statement", [on([HEX, "?", "-"]), fallback(goto(at))]);
     states[`${at}_comment`] = probe("plain_statement", [on("*/", goto(at))]);
     states[`${at}_line`] = probe("plain_statement", [on("\n", goto(at))]);
     // `@{name}` as the interpolation state reads it, which ends at a
@@ -522,6 +527,7 @@ const prelude = (paren_state: string): GrammarState => ({
     on(SPACE),
     ...COMMENTS,
     ...STRINGS,
+    JAVASCRIPT,
     INTERPOLATION,
     match(["@@", "@", "$"], TOKENS.variable, enter("variable_ref")),
     URL,
