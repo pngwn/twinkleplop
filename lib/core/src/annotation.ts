@@ -1597,9 +1597,10 @@ function finalize(
 // stays. inside a line one gap stays: the whitespace before the markers, else
 // the whitespace after them, else one hidden byte as a space so the chars on
 // either side do not join (`keep[!add]this`), but none when one of them is a
-// bracket or a separator (`a(/*[!hl]*/)`). the rest of the run is removed, so
-// it takes no width. the bytes stay hidden or not as they were: only their
-// width changes. whitespace inside a verbatim range is never part of a run.
+// bracket or a separator and the other is not an operator char
+// (`a(/*[!hl]*/)`). the rest of the run is removed, so it takes no width. the
+// bytes stay hidden or not as they were: only their width changes. whitespace
+// inside a verbatim range is never part of a run.
 function removed_around(input: string, skips: SkipRange[], verbatim: number[]): number[] {
   const removed: number[] = [];
   let i = 0;
@@ -1648,15 +1649,24 @@ function removed_around(input: string, skips: SkipRange[], verbatim: number[]): 
   return removed;
 }
 
-// true when the char before `before` or the char at `after` is a bracket or a
-// separator, which reads apart from its neighbour without a gap. any other pair
-// keeps the gap: two words would join, and so could two operator chars (`-`
-// and `-` into `--`)
+// true when the gap can go: one side is a bracket or a separator and the other
+// is not an operator char. any other pair keeps the gap: two words would join,
+// and so could two operator chars (`-` and `-` into `--`, `:` and `:` into
+// `::`, `(` and `*` into `(*`). `_` and `$` join words in code, so they count
+// as word chars. two brackets read apart without a gap (`a[[b]]`)
 function touches_bracket(input: string, before: number, after: number): boolean {
-  return TIGHT.test(input[before - 1]) || TIGHT.test(input[after]);
+  const left = input[before - 1];
+  const right = input[after];
+  return (TIGHT.test(left) && !is_operator(right)) || (TIGHT.test(right) && !is_operator(left));
+}
+
+function is_operator(char: string): boolean {
+  return OPERATOR.test(char) && !LOOSE.test(char);
 }
 
 const TIGHT = /^[\p{Ps}\p{Pe},;:]$/u;
+const LOOSE = /^[\p{Ps}\p{Pe},;_$]$/u;
+const OPERATOR = /^[\p{P}\p{S}]$/u;
 
 // a carriage return is whitespace only as part of a line break, a lone one stays
 function is_run_space(input: string, pos: number): boolean {
