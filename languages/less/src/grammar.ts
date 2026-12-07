@@ -201,10 +201,6 @@ const readers = (rules: GrammarRule[]) => {
 const HEX_DIGITS = "0123456789abcdefABCDEF";
 // a hex escape's last digit and the one space after it
 const HEX_ENDS = [...HEX_DIGITS].map((digit) => digit + " ");
-const HEX_PAIRS = [...HEX_DIGITS].map((digit) => "\\" + digit);
-// the escapes names hold most, read before the hex escapes, which come before
-// the rest: each pair a look-ahead tries before the one it reads costs steps
-const FIRST_ESCAPES = ":/.~";
 
 // a look-ahead state that passes `\` and the character after it, so an escaped
 // character decides nothing. it moves past them with a sideways move, which
@@ -234,21 +230,9 @@ const escaping = (
       (code) => code === 92 || (acted_on(code) && !HEX_DIGITS.includes(String.fromCharCode(code))),
     )
     .map((code) => "\\" + String.fromCharCode(code));
-  const read_space = reader[32];
-  const after_space: Partial<GrammarRule> = moves(read_space)
-    ? { state: read_space!.state, ...(read_space!.exit ? { exit: true } : {}) }
-    : goto(name);
   return {
     [name]: probe(fallback_state, [
-      on(
-        pairs.filter((pair) => FIRST_ESCAPES.includes(pair[1])),
-        goto(name),
-      ),
-      on(HEX_PAIRS, goto(`${name}_hex`)),
-      on(
-        pairs.filter((pair) => !FIRST_ESCAPES.includes(pair[1])),
-        goto(name),
-      ),
+      on(pairs, goto(name)),
       on("\\", goto(`${name}_backslash`)),
       ...rules,
     ]),
@@ -259,14 +243,7 @@ const escaping = (
     ]),
     [`${name}_hex`]: probe(fallback_state, [
       on(HEX_ENDS, goto(name)),
-      on(" ", goto(`${name}_space`)),
       on(HEX),
-      fallback(goto(name)),
-    ]),
-    // one space ends a hex escape, a second is read as the state reads it
-    [`${name}_space`]: probe(fallback_state, [
-      on("  ", after_space),
-      on(" "),
       fallback(goto(name)),
     ]),
   };
