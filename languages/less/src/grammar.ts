@@ -58,22 +58,23 @@
  *   - the statement look-ahead counts `(` with a state for each depth. a run
  *     of the same bracket reads as one pattern, and a lone bracket in a loop
  *     that stops at the next character, so it reads no character twice in a
- *     row. it reads strings, comments, urls, backticks, interpolations and
- *     escapes as the states it picks read them, and stops where they end the
- *     statement or open a block: a brace inside `(` decides there, as the
- *     states give a `}` back to the statement and read a `{` as a detached
- *     ruleset, and `[` counts nothing, as a lookup gives `;` and braces back.
- *     a `url(` the states may read as a url or as a call's brackets, as after
- *     `-`, decides at whatever the two read apart. so it reads no further
- *     than the states it picks, which the fuzz tests check on random input
+ *     row. it reads strings, comments, backticks, interpolations, unicode
+ *     ranges and escapes as the states it picks read them, and stops where
+ *     they end the statement or open a block: a brace inside `(` decides
+ *     there, as the states give a `}` back to the statement and read a `{`
+ *     as a detached ruleset, and `[` counts nothing, as a lookup gives `;`
+ *     and braces back.
+ *     a `url(` may be a url, a call's brackets or a selector's, so it decides
+ *     at whatever they read apart. so it reads no further than the states it
+ *     picks, which the fuzz tests check on random input
  *
  * limitations
  *   - the statement look-ahead counts eight levels of `(`, a deeper nest
  *     counts as the eighth, so it may decide before the states end the
  *     statement, never after. a `)` in a lookup closes a `(` for it
- *   - a quote, `(`, `[` or `{` in a url the statement look-ahead reads decides
- *     the statement there, as a declaration or a call, and a comment or an
- *     interpolation too in a url after `-`, `! ` or `progid:`
+ *   - a quote, backtick, bracket, brace, comment or interpolation in a url
+ *     the statement look-ahead reads decides the statement there, as a
+ *     declaration or a call
  *   - a mixin definition with a detached ruleset as a default, as
  *     `.m(@r: { a: b }) {}`, reads as a call
  *   - a `}` ends a url, so an unclosed one ends with its block, less.js reads
@@ -285,11 +286,9 @@ const PLAIN_STATEMENT = enter("plain_statement");
 // that ends one, as the states read it
 const WORD_STARTS = [...NAME, "@", "$", "#", ".", "!"];
 // `-` after a number, a unit, `)` or `]` is subtraction and `url(` after it a
-// url, after a name `-url` is a call's name. `!` and spaces before `url(` make
-// it a flag, `progid:` before it an old filter. the look-ahead reads `url(`
-// after any of them as either
-const MAYBE_URLS = ["-url(", "progid:url("];
-const URL_PAIRS = ["\\(", "\\)", "\\'", '\\"', "\\\\"];
+// url, after a name `-url` is a call's name, and the look-ahead reads it as a
+// `url(` it cannot tell from brackets
+const MINUS_URL = "-url(";
 
 // a string the look-ahead reads, opened at `${at}_open` with its quote read
 // again, closed at `${at}_close`. `\` escapes any character in it
@@ -339,26 +338,18 @@ const scan_states = (): Record<string, GrammarState> => {
       escaping(`${at}_word`, "plain_statement", [
         on(INTERPOLATIONS, goto(`${at}_interpolation`)),
         on("...", goto(at)),
-        on(MAYBE_URLS, goto(`${inner}_maybe_url`)),
-        on("-U+", goto(`${at}_maybe_range`)),
-        on("! ", goto(`${at}_flag`)),
+        on(MINUS_URL, goto(`${inner}_url`)),
+        on("-U+", goto(`${at}_range`)),
         on(WORD_STARTS),
         fallback(goto(at)),
       ]),
     );
-    // `!`, spaces and the letters of a flag, which hold no unicode range
-    states[`${at}_flag`] = probe("plain_statement", [
-      on(" "),
-      on("url(", goto(`${inner}_maybe_url`)),
-      on(LETTER, goto(`${at}_word`)),
-      fallback(goto(at)),
-    ]);
-    // `U+` and the hex digits, `?` and `-` of a unicode range
-    states[`${at}_range`] = probe("plain_statement", [on([HEX, "?", "-"]), fallback(goto(at))]);
-    // and one after `-`, which a name may hold too, whose digits are then a
-    // number and a word: `url(` in them is either
-    states[`${at}_maybe_range`] = probe("plain_statement", [
-      on("url(", goto(`${inner}_maybe_url`)),
+    // `U+` and the hex digits, `?` and `-` of a unicode range, which after
+    // `-` may be a name's, so what comes after them reads as a name or as
+    // what starts a value
+    states[`${at}_range`] = probe("plain_statement", [
+      on("url(", goto(`${inner}_url`)),
+      on("U+"),
       on([HEX, "?", "-"]),
       fallback(goto(`${at}_word`)),
     ]);
@@ -383,39 +374,15 @@ const scan_states = (): Record<string, GrammarState> => {
     states[`${at}_open(`] = runs("(", (k) => goto(scan_at(d + k)), inner);
     if (d > 0) {
       states[`${at}_close)`] = runs(")", (k) => goto(scan_at(d - k)), scan_at(d - 1));
-      // a url one depth in from where `url(` stands, as the url state reads
-      // it: `)` closes it, `}` ends the statement, a quote, `(`, `[` or `{`
-      // in it decide there, as the states read them as a value or a selector
-      // does
+      // a url one depth in from where `url(` stands. it may be a url, a
+      // call's brackets after a name or a selector's, as the statement turns
+      // out, so it decides at whatever they read apart and reads no further
+      // than any: `)` closes it
       states[`${at}_url`] = probe("plain_statement", [
-        on(URL_PAIRS),
-        // a selector's brackets read `\` before `@{` as an escape
-        on(
-          INTERPOLATIONS.map((open) => "\\" + open),
-          PLAIN_STATEMENT,
-        ),
-        on(INTERPOLATIONS, goto(`${at}_url_interpolation`)),
-        on(")", goto(`${at}_close)`)),
-        on(["(", "[", '"', "'", "{", "}"], PLAIN_STATEMENT),
-      ]);
-      // a `url(` the states may read as a call's brackets: it decides at
-      // whatever the two read apart, so it reads no further than either
-      states[`${at}_maybe_url`] = probe("plain_statement", [
-        on(URL_PAIRS),
+        on(["\\(", "\\)", "\\'", '\\"', "\\\\"]),
         on(")", goto(`${at}_close)`)),
         on(["(", "[", '"', "'", "`", "{", "}", "//", "/*", ...INTERPOLATIONS], PLAIN_STATEMENT),
       ]);
-      states[`${at}_url_interpolation`] = probe("plain_statement", [
-        on(WORD),
-        on("}", goto(`${at}_url_interpolation_end`)),
-        fallback(goto(`${at}_url`)),
-      ]);
-      states[`${at}_url_interpolation_end`] = then(
-        "plain_statement",
-        "}",
-        `${at}_url`,
-        PLAIN_STATEMENT,
-      );
     }
   }
   return states;
@@ -591,7 +558,7 @@ export default define_grammar({
     ...scan_states(),
     ...escaping("call_scan", "plain_statement", [
       on("...", goto(scan_at(0))),
-      on(MAYBE_URLS, goto(`${scan_at(1)}_maybe_url`)),
+      on(MINUS_URL, goto(`${scan_at(1)}_url`)),
       on([".", "#", ...NAME]),
       on([...SPACE, ">"], goto("call_scan_gap")),
       on("/*", goto("call_scan_comment")),
