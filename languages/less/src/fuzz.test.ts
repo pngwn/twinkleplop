@@ -498,6 +498,7 @@ describe("linear time", () => {
     comments_in_urls_after_rest_dots_in_blocks: "x{...url(//({}",
     comments_in_urls_after_unicode_ranges: "a:U+5-b-curl(//({",
     comments_in_urls_after_unicode_ranges_in_mixin_args: ".m(U+5-b-curl(//({",
+    comments_in_urls_after_unicode_ranges_after_units: "a:1px-U+5-b-curl(//({",
   };
   // runs that need text around them, [before, unit, after]
   const framed: Record<string, [string, string, string]> = {
