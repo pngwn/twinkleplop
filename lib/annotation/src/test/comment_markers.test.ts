@@ -78,7 +78,7 @@ describe("a marker inside a block comment", () => {
     // two operator chars stay apart so they do not join into another operator
     ["a-/*[!hl]*/-b", "a- -b"],
     ["a+/*[!hl]*/+b", "a+ +b"],
-    ["a/*[!hl]*/+b", "a +b"],
+    ["a+/*[!hl]*/b", "a+ b"],
     ["a:/*[!hl]*/b", "a:b"],
     ["a;/*[!hl]*/b", "a;b"],
     ["f(a /* [!add] */ , 2)", "f(a , 2)"],

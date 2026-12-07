@@ -1596,11 +1596,10 @@ function finalize(
 // line end the renderer drops the whole run. at a line start the indentation
 // stays. inside a line one gap stays: the whitespace before the markers, else
 // the whitespace after them, else one hidden byte as a space so the chars on
-// either side do not join (`keep[!add]this`), but none when one of them is
-// punctuation (`a(/*[!hl]*/)`). the rest of the run is removed, so it takes no
-// width. the bytes stay hidden or not as they
-// were: only their width changes. whitespace inside a verbatim range is never
-// part of a run.
+// either side do not join (`keep[!add]this`), but none when one of them is a
+// bracket or a separator (`a(/*[!hl]*/)`). the rest of the run is removed, so
+// it takes no width. the bytes stay hidden or not as they were: only their
+// width changes. whitespace inside a verbatim range is never part of a run.
 function removed_around(input: string, skips: SkipRange[], verbatim: number[]): number[] {
   const removed: number[] = [];
   let i = 0;
@@ -1642,39 +1641,22 @@ function removed_around(input: string, skips: SkipRange[], verbatim: number[]): 
       cut_end = last;
     } else {
       cut_start = a;
-      cut_end = touches_punctuation(input, a, b) ? b : b - 1;
+      cut_end = touches_bracket(input, a, b) ? b : b - 1;
     }
     if (cut_start < cut_end) removed.push(cut_start, cut_end);
   }
   return removed;
 }
 
-// true when the char ending at `before` or the char starting at `after` is
-// punctuation or a symbol, which reads apart from its neighbour without a gap.
-// `_` and `$` join words in code, so they count as word chars. marks such as a
-// variation selector belong to the char before them
-function touches_punctuation(input: string, before: number, after: number): boolean {
-  let start = before;
-  do {
-    start--;
-    const low = input.charCodeAt(start);
-    if (low >= 0xdc00 && low <= 0xdfff && start > 0) {
-      const high = input.charCodeAt(start - 1);
-      if (high >= 0xd800 && high <= 0xdbff) start--;
-    }
-  } while (start > 0 && MARK.test(input.slice(start, start + 2)));
-  return (
-    is_punctuation(input.slice(start, start + 2)) || is_punctuation(input.slice(after, after + 2))
-  );
+// true when the char before `before` or the char at `after` is a bracket or a
+// separator, which reads apart from its neighbour without a gap. any other pair
+// keeps the gap: two words would join, and so could two operator chars (`-`
+// and `-` into `--`)
+function touches_bracket(input: string, before: number, after: number): boolean {
+  return TIGHT.test(input[before - 1]) || TIGHT.test(input[after]);
 }
 
-function is_punctuation(chars: string): boolean {
-  const c = chars.charCodeAt(0);
-  return c !== 95 && c !== 36 && PUNCTUATION.test(chars);
-}
-
-const PUNCTUATION = /^[\p{P}\p{S}]/u;
-const MARK = /^\p{M}/u;
+const TIGHT = /^[\p{Ps}\p{Pe},;:]$/u;
 
 // a carriage return is whitespace only as part of a line break, a lone one stays
 function is_run_space(input: string, pos: number): boolean {
