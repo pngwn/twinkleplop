@@ -2161,6 +2161,41 @@ describe("reclassifier — params construct", () => {
     expect(tokens3.find((t) => t.value === "T")?.type).toBe("identifier");
   });
 
+  test("arrow mode finds the close past unclosed parens", () => {
+    const rules: RewriteRule[] = [
+      {
+        anchor: "punctuation",
+        when: params({ ...JS_WALK, find_open: "arrow" }),
+        rewrite: { p: "parameter" },
+      },
+    ];
+    const tokens = prun("((((\n((a) => a\n(((b, c\n", rules);
+    expect(tokens.find((t) => t.value === "a")?.type).toBe("parameter");
+    expect(tokens.find((t) => t.value === "b")?.type).toBe("identifier");
+    expect(tokens.find((t) => t.value === "c")?.type).toBe("identifier");
+  });
+
+  test("walk skips nested groups and stops at an unclosed one", () => {
+    const rules: RewriteRule[] = [
+      {
+        anchor: type("keyword", "function"),
+        when: seq(optional(type("identifier")), params(JS_WALK)),
+        rewrite: { p: "parameter" },
+      },
+    ];
+    const tokens = prun("function f(a, {x, y}, [], b) {}", rules);
+    expect(tokens.find((t) => t.value === "a")?.type).toBe("parameter");
+    expect(tokens.find((t) => t.value === "x")?.type).toBe("identifier");
+    expect(tokens.find((t) => t.value === "y")?.type).toBe("identifier");
+    expect(tokens.find((t) => t.value === "b")?.type).toBe("parameter");
+
+    const tokens2 = prun("function g(a, (b, c\nd, e", rules);
+    expect(tokens2.find((t) => t.value === "a")?.type).toBe("parameter");
+    for (const name of ["b", "c", "d", "e"]) {
+      expect(tokens2.find((t) => t.value === name)?.type).toBe("identifier");
+    }
+  });
+
   test("frame_direct member gate rejects paren-nested member starts", () => {
     const member_rule = (frame_direct: boolean): RewriteRule => ({
       anchor: {

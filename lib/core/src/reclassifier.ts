@@ -1211,6 +1211,56 @@ let params_open_off = 0;
 let params_close_idx = 0;
 let params_close_off = 0;
 
+// close of each open bracket by char position, valid only at opens, -1 when unclosed
+// built once per rewrite loop since a scan per paren runs to the end of input when it never closes
+// all bracket kinds share one depth
+let bm_close_tok = new Int32Array(0);
+let bm_close_pos = new Int32Array(0);
+let bm_stack = new Int32Array(64);
+let bm_run = 0;
+let bm_built_run = -1;
+let bm_built_punct = -1;
+
+function bracket_matches(
+  tokens: Uint32Array,
+  count: number,
+  input: string,
+  punct_id: number,
+): void {
+  if (bm_built_run === bm_run && bm_built_punct === punct_id) return;
+  bm_built_run = bm_run;
+  bm_built_punct = punct_id;
+  if (bm_close_tok.length < input.length) {
+    const size = Math.max(input.length, bm_close_tok.length * 2);
+    bm_close_tok = new Int32Array(size);
+    bm_close_pos = new Int32Array(size);
+  }
+  let sp = 0;
+  for (let k = 0; k < count; k++) {
+    const base = k * 3;
+    if (tokens[base] !== punct_id) continue;
+    const e = tokens[base + 2];
+    for (let p = tokens[base + 1]; p < e; p++) {
+      const ch = input.charCodeAt(p);
+      if (ch === CH_PAREN_OPEN || ch === CH_BRACKET_OPEN || ch === CH_BRACE_OPEN) {
+        if (sp === bm_stack.length) {
+          const grown = new Int32Array(sp * 2);
+          grown.set(bm_stack);
+          bm_stack = grown;
+        }
+        bm_stack[sp++] = p;
+        bm_close_tok[p] = -1;
+      } else if (ch === CH_PAREN_CLOSE || ch === CH_BRACKET_CLOSE || ch === CH_BRACE_CLOSE) {
+        if (sp > 0) {
+          const o = bm_stack[--sp];
+          bm_close_tok[o] = k;
+          bm_close_pos[o] = p;
+        }
+      }
+    }
+  }
+}
+
 function params_next_non_trivia(
   tokens: Uint32Array,
   from: number,
@@ -1306,40 +1356,13 @@ function params_find_matching_close(
   count: number,
   input: string,
 ): boolean {
-  let depth = 1;
-  const open_s = tokens[open_idx * 3 + 1];
-  const open_e = tokens[open_idx * 3 + 2];
-  for (let p = open_s + open_off + 1; p < open_e; p++) {
-    const ch = input.charCodeAt(p);
-    if (ch === CH_PAREN_OPEN || ch === CH_BRACKET_OPEN || ch === CH_BRACE_OPEN) depth++;
-    else if (ch === CH_PAREN_CLOSE || ch === CH_BRACKET_CLOSE || ch === CH_BRACE_CLOSE) {
-      depth--;
-      if (depth === 0) {
-        params_close_idx = open_idx;
-        params_close_off = p - open_s;
-        return true;
-      }
-    }
-  }
-  for (let k = open_idx + 1; k < count; k++) {
-    const base = k * 3;
-    if (tokens[base] !== spec.punct_id) continue;
-    const s = tokens[base + 1];
-    const e = tokens[base + 2];
-    for (let p = s; p < e; p++) {
-      const ch = input.charCodeAt(p);
-      if (ch === CH_PAREN_OPEN || ch === CH_BRACKET_OPEN || ch === CH_BRACE_OPEN) depth++;
-      else if (ch === CH_PAREN_CLOSE || ch === CH_BRACKET_CLOSE || ch === CH_BRACE_CLOSE) {
-        depth--;
-        if (depth === 0) {
-          params_close_idx = k;
-          params_close_off = p - s;
-          return true;
-        }
-      }
-    }
-  }
-  return false;
+  bracket_matches(tokens, count, input, spec.punct_id);
+  const open = tokens[open_idx * 3 + 1] + open_off;
+  const close_idx = bm_close_tok[open];
+  if (close_idx < 0) return false;
+  params_close_idx = close_idx;
+  params_close_off = bm_close_pos[open] - tokens[close_idx * 3 + 1];
+  return true;
 }
 
 // arrow validation for the paren at (open_idx, open_off): the matching
@@ -1552,27 +1575,15 @@ function params_walk_first_ident(
   input: string,
   trivia: Uint8Array,
 ): number {
-  let depth = 1;
   let expect_param = true;
   let saw_default = false;
   const sep = spec.separator_code;
+  bracket_matches(tokens, count, input, spec.punct_id);
 
-  const open_s = tokens[open_idx * 3 + 1];
-  const open_e = tokens[open_idx * 3 + 2];
-  for (let p = open_s + open_off + 1; p < open_e; p++) {
-    const ch = input.charCodeAt(p);
-    if (ch === CH_PAREN_OPEN || ch === CH_BRACKET_OPEN || ch === CH_BRACE_OPEN) depth++;
-    else if (ch === CH_PAREN_CLOSE || ch === CH_BRACKET_CLOSE || ch === CH_BRACE_CLOSE) {
-      depth--;
-      if (depth === 0) return open_idx + 1;
-    } else if (ch === sep && depth === 1) {
-      expect_param = true;
-      saw_default = false;
-    }
-  }
-
-  let k = open_idx + 1;
-  while (k < count && depth > 0) {
+  // nested groups are skipped whole, nothing after an unclosed nested open is at depth 1
+  let k = open_idx;
+  let from = tokens[open_idx * 3 + 1] + open_off + 1;
+  while (k < count) {
     const base = k * 3;
     const kt = tokens[base];
     if (trivia[kt]) {
@@ -1580,23 +1591,34 @@ function params_walk_first_ident(
       continue;
     }
     if (kt === spec.punct_id) {
-      const s = tokens[base + 1];
       const e = tokens[base + 2];
-      for (let p = s; p < e; p++) {
+      let p = from >= 0 ? from : tokens[base + 1];
+      from = -1;
+      let jumped = false;
+      for (; p < e; p++) {
         const ch = input.charCodeAt(p);
-        if (ch === CH_PAREN_OPEN || ch === CH_BRACKET_OPEN || ch === CH_BRACE_OPEN) depth++;
-        else if (ch === CH_PAREN_CLOSE || ch === CH_BRACKET_CLOSE || ch === CH_BRACE_CLOSE) {
-          depth--;
-          if (depth === 0) break;
-        } else if (ch === sep && depth === 1) {
+        if (ch === CH_PAREN_OPEN || ch === CH_BRACKET_OPEN || ch === CH_BRACE_OPEN) {
+          const close_idx = bm_close_tok[p];
+          if (close_idx < 0) return count;
+          if (close_idx === k) {
+            p = bm_close_pos[p];
+            continue;
+          }
+          from = bm_close_pos[p] + 1;
+          k = close_idx;
+          jumped = true;
+          break;
+        } else if (ch === CH_PAREN_CLOSE || ch === CH_BRACKET_CLOSE || ch === CH_BRACE_CLOSE) {
+          return k + 1;
+        } else if (ch === sep) {
           expect_param = true;
           saw_default = false;
         }
       }
-      k++;
+      if (!jumped) k++;
       continue;
     }
-    if (depth === 1 && expect_param && !saw_default) {
+    if (expect_param && !saw_default) {
       if (kt === spec.ident_id) {
         push_cap_log(slot, k, k + 1);
         expect_param = false;
@@ -3600,6 +3622,7 @@ function run_rewrite_loop_claims(
   frames: FrameTable | undefined,
 ): void {
   const count = tokens.length / 3;
+  bm_run++;
   const {
     slot_base,
     slot_by_char,
