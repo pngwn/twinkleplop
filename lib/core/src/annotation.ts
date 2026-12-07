@@ -1770,9 +1770,10 @@ function scan_non_ws(input: string, from: number, to: number): boolean {
 
 // returns true when every byte in [from, to) outside the given marker spans
 // is whitespace or non-alphanumeric punctuation (`/`, `*`, `#`, `<`, `>`,
-// `-`, `!`, etc.). `_` and `$` join words in code, so they count as text. language-agnostic stand-in for "the comment is
-// structurally just a marker": if there's no alphanumeric content outside
-// the marker, the comment exists only to host the marker.
+// `-`, `!`, etc.). `_` and `$` join words in code, so they count as text.
+// language-agnostic stand-in for "the comment is structurally just a marker":
+// if there's no alphanumeric content outside the marker, the comment exists
+// only to host the marker.
 function is_marker_only_comment(
   input: string,
   comment_start: number,
