@@ -496,6 +496,8 @@ describe("linear time", () => {
     comments_in_urls_after_spaced_mixin_names: ".a .5-url(//({",
     comments_in_urls_in_mixin_args: ".m(5-url(//({",
     comments_in_urls_after_rest_dots_in_blocks: "x{...url(//({}",
+    comments_in_urls_after_unicode_ranges: "a:U+5-b-curl(//({",
+    comments_in_urls_after_unicode_ranges_in_mixin_args: ".m(U+5-b-curl(//({",
   };
   // runs that need text around them, [before, unit, after]
   const framed: Record<string, [string, string, string]> = {
@@ -601,9 +603,23 @@ const statement_spans = (input: string) => {
 const STATEMENT_PIECES = [
   ...["a:", ".m", "#ns", ".m(", "@x:", "...", ".5", ".a.5", "5-", "-url(", "url(", ")-", "]-"],
   ...["x[", "#abc-5", "1px-", "U+5-", "#ns .m(", "a", "(", ")", "//", "/*", "{", "}", ";", " "],
+  ...["`", "U+5-b-c", "! ", "progid:", "[", "]", "\\@{", '"'],
 ];
 
 describe("the statement look-ahead", () => {
+  // inputs random runs found, where the states end the statement first
+  const found: Record<string, string> = {
+    backticks_in_at_rule_preludes: "@x:[`{ a: b; }`{",
+    unicode_ranges_before_urls: "a:U+5-b-curl(//({ a: b; }",
+    unicode_ranges_after_flags: "a:! U+5-b-curl(//)\n{ a: b; }",
+  };
+  for (const [name, input] of Object.entries(found)) {
+    it(`reads no further than the states it picks on ${name.replace(/_/g, " ")}`, () => {
+      for (const { start, ahead, end } of statement_spans(input)) {
+        expect([start, ahead <= end + 1]).toEqual([start, true]);
+      }
+    });
+  }
   const pools: Record<string, string[]> = { pieces: PIECES, statement_pieces: STATEMENT_PIECES };
   for (const [name, pieces] of Object.entries(pools)) {
     it(`reads no further than the states it picks, on 3000 seeded inputs of ${name.replace(/_/g, " ")}`, () => {
