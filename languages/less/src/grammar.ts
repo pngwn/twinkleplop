@@ -811,7 +811,7 @@ export default define_grammar({
         match("]", TOKENS.punctuation, goto("operand_end")),
         on([";", "{", "}"], leave()),
         match(["@@", "@", "$"], TOKENS.variable, enter("variable_ref")),
-        match(NAME, TOKENS.property),
+        match(NAME, TOKENS.property, enter("word_key")),
         ...expression(false),
       ],
     },
