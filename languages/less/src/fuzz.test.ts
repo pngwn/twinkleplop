@@ -481,6 +481,8 @@ describe("linear time", () => {
     comment_openers_after_strings_in_urls: 'a:url("x"/*);',
     progid_filters: "a:progid:",
     urls_after_names_in_lookups: "a:b[rurl(\\}",
+    urls_after_rest_dots: "...url(\\}",
+    urls_after_rest_dots_in_values: "a:b...url(\\}",
   };
   // runs that need text around them, [before, unit, after]
   const framed: Record<string, [string, string, string]> = {
