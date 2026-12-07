@@ -277,7 +277,8 @@ const BLOCK_STATEMENT = enter("block_statement");
 const PLAIN_STATEMENT = enter("plain_statement");
 
 // a name, a variable, a flag, a hash or a mixin call in a value, which holds
-// a `url(` after it. an escape starts a name too
+// a `url(` after it. an escape starts a name too, and `...` is an operator
+// that ends one, as the states read it
 const WORD_STARTS = [...NAME, "@", "$", "#", ".", "!"];
 
 // a string the look-ahead reads, opened at `${at}_open` with its quote read
@@ -314,6 +315,7 @@ const scan_states = (): Record<string, GrammarState> => {
       on("//", goto(`${at}_line`)),
       on(INTERPOLATIONS, goto(`${at}_interpolation`)),
       on("url(", goto(`${inner}_url`)),
+      on("...", goto(at)),
       on('"', goto(`${at}_double_open`)),
       on("'", goto(`${at}_single_open`)),
       on("`", goto(`${at}_js_open`)),
@@ -325,6 +327,7 @@ const scan_states = (): Record<string, GrammarState> => {
       states,
       escaping(`${at}_word`, "plain_statement", [
         on(INTERPOLATIONS, goto(`${at}_interpolation`)),
+        on("...", goto(at)),
         on(WORD_STARTS),
         fallback(goto(at)),
       ]),
@@ -541,6 +544,7 @@ export default define_grammar({
     // -----------------------------------------------------------------
     ...scan_states(),
     ...escaping("call_scan", "plain_statement", [
+      on("...", goto(scan_at(0))),
       on([".", "#", ...NAME]),
       on([...SPACE, ">"], goto("call_scan_gap")),
       on("/*", goto("call_scan_comment")),
