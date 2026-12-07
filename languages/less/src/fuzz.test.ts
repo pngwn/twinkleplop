@@ -536,7 +536,7 @@ describe("linear time", () => {
 describe("linear time on random units", () => {
   // what opens, closes or ends something, and a word and a name
   const signs = [
-    ...["a", "b-c", ".m", "#n", "@x", "@{", "url(", ":", ";", ",", "!", "&", "~"],
+    ...["a", "b-c", ".m", "#n", "@x", "@{", "url(", "...", ":", ";", ",", "!", "&", "~"],
     ...["(", ")", "[", "]", "{", "}", '"', "'", "`", "\\", "//", "/*", "*/", "\n", " "],
   ];
   it("grows linearly on 1500 seeded units", () => {
