@@ -340,6 +340,7 @@ const scan_states = (): Record<string, GrammarState> => {
         on(INTERPOLATIONS, goto(`${at}_interpolation`)),
         on("...", goto(at)),
         on(MAYBE_URLS, goto(`${inner}_maybe_url`)),
+        on("-U+", goto(`${at}_maybe_range`)),
         on("! ", goto(`${at}_flag`)),
         on(WORD_STARTS),
         fallback(goto(at)),
@@ -354,6 +355,13 @@ const scan_states = (): Record<string, GrammarState> => {
     ]);
     // `U+` and the hex digits, `?` and `-` of a unicode range
     states[`${at}_range`] = probe("plain_statement", [on([HEX, "?", "-"]), fallback(goto(at))]);
+    // and one after `-`, which a name may hold too, whose digits are then a
+    // number and a word: `url(` in them is either
+    states[`${at}_maybe_range`] = probe("plain_statement", [
+      on("url(", goto(`${inner}_maybe_url`)),
+      on([HEX, "?", "-"]),
+      fallback(goto(`${at}_word`)),
+    ]);
     states[`${at}_comment`] = probe("plain_statement", [on("*/", goto(at))]);
     states[`${at}_line`] = probe("plain_statement", [on("\n", goto(at))]);
     // `@{name}` as the interpolation state reads it, which ends at a
