@@ -608,6 +608,7 @@ describe("escapes in a look-ahead", () => {
     strings: ["x { a:b ", '"\\~\\41 " ', "}"],
     hex_escapes_in_values: ["x { a:b ", "\\0", "}"],
     hex_escapes_in_class_names: [".", "\\0", " {}", 80],
+    letter_escapes_in_class_names: [".", "\\g", " {}", 80],
     control_characters: ["x { a:b ", "e\\\x01", "}"],
   };
   for (const [name, [before, unit, after, bound = 48]] of Object.entries(runs)) {

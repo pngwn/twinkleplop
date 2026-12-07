@@ -230,6 +230,8 @@ const escaping = (
       (code) => code === 92 || (acted_on(code) && !HEX_DIGITS.includes(String.fromCharCode(code))),
     )
     .map((code) => "\\" + String.fromCharCode(code));
+  // a character no pair reads tries every pair first, so pairs for hex
+  // escapes would make an escaped letter cost more than a hex escape does now
   return {
     [name]: probe(fallback_state, [
       on(pairs, goto(name)),
