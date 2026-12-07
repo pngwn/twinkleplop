@@ -615,6 +615,9 @@ describe("the statement look-ahead", () => {
     unicode_ranges_after_flags: "a:! U+5-b-curl(//)\n{ a: b; }",
     urls_after_lookups: "a:@m[k]url(a\\@{//)\n{ a: b; }",
     urls_after_detached_ruleset_calls: "a:@r()url(a\\@{//)\n{ a: b; }",
+    urls_in_selectors: 'a:url(//)"\n{ a: b; }"{',
+    urls_in_selector_brackets: 'a:b(url(//)"\n{ a: b; }"{',
+    unicode_ranges_after_unicode_ranges: "a:1px-U+U+5-b-curl(/*({ a: b; }",
   };
   for (const [name, input] of Object.entries(found)) {
     it(`reads no further than the states it picks on ${name.replace(/_/g, " ")}`, () => {
