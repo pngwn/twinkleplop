@@ -539,6 +539,33 @@ describe("values", () => {
     expect(of_type(value, "identifier")).toEqual(["#q"]);
   });
 
+  it("reads names joined by spaces or `>` before `(` in a value as one mixin call, as less.js reads them", () => {
+    const value =
+      ".a { b: #ns .m(); c: #ns  #n2 .o(); d: .p .q(); e: .r > .s(); f: #ab .t(); g: #ns>.u(); h: .v.w(); i: #ab(); j: #abc .x(); k: #fff .5em; }";
+    expect(of_type(value, "namespace")).toEqual([
+      "#ns",
+      "#ns",
+      "#n2",
+      ".p",
+      ".r",
+      "#ab",
+      "#ns",
+      ".v",
+    ]);
+    expect(of_type(value, "function")).toEqual([
+      ".m",
+      ".o",
+      ".q",
+      ".s",
+      ".t",
+      ".u",
+      ".w",
+      "#ab",
+      ".x",
+    ]);
+    expect(of_type(value, "number")).toEqual(["#abc", "#fff", ".5"]);
+  });
+
   it("ends a `//` comment at a line feed only", () => {
     expect(of_type("// a\rb\nc {}", "comment")).toEqual(["// a\rb"]);
   });
