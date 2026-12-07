@@ -381,6 +381,11 @@ const scan_states = (): Record<string, GrammarState> => {
       // does
       states[`${at}_url`] = probe("plain_statement", [
         on(URL_PAIRS),
+        // a selector's brackets read `\` before `@{` as an escape
+        on(
+          INTERPOLATIONS.map((open) => "\\" + open),
+          PLAIN_STATEMENT,
+        ),
         on(INTERPOLATIONS, goto(`${at}_url_interpolation`)),
         on(")", goto(`${at}_close)`)),
         on(["(", "[", '"', "'", "{", "}"], PLAIN_STATEMENT),
@@ -860,9 +865,10 @@ export default define_grammar({
         fallback(leave()),
       ],
     },
-    variable_ref: {
+    variable_ref: { rules: [match(WORD, TOKENS.variable), fallback(goto("variable_end"))] },
+    // lookups and calls after a variable, and no more of its name
+    variable_end: {
       rules: [
-        match(WORD, TOKENS.variable),
         match("[", TOKENS.punctuation, enter("lookup")),
         match("(", TOKENS.punctuation, enter("parens")),
         fallback(goto("operand_end")),
