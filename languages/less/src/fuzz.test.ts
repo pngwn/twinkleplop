@@ -612,6 +612,8 @@ describe("the statement look-ahead", () => {
     backticks_in_at_rule_preludes: "@x:[`{ a: b; }`{",
     unicode_ranges_before_urls: "a:U+5-b-curl(//({ a: b; }",
     unicode_ranges_after_flags: "a:! U+5-b-curl(//)\n{ a: b; }",
+    urls_after_lookups: "a:@m[k]url(a\\@{//)\n{ a: b; }",
+    urls_after_detached_ruleset_calls: "a:@r()url(a\\@{//)\n{ a: b; }",
   };
   for (const [name, input] of Object.entries(found)) {
     it(`reads no further than the states it picks on ${name.replace(/_/g, " ")}`, () => {

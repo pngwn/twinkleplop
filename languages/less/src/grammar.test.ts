@@ -566,6 +566,12 @@ describe("values", () => {
     expect(of_type(value, "number")).toEqual(["#abc", "#fff", ".5"]);
   });
 
+  it("ends a variable's name at its lookup or call, so a url after one is a url", () => {
+    const value = ".a { b: @m[k]url(x.png); c: @r()-d; }";
+    expect(of_type(value, "variable")).toEqual(["@m", "@r"]);
+    expect(of_type(value, "function")).toEqual(["url"]);
+  });
+
   it("ends a `//` comment at a line feed only", () => {
     expect(of_type("// a\rb\nc {}", "comment")).toEqual(["// a\rb"]);
   });
