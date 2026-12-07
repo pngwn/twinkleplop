@@ -1653,11 +1653,25 @@ function removed_around(input: string, skips: SkipRange[], verbatim: number[]): 
 // is not an operator char. any other pair keeps the gap: two words would join,
 // and so could two operator chars (`-` and `-` into `--`, `:` and `:` into
 // `::`, `(` and `*` into `(*`). `_` and `$` join words in code, so they count
-// as word chars. two brackets read apart without a gap (`a[[b]]`)
+// as word chars. two brackets read apart without a gap (`a[[b]]`). marks such
+// as a variation selector belong to the char before them
 function touches_bracket(input: string, before: number, after: number): boolean {
-  const left = input[before - 1];
-  const right = input[after];
+  let start = before;
+  do {
+    start--;
+    const low = input.charCodeAt(start);
+    if (low >= 0xdc00 && low <= 0xdfff && start > 0) {
+      const high = input.charCodeAt(start - 1);
+      if (high >= 0xd800 && high <= 0xdbff) start--;
+    }
+  } while (start > 0 && MARK.test(char_at(input, start)));
+  const left = char_at(input, start);
+  const right = char_at(input, after);
   return (TIGHT.test(left) && !is_operator(right)) || (TIGHT.test(right) && !is_operator(left));
+}
+
+function char_at(input: string, pos: number): string {
+  return String.fromCodePoint(input.codePointAt(pos) ?? 0);
 }
 
 function is_operator(char: string): boolean {
@@ -1667,6 +1681,7 @@ function is_operator(char: string): boolean {
 const TIGHT = /^[\p{Ps}\p{Pe},;:]$/u;
 const LOOSE = /^[\p{Ps}\p{Pe},;_$]$/u;
 const OPERATOR = /^[\p{P}\p{S}]$/u;
+const MARK = /^\p{M}$/u;
 
 // a carriage return is whitespace only as part of a line break, a lone one stays
 function is_run_space(input: string, pos: number): boolean {
