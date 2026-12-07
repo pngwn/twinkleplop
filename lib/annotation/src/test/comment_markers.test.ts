@@ -47,6 +47,10 @@ describe("a marker inside a // comment", () => {
     ["a(); // snake[!add]_case", "a(); // snake _case"],
     ["a(); // $[!add]x", "a(); // $ x"],
     ["a(); // x[!add]$y", "a(); // x $y"],
+    // `$` is text, like `_`, so the comment is not just a marker
+    ["a(); // $[!add]$", "a(); // $ $"],
+    ["a(); // $[!add]", "a(); // $"],
+    ["a(); // _[!add]", "a(); // _"],
     ["a(); // ❤️[!add]x", "a(); // ❤️ x"],
   ])("%j shows %j", (input, expected) => {
     expect(shown(input)).toBe(expected);
