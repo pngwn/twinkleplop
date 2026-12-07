@@ -922,10 +922,11 @@ export default define_grammar({
     ]),
     word_function: word_state(TOKENS.function),
     // an old IE filter, `progid:` and a dotted name before `(`, is one call
-    progid_probe: probe("word_probe", [
-      on([...WORD, ".", ":"]),
+    // the look-ahead starts after `progid:`
+    progid_probe: probe("word_plain", [
+      on([...WORD, "."]),
       on("(", enter("progid")),
-      fallback(enter("word_probe")),
+      fallback(enter("word_plain")),
     ]),
     progid: { rules: [match([...WORD, ".", ":"], TOKENS.function), fallback(leave())] },
     word_key: word_state(TOKENS.property),
