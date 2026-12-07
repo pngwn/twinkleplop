@@ -872,7 +872,8 @@ export default define_grammar({
     },
     // `#` and 3, 4, 6 or 8 hex digits not followed by a name or `.`, `#` or
     // `[` is a color, as less.js's color reads it. each digit adds a state,
-    // eight at most. a name after `#` before `.`, `(` or `>` is a mixin call
+    // eight at most. a name after `#` before `.`, `#`, `(` or `>`, spaces
+    // between, is a mixin call, as less.js reads one before a color
     ...(() => {
       const NAME_BUT_HEX = [
         "_",
@@ -897,6 +898,7 @@ export default define_grammar({
         states[`hash_${digits}`] = probe(decide(digits), [
           on(HEX, enter(digits < 8 ? `hash_${digits + 1}` : "hash_word")),
           on(NAME_BUT_HEX, goto("hash_call")),
+          ...(decide(digits) === "hash_word" ? [on([...SPACE, "(", ">"], goto("hash_call"))] : []),
           on(["#", "["], enter("hash_word")),
           fallback(enter(decide(digits))),
         ]);
@@ -905,13 +907,13 @@ export default define_grammar({
     })(),
     ...escaping("hash_call", "hash_word", [
       on(NAME),
-      on([".", "("], enter("value_call")),
+      on([".", "#", "(", ">"], enter("value_call")),
       on(SPACE, goto("hash_call_gap")),
       fallback(enter("hash_word")),
     ]),
     hash_call_gap: probe("hash_word", [
       on(SPACE),
-      on(">", enter("value_call")),
+      on([".", "#", ">"], enter("value_call")),
       fallback(enter("hash_word")),
     ]),
     // the names of a mixin call in a value, its arguments read as the value's
@@ -935,10 +937,19 @@ export default define_grammar({
     unicode_range: {
       rules: [match([HEX, "?", "-"], TOKENS.number), fallback(leave())],
     },
-    // `.name` in a value calls a mixin, `.` alone is punctuation
-    dot_probe: probe("dot", [
-      on(["-", ...START, "\\"], enter("call_function")),
-      fallback(enter("dot")),
+    // `.name` in a value calls a mixin, the names of one when `.`, `#` or `>`
+    // joins more to it, `.` alone is punctuation
+    dot_probe: probe("dot", [on(["-", ...START, "\\"], goto("dot_call")), fallback(enter("dot"))]),
+    ...escaping("dot_call", "call_function", [
+      on(NAME),
+      on([".", "#", ">"], enter("value_call")),
+      on(SPACE, goto("dot_call_gap")),
+      fallback(enter("call_function")),
+    ]),
+    dot_call_gap: probe("call_function", [
+      on(SPACE),
+      on([".", "#", ">"], enter("value_call")),
+      fallback(enter("call_function")),
     ]),
     dot: { rules: [match(".", TOKENS.punctuation, leave())] },
     // `%(` formats a string, `%` alone is an operator
