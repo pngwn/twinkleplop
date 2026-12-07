@@ -63,15 +63,17 @@
  *     statement or open a block: a brace inside `(` decides there, as the
  *     states give a `}` back to the statement and read a `{` as a detached
  *     ruleset, and `[` counts nothing, as a lookup gives `;` and braces back.
- *     so it reads no further than the states it picks, which the fuzz tests
- *     check on random input
+ *     a `url(` the states may read as a url or as a call's brackets, as after
+ *     `-`, decides at whatever the two read apart. so it reads no further
+ *     than the states it picks, which the fuzz tests check on random input
  *
  * limitations
  *   - the statement look-ahead counts eight levels of `(`, a deeper nest
  *     counts as the eighth, so it may decide before the states end the
  *     statement, never after. a `)` in a lookup closes a `(` for it
- *   - a quote, `(` or `{` in a url the statement look-ahead reads decides
- *     the statement there, as a declaration or a call
+ *   - a quote, `(`, `[` or `{` in a url the statement look-ahead reads decides
+ *     the statement there, as a declaration or a call, and a comment or an
+ *     interpolation too in a url after `-`, `! ` or `progid:`
  *   - a mixin definition with a detached ruleset as a default, as
  *     `.m(@r: { a: b }) {}`, reads as a call
  *   - a `}` ends a url, so an unclosed one ends with its block, less.js reads
@@ -282,6 +284,12 @@ const PLAIN_STATEMENT = enter("plain_statement");
 // a `url(` after it. an escape starts a name too, and `...` is an operator
 // that ends one, as the states read it
 const WORD_STARTS = [...NAME, "@", "$", "#", ".", "!"];
+// `-` after a number, a unit, `)` or `]` is subtraction and `url(` after it a
+// url, after a name `-url` is a call's name. `!` and spaces before `url(` make
+// it a flag, `progid:` before it an old filter. the look-ahead reads `url(`
+// after any of them as either
+const MAYBE_URLS = ["-url(", "progid:url("];
+const URL_PAIRS = ["\\(", "\\)", "\\'", '\\"', "\\\\"];
 
 // a string the look-ahead reads, opened at `${at}_open` with its quote read
 // again, closed at `${at}_close`. `\` escapes any character in it
@@ -330,10 +338,17 @@ const scan_states = (): Record<string, GrammarState> => {
       escaping(`${at}_word`, "plain_statement", [
         on(INTERPOLATIONS, goto(`${at}_interpolation`)),
         on("...", goto(at)),
+        on(MAYBE_URLS, goto(`${inner}_maybe_url`)),
+        on("! ", goto(`${at}_flag`)),
         on(WORD_STARTS),
         fallback(goto(at)),
       ]),
     );
+    states[`${at}_flag`] = probe("plain_statement", [
+      on(" "),
+      on("url(", goto(`${inner}_maybe_url`)),
+      fallback(goto(at)),
+    ]);
     states[`${at}_comment`] = probe("plain_statement", [on("*/", goto(at))]);
     states[`${at}_line`] = probe("plain_statement", [on("\n", goto(at))]);
     // `@{name}` as the interpolation state reads it, which ends at a
@@ -356,13 +371,21 @@ const scan_states = (): Record<string, GrammarState> => {
     if (d > 0) {
       states[`${at}_close)`] = runs(")", (k) => goto(scan_at(d - k)), scan_at(d - 1));
       // a url one depth in from where `url(` stands, as the url state reads
-      // it: `)` closes it, `}` ends the statement, a quote, `(` or `{` in it
-      // decide there, as the states read them as a value or a selector does
+      // it: `)` closes it, `}` ends the statement, a quote, `(`, `[` or `{`
+      // in it decide there, as the states read them as a value or a selector
+      // does
       states[`${at}_url`] = probe("plain_statement", [
-        on(["\\(", "\\)", "\\'", '\\"', "\\\\"]),
+        on(URL_PAIRS),
         on(INTERPOLATIONS, goto(`${at}_url_interpolation`)),
         on(")", goto(`${at}_close)`)),
-        on(["(", '"', "'", "{", "}"], PLAIN_STATEMENT),
+        on(["(", "[", '"', "'", "{", "}"], PLAIN_STATEMENT),
+      ]);
+      // a `url(` the states may read as a call's brackets: it decides at
+      // whatever the two read apart, so it reads no further than either
+      states[`${at}_maybe_url`] = probe("plain_statement", [
+        on(URL_PAIRS),
+        on(")", goto(`${at}_close)`)),
+        on(["(", "[", '"', "'", "`", "{", "}", "//", "/*", ...INTERPOLATIONS], PLAIN_STATEMENT),
       ]);
       states[`${at}_url_interpolation`] = probe("plain_statement", [
         on(WORD),
@@ -521,6 +544,8 @@ const STATEMENTS: GrammarRule[] = [
   ...STRINGS,
   on(INTERPOLATIONS, enter("name_interpolation")),
   on("@", enter("at_probe")),
+  // `...` is the operator the mixin call's states read, before `.` reads it
+  on("...", enter(scan_at(0))),
   on([".", "#"], enter("call_scan")),
   on("*", enter("star_probe")),
   on("--", enter("custom_probe")),
@@ -547,6 +572,7 @@ export default define_grammar({
     ...scan_states(),
     ...escaping("call_scan", "plain_statement", [
       on("...", goto(scan_at(0))),
+      on(MAYBE_URLS, goto(`${scan_at(1)}_maybe_url`)),
       on([".", "#", ...NAME]),
       on([...SPACE, ">"], goto("call_scan_gap")),
       on("/*", goto("call_scan_comment")),
