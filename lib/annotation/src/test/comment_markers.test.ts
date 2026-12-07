@@ -41,13 +41,13 @@ describe("a marker inside a // comment", () => {
     ["a(); // keep[!add]this", "a(); // keep this"],
     ["a(); //[!add] keep", "a(); // keep"],
     ["a(); // café[!add]ünd", "a(); // café ünd"],
-    ["a(); // 😀[!add]x", "a(); // 😀x"],
+    ["a(); // 😀[!add]x", "a(); // 😀 x"],
     ["a(); // keep,[!add]this", "a(); // keep,this"],
     ["a(); // snake_[!add]case", "a(); // snake_ case"],
     ["a(); // snake[!add]_case", "a(); // snake _case"],
     ["a(); // $[!add]x", "a(); // $ x"],
     ["a(); // x[!add]$y", "a(); // x $y"],
-    ["a(); // ❤️[!add]x", "a(); // ❤️x"],
+    ["a(); // ❤️[!add]x", "a(); // ❤️ x"],
   ])("%j shows %j", (input, expected) => {
     expect(shown(input)).toBe(expected);
   });
@@ -75,6 +75,12 @@ describe("a marker inside a block comment", () => {
     ["a(/*[!hl]*/)", "a()"],
     ["a(/* [!hl] */)", "a()"],
     ["a(/*[!hl]*/b)", "a(b)"],
+    // two operator chars stay apart so they do not join into another operator
+    ["a-/*[!hl]*/-b", "a- -b"],
+    ["a+/*[!hl]*/+b", "a+ +b"],
+    ["a/*[!hl]*/+b", "a +b"],
+    ["a:/*[!hl]*/b", "a:b"],
+    ["a;/*[!hl]*/b", "a;b"],
     ["f(a /* [!add] */ , 2)", "f(a , 2)"],
     ["/* [!add] */ f()", "f()"],
     ["  /* [!add] */ f()", "  f()"],
