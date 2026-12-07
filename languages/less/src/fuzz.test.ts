@@ -483,6 +483,19 @@ describe("linear time", () => {
     urls_after_names_in_lookups: "a:b[rurl(\\}",
     urls_after_rest_dots: "...url(\\}",
     urls_after_rest_dots_in_values: "a:b...url(\\}",
+    comments_in_urls_after_rest_dots: "...url(//({",
+    comments_in_urls_after_rest_dots_and_words: "...url(a//({",
+    comments_in_urls_after_decimals: ".5-url(//({",
+    block_comments_in_urls_after_decimals: ".1-url(/*({",
+    comments_in_urls_after_numbers_in_values: "a:5-url(//({",
+    comments_in_urls_after_decimals_in_values: "a:x.5-url(//({",
+    comments_in_urls_after_brackets_in_values: "a:(1)-url(//({",
+    comments_in_urls_after_lookups_in_values: "a:x[b]-url(//({",
+    comments_in_urls_after_colors_in_values: "a:#abc-5-url(//({",
+    comments_in_urls_after_mixin_names: ".a.5-url(//({",
+    comments_in_urls_after_spaced_mixin_names: ".a .5-url(//({",
+    comments_in_urls_in_mixin_args: ".m(5-url(//({",
+    comments_in_urls_after_rest_dots_in_blocks: "x{...url(//({}",
   };
   // runs that need text around them, [before, unit, after]
   const framed: Record<string, [string, string, string]> = {
@@ -583,16 +596,26 @@ const statement_spans = (input: string) => {
   return spans;
 };
 
+// what starts a statement, and what in a value ends one word and starts the
+// next, so a url may start where the look-ahead reads on in a name
+const STATEMENT_PIECES = [
+  ...["a:", ".m", "#ns", ".m(", "@x:", "...", ".5", ".a.5", "5-", "-url(", "url(", ")-", "]-"],
+  ...["x[", "#abc-5", "1px-", "U+5-", "#ns .m(", "a", "(", ")", "//", "/*", "{", "}", ";", " "],
+];
+
 describe("the statement look-ahead", () => {
-  it("reads no further than the states it picks, on 3000 seeded inputs", () => {
-    for (let seed = 1; seed <= 3000; seed++) {
-      const rand = random(seed);
-      const input = generate(rand, 2 + Math.floor(rand() * 40));
-      for (const { start, ahead, end } of statement_spans(input)) {
-        expect([seed, input, start, ahead <= end + 1]).toEqual([seed, input, start, true]);
+  const pools: Record<string, string[]> = { pieces: PIECES, statement_pieces: STATEMENT_PIECES };
+  for (const [name, pieces] of Object.entries(pools)) {
+    it(`reads no further than the states it picks, on 3000 seeded inputs of ${name.replace(/_/g, " ")}`, () => {
+      for (let seed = 1; seed <= 3000; seed++) {
+        const rand = random(seed);
+        const input = generate(rand, 2 + Math.floor(rand() * 40), pieces);
+        for (const { start, ahead, end } of statement_spans(input)) {
+          expect([seed, input, start, ahead <= end + 1]).toEqual([seed, input, start, true]);
+        }
       }
-    }
-  });
+    });
+  }
 });
 
 // a look-ahead passes an escape in a bounded number of reads, whatever
