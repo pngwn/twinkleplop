@@ -97,6 +97,24 @@ describe("a marker inside a block comment", () => {
   });
 });
 
+describe("a marker between a bracket or separator and an operator char", () => {
+  test.each([
+    // the gap stays, so the two chars do not join into another operator
+    ["a:/*[!hl]*/:b", "a: :b"],
+    ["a:/*[!hl]*/=b", "a: =b"],
+    ["x?/*[!hl]*/:y", "x? :y"],
+    ["(/*[!hl]*/*x)", "( *x)"],
+    ["a(/*[!hl]*/-1)", "a( -1)"],
+    // two brackets, or a bracket beside a word, read apart without a gap
+    ["a[/*[!hl]*/[b]]", "a[[b]]"],
+    ["f(1,/*[!hl]*/b)", "f(1,b)"],
+  ])("%j shows %j", (input, expected) => {
+    const result = js_tokenize({ annotation: { plugins: [hl] } })(input);
+    expect(text_of(to_html(input, result))).toBe(expected);
+    expect(visible_text(input, result)).toBe(expected);
+  });
+});
+
 // one toy grammar holds the other comment openers so each is checked on its own
 const grammar = compile<Grammar>({
   name: "toy-comments",
