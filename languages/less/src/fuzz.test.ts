@@ -480,6 +480,7 @@ describe("linear time", () => {
     open_mixin_args_in_blocks: "{.(",
     comment_openers_after_strings_in_urls: 'a:url("x"/*);',
     progid_filters: "a:progid:",
+    urls_after_names_in_lookups: "a:b[rurl(\\}",
   };
   // runs that need text around them, [before, unit, after]
   const framed: Record<string, [string, string, string]> = {
