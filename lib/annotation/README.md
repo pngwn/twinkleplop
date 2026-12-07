@@ -67,7 +67,9 @@ Zero occurrences across the scoped lines is still `anchor_not_found`.
 
 If a comment contains only markers and punctuation (`// [!em :3..7]`), the
 whole comment line is dropped from the output. If the comment also has
-prose (`// [!em] note`), only the marker bytes are stripped.
+prose, the marker is removed with the whitespace around it and one gap
+stays, so `// keep [!em] note` shows `// keep note`. Whitespace inside a
+`hide` or `verbatim` range from the `overlays` option is kept as it is.
 
 ## Built-in plugins
 

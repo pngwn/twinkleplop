@@ -1,6 +1,6 @@
 import type { RenderOptions, TokenizeResult, VisibleText } from "./types";
 import { build_line_starts } from "./annotation";
-import { indent_guide_size, whitespace_mode } from "./generator";
+import { hidden_width, indent_guide_size, union_pairs, whitespace_mode } from "./generator";
 import { hold_tail } from "./held_tail";
 import { resolve_overlays } from "./overlays";
 
@@ -23,6 +23,7 @@ export function visible_text_map(
 }
 
 const NO_SEGMENTS = new Uint32Array(0);
+const NO_REMOVED = new Uint32Array(0);
 
 function walk(
   input: string,
@@ -49,9 +50,11 @@ function walk(
 
   // mirrors last_emit_byte_in_line and push_substituted in to_html_overlay
   const { skip_ranges, elided_lines } = overlays;
+  const removed = overlays.removed_ranges ?? NO_REMOVED;
+  const blanked = removed.length === 0 ? skip_ranges : union_pairs(skip_ranges, removed);
   const line_starts = build_line_starts(input);
   const line_count = line_starts.length;
-  const skip_count = skip_ranges.length / 2;
+  const blanked_count = blanked.length / 2;
 
   let text = "";
   const segments: number[] = [];
@@ -81,16 +84,16 @@ function walk(
     const emit_end = emit_end_of_line(input, skip_ranges, line_start, line_end, ws_active);
 
     let pos = line_start;
-    let k = first_skip_ending_after(skip_ranges, skip_count, pos);
-    while (k < skip_count && pos < emit_end) {
-      const s = skip_ranges[k * 2];
+    let k = first_skip_ending_after(blanked, blanked_count, pos);
+    while (k < blanked_count && pos < emit_end) {
+      const s = blanked[k * 2];
       if (s >= emit_end) break;
-      const e = skip_ranges[k * 2 + 1];
+      const e = blanked[k * 2 + 1];
       if (s > pos) copy(pos, s);
       const hidden_end = e < emit_end ? e : emit_end;
       const from = s > pos ? s : pos;
       if (hidden_end > from) {
-        text += " ".repeat(hidden_end - from);
+        text += " ".repeat(hidden_width(removed, from, hidden_end));
         pos = hidden_end;
       }
       k++;

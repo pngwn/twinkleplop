@@ -704,6 +704,7 @@ function run_extraction(
     }
   }
 
+  const kept_verbatim: number[] = [];
   if (verbatim.length !== 0) {
     verbatim.sort((a, b) => a.start - b.start || a.end - b.end);
     let reach = 0;
@@ -717,6 +718,7 @@ function run_extraction(
         continue;
       }
       reach = v.end;
+      kept_verbatim.push(v.start, v.end);
       overlays.push({
         start: v.start,
         end: v.end,
@@ -728,7 +730,14 @@ function run_extraction(
 
   if (overlays.length === 0 && skip_ranges.length === 0) return undefined;
 
-  const out = finalize(overlays, classifications, skip_ranges, input, ensure_line_index);
+  const out = finalize(
+    overlays,
+    classifications,
+    skip_ranges,
+    kept_verbatim,
+    input,
+    ensure_line_index,
+  );
   if (undecided >= 0) out.undecided = undecided;
   return out;
 }
@@ -1546,6 +1555,7 @@ function finalize(
   overlays: CollectedOverlay[],
   classifications: string[],
   skip_ranges: SkipRange[],
+  verbatim: number[],
   input: string,
   ensure_line_index: () => Int32Array,
 ): OverlayResult {
@@ -1571,12 +1581,126 @@ function finalize(
 
   const elided_lines = compute_elided_lines(input, skip_ranges, ensure_line_index());
 
-  return {
+  const out: OverlayResult = {
     ranges,
     classifications,
     skip_ranges: skip,
     elided_lines,
   };
+  const removed = removed_around(input, skip_ranges, verbatim);
+  if (removed.length !== 0) out.removed_ranges = Uint32Array.from(removed);
+  return out;
+}
+
+// a run is the hidden bytes on a line plus the whitespace touching them. at a
+// line end the renderer drops the whole run. at a line start the indentation
+// stays. inside a line one gap stays: the whitespace before the markers, else
+// the whitespace after them, else one hidden byte as a space so the chars on
+// either side do not join (`keep[!add]this`), but none when one of them is a
+// bracket or a separator and the other is not an operator char
+// (`a(/*[!hl]*/)`). the rest of the run is removed, so it takes no width. the
+// bytes stay hidden or not as they were: only their width changes. whitespace
+// inside a verbatim range is never part of a run.
+function removed_around(input: string, skips: SkipRange[], verbatim: number[]): number[] {
+  const removed: number[] = [];
+  let i = 0;
+  while (i < skips.length) {
+    const line = skips[i].line;
+    const first = skips[i].start;
+    let a = first;
+    while (a > 0 && is_run_space(input, a - 1) && !in_pairs(verbatim, a - 1)) a--;
+    let last = skips[i].end;
+    let b = last;
+    i++;
+    while (true) {
+      if (i < skips.length && skips[i].start <= b && skips[i].line === line) {
+        if (skips[i].end > last) last = skips[i].end;
+        if (last > b) b = last;
+        i++;
+        continue;
+      }
+      if (is_run_space(input, b) && !in_pairs(verbatim, b)) {
+        b++;
+        continue;
+      }
+      break;
+    }
+    if (b === input.length || input.charCodeAt(b) === 10) continue;
+    // inside a line the gap is source whitespace, hidden whitespace belongs to
+    // the markers. at a line start all of the indentation stays
+    let cut_start: number;
+    let cut_end: number;
+    if (a === 0 || input.charCodeAt(a - 1) === 10) {
+      cut_start = a;
+      while (cut_start < b && is_run_space(input, cut_start)) cut_start++;
+      cut_end = b;
+    } else if (first > a) {
+      cut_start = first;
+      cut_end = b;
+    } else if (last < b) {
+      cut_start = a;
+      cut_end = last;
+    } else {
+      cut_start = a;
+      cut_end = touches_bracket(input, a, b) ? b : b - 1;
+    }
+    if (cut_start < cut_end) removed.push(cut_start, cut_end);
+  }
+  return removed;
+}
+
+// true when the gap can go: one side is a bracket or a separator and the other
+// is not an operator char. any other pair keeps the gap: two words would join,
+// and so could two operator chars (`-` and `-` into `--`, `:` and `:` into
+// `::`, `(` and `*` into `(*`). operator chars are the ASCII ones that build
+// multi-char operators, so quotes, `_`, `$`, emoji and other symbols beside a
+// bracket drop the gap, as do two brackets (`a[[b]]`). marks such as a
+// variation selector belong to the char before them. a mark right after the
+// gap has no base there, so the gap stays and the mark does not move onto
+// another char
+function touches_bracket(input: string, before: number, after: number): boolean {
+  let start = before;
+  do {
+    start--;
+    const low = input.charCodeAt(start);
+    if (low >= 0xdc00 && low <= 0xdfff && start > 0) {
+      const high = input.charCodeAt(start - 1);
+      if (high >= 0xd800 && high <= 0xdbff) start--;
+    }
+  } while (start > 0 && MARK.test(char_at(input, start)));
+  const left = char_at(input, start);
+  const right = char_at(input, after);
+  if (MARK.test(right)) return false;
+  return (TIGHT.test(left) && !OPERATOR.test(right)) || (TIGHT.test(right) && !OPERATOR.test(left));
+}
+
+function char_at(input: string, pos: number): string {
+  return String.fromCodePoint(input.codePointAt(pos) ?? 0);
+}
+
+const TIGHT = /^[\p{Ps}\p{Pe},;:]$/u;
+const OPERATOR = /^[!#%&*+\-./:<=>?@\\^|~]$/;
+const MARK = /^\p{M}$/u;
+
+// a carriage return is whitespace only as part of a line break, a lone one stays
+function is_run_space(input: string, pos: number): boolean {
+  if (pos >= input.length) return false;
+  const c = input.charCodeAt(pos);
+  if (c === 32 || c === 9) return true;
+  if (c !== 13) return false;
+  return pos + 1 === input.length || input.charCodeAt(pos + 1) === 10;
+}
+
+// pairs are sorted and disjoint
+function in_pairs(pairs: number[], pos: number): boolean {
+  let lo = 0;
+  let hi = pairs.length / 2;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (pairs[mid * 2 + 1] <= pos) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo * 2 < pairs.length && pairs[lo * 2] <= pos;
 }
 
 // a line is elided if (a) it had any non-whitespace before substitution and
@@ -1645,9 +1769,10 @@ function scan_non_ws(input: string, from: number, to: number): boolean {
 
 // returns true when every byte in [from, to) outside the given marker spans
 // is whitespace or non-alphanumeric punctuation (`/`, `*`, `#`, `<`, `>`,
-// `-`, `!`, etc.). language-agnostic stand-in for "the comment is
-// structurally just a marker": if there's no alphanumeric content outside
-// the marker, the comment exists only to host the marker.
+// `-`, `!`, etc.). `_` and `$` join words in code, so they count as text.
+// language-agnostic stand-in for "the comment is structurally just a marker":
+// if there's no alphanumeric content outside the marker, the comment exists
+// only to host the marker.
 function is_marker_only_comment(
   input: string,
   comment_start: number,
@@ -1678,6 +1803,7 @@ function has_alnum(input: string, from: number, to: number): boolean {
       (c >= 65 && c <= 90) ||
       (c >= 97 && c <= 122) ||
       c === 95 ||
+      c === 36 ||
       c >= 128 // non-ASCII (likely letters)
     ) {
       return true;

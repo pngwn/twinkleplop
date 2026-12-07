@@ -798,6 +798,10 @@ export interface OverlayResult {
   // sorted Uint32Array pairs [start, end] of marker bytes the renderer
   // substitutes with whitespace (or omits, depending on phase 1 choice).
   skip_ranges: Uint32Array;
+  // sorted, disjoint pairs of bytes that render with no width: a marker
+  // inside a line and the whitespace beside it, less one gap. hidden or not
+  // is still skip_ranges alone, this only changes how wide the bytes render
+  removed_ranges?: Uint32Array;
   // start of the comment or partial comment opener an open input ends in when its markers are not settled
   undecided?: number;
   // 1-indexed line numbers (sparse) the renderer should drop entirely:
