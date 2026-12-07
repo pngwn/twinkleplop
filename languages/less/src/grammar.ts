@@ -69,8 +69,8 @@
  *     picks, which the fuzz tests check on random input
  *
  * limitations
- *   - the statement look-ahead counts eight levels of `(`, a deeper nest
- *     counts as the eighth, so it may decide before the states end the
+ *   - the statement look-ahead counts four levels of `(`, a deeper nest
+ *     counts as the fourth, so it may decide before the states end the
  *     statement, never after. a `)` in a lookup closes a `(` for it
  *   - a quote, backtick, bracket, brace, comment or interpolation in a url
  *     the statement look-ahead reads decides the statement there, as a
@@ -275,7 +275,7 @@ const whole = (
 // statement and read a `{` there as a detached ruleset, whose statements
 // have look-aheads of their own. `[` and `]` count nothing, as the states
 // give `;` and braces in a lookup back to what holds it
-const DEPTH = 8;
+const DEPTH = 4;
 const SCAN = "scan";
 const scan_at = (d: number) => `${SCAN}_${Math.max(0, Math.min(d, DEPTH))}`;
 const BLOCK_STATEMENT = enter("block_statement");
