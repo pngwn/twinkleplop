@@ -105,9 +105,26 @@ describe("a marker between a bracket or separator and an operator char", () => {
     ["x?/*[!hl]*/:y", "x? :y"],
     ["(/*[!hl]*/*x)", "( *x)"],
     ["a(/*[!hl]*/-1)", "a( -1)"],
+    ["(/*[!hl]*/!x)", "( !x)"],
+    ["[/*[!hl]*/...a]", "[ ...a]"],
     // two brackets, or a bracket beside a word, read apart without a gap
     ["a[/*[!hl]*/[b]]", "a[[b]]"],
     ["f(1,/*[!hl]*/b)", "f(1,b)"],
+  ])("%j shows %j", (input, expected) => {
+    const result = js_tokenize({ annotation: { plugins: [hl] } })(input);
+    expect(text_of(to_html(input, result))).toBe(expected);
+    expect(visible_text(input, result)).toBe(expected);
+  });
+});
+
+describe("a marker between a bracket and a char that never joins into an operator", () => {
+  test.each([
+    // quotes, other non-ASCII symbols and emoji are not operator chars, so the gap goes
+    ['f(/*[!hl]*/"s")', 'f("s")'],
+    ["f(/*[!hl]*/'s')", "f('s')"],
+    ["f(/*[!hl]*/`s`)", "f(`s`)"],
+    ["f(/*[!hl]*/\u00abx\u00bb)", "f(\u00abx\u00bb)"],
+    ["(\u{1f600}/*[!hl]*/)", "(\u{1f600})"],
   ])("%j shows %j", (input, expected) => {
     const result = js_tokenize({ annotation: { plugins: [hl] } })(input);
     expect(text_of(to_html(input, result))).toBe(expected);
@@ -129,12 +146,44 @@ describe("a combining mark before a marker", () => {
     expect(text_of(to_html(input, result))).toBe("a:\u0301 :b");
     expect(visible_text(input, result)).toBe("a:\u0301 :b");
   });
+});
 
-  test("an operator char outside the basic plane is read whole, so it keeps the gap beside a bracket", () => {
+describe("a combining mark after a marker", () => {
+  test("has no base of its own, so the gap stays and the mark does not land on the bracket", () => {
+    const input = "a(/*[!hl]*/\u0301x)";
+    const result = js_tokenize({ annotation: { plugins: [hl] } })(input);
+    expect(text_of(to_html(input, result))).toBe("a( \u0301x)");
+    expect(visible_text(input, result)).toBe("a( \u0301x)");
+  });
+
+  test("has no base of its own, so the gap stays after a separator too", () => {
+    const input = "f(1,/*[!hl]*/\u0301b)";
+    const result = js_tokenize({ annotation: { plugins: [hl] } })(input);
+    expect(text_of(to_html(input, result))).toBe("f(1, \u0301b)");
+    expect(visible_text(input, result)).toBe("f(1, \u0301b)");
+  });
+
+  test("after a base char belongs to that char, so a bracket before the base leaves no gap", () => {
+    const input = "a(/*[!hl]*/b\u0301)";
+    const result = js_tokenize({ annotation: { plugins: [hl] } })(input);
+    expect(text_of(to_html(input, result))).toBe("a(b\u0301)");
+    expect(visible_text(input, result)).toBe("a(b\u0301)");
+  });
+});
+
+describe("a char outside the basic plane beside a marker", () => {
+  test("a symbol is read whole and is not an operator char, so the gap beside a bracket goes", () => {
     const input = "a(/*[!hl]*/\u{1d6c1}x)";
     const result = js_tokenize({ annotation: { plugins: [hl] } })(input);
-    expect(text_of(to_html(input, result))).toBe("a( \u{1d6c1}x)");
-    expect(visible_text(input, result)).toBe("a( \u{1d6c1}x)");
+    expect(text_of(to_html(input, result))).toBe("a(\u{1d6c1}x)");
+    expect(visible_text(input, result)).toBe("a(\u{1d6c1}x)");
+  });
+
+  test("a combining mark is stepped over whole, so a bracket before it leaves no gap", () => {
+    const input = "a(\u{1d167}/*[!hl]*/b)";
+    const result = js_tokenize({ annotation: { plugins: [hl] } })(input);
+    expect(text_of(to_html(input, result))).toBe("a(\u{1d167}b)");
+    expect(visible_text(input, result)).toBe("a(\u{1d167}b)");
   });
 });
 
