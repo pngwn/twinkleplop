@@ -479,6 +479,7 @@ describe("linear time", () => {
     braces_in_open_brackets_after_colons: "e:({",
     open_mixin_args_in_blocks: "{.(",
     comment_openers_after_strings_in_urls: 'a:url("x"/*);',
+    progid_filters: "a:progid:",
   };
   // runs that need text around them, [before, unit, after]
   const framed: Record<string, [string, string, string]> = {
