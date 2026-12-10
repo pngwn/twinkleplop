@@ -374,6 +374,10 @@ describe("code", () => {
     ["use Function a\\b;", "Function", "keyword"],
     ["use Const A\\B;", "Const", "keyword"],
     ["Enum Suit: string {}", "Enum", "keyword"],
+    ["Enum /*c*/ Suit {}", "Enum", "keyword"],
+    ["Enum//c\nSuit {}", "Enum", "keyword"],
+    ["Enum # c\nSuit {}", "Enum", "keyword"],
+    ["Enum /* a */ /* b */ Suit {}", "Enum", "keyword"],
     ["Namespace\\f();", "Namespace", "keyword"],
     ["function f(): Mixed {}", "Mixed", "type"],
     ["new Static;", "Static", "keyword"],
@@ -386,6 +390,22 @@ describe("code", () => {
     for (const spelling of [word, word.toLowerCase(), word.toUpperCase()]) {
       const src = "<?php " + code.replace(word, spelling);
       expect([src, type_at(src, spelling)]).toEqual([src, token]);
+    }
+  });
+
+  it("reads the name after enum and a comment as the declared name", () => {
+    for (const src of [
+      "<?php enum /*c*/ suit {}",
+      "<?php enum//c\nsuit {}",
+      "<?php enum # c\nsuit {}",
+    ]) {
+      expect([src, type_at(src, "suit")]).toEqual([src, "class_name"]);
+    }
+  });
+
+  it("reads enum before a comment and extends, or before #[, as a name", () => {
+    for (const src of ["<?php enum /*c*/ extends", "<?php enum #[A]"]) {
+      expect([src, type_at(src, "enum")]).toEqual([src, "identifier"]);
     }
   });
 
