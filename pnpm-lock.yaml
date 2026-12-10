@@ -281,6 +281,12 @@ importers:
         specifier: workspace:*
         version: link:../../lib/core
 
+  languages/xml:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+
   languages/yaml:
     dependencies:
       '@twinkleplop/core':

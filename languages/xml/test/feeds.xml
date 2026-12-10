@@ -1,0 +1,21 @@
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Garden Notes</title>
+    <link>https://example.com/garden</link>
+    <atom:link href="https://example.com/garden/feed" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>Tomatoes &amp; beans</title>
+      <description><![CDATA[<p>Planted <b>early</b> this year.</p>]]></description>
+      <dc:creator>A. Gardener</dc:creator>
+      <pubDate>Mon, 06 Apr 2026 09:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title type="text">Garden Notes</title>
+  <updated>2026-04-06T09:00:00Z</updated>
+  <entry>
+    <id>urn:uuid:00000000-0000-4000-8000-000000000001</id>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">Planted.</div></content>
+  </entry>
+</feed>

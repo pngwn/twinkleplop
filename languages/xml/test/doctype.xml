@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!DOCTYPE inventory SYSTEM "inventory.dtd" [
+  <!-- the internal subset -->
+  <!ENTITY % shared "label CDATA #IMPLIED">
+  <!ENTITY company "Example Goods">
+  <!ENTITY logo SYSTEM "logo.png" NDATA png>
+  <!ENTITY legal PUBLIC "-//Example//Legal//EN" 'legal.xml'>
+  <!NOTATION png SYSTEM "image/png">
+  <!NOTATION gif PUBLIC "-//Example//GIF//EN">
+  <!ELEMENT inventory (item+, note?)>
+  <!ELEMENT item (#PCDATA | part)*>
+  <!ELEMENT part EMPTY>
+  <!ELEMENT note ANY>
+  <!ATTLIST item
+    code ID #REQUIRED
+    refs IDREFS #IMPLIED
+    kind (tool | part | other) "tool"
+    unit NOTATION (png | gif) #IMPLIED
+    owner CDATA #FIXED "&company;"
+    %shared;>
+  <?subset-hint keep?>
+  %shared;
+]>
+<inventory><item code="i1">Hammer</item></inventory>

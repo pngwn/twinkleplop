@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="48" height="48" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="fade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#36c"/>
+      <stop offset="100%" stop-color="#9cf" stop-opacity=".4"/>
+    </linearGradient>
+    <style><![CDATA[
+      .leaf { fill: url(#fade); }
+    ]]></style>
+  </defs>
+  <path class="leaf" d="M24 4C14 14 10 22 10 30a14 14 0 0 0 28 0
+           C38 22 34 14 24 4z"/>
+  <use xlink:href="#fade" x="2"/>
+  <text x="24" y="44" text-anchor="middle">leaf</text>
+</svg>

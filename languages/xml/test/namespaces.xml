@@ -1,0 +1,11 @@
+<root xmlns="urn:example:default"
+      xmlns:a="urn:example:a"
+      xmlns:b_2.x="urn:example:b">
+  <a:item a:kind="one" b_2.x:flag="no">first</a:item>
+  <b_2.x:item>second</b_2.x:item>
+  <plain attr="x"/>
+  <:odd>a leading colon</:odd>
+  <a:b:c>two colons</a:b:c>
+  <données clé="valeur">non-ASCII names</données>
+  <名前 属性="値">wide names</名前>
+</root>

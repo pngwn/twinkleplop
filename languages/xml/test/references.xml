@@ -1,0 +1,9 @@
+<refs>
+  <named>&lt; &gt; &amp; &apos; &quot;</named>
+  <decimal>&#10;&#65;&#128512;</decimal>
+  <hex>&#x1F;&#xa9;&#X41;</hex>
+  <together>&amp;&lt;&amp;</together>
+  <in-value a="x &amp; y" b='&#x22;q&#34;'/>
+  <custom>&company.name; &my-entity_2;</custom>
+  <bare>a & b, &&, &unfinished and &#12 too</bare>
+</refs>
