@@ -359,6 +359,15 @@ describe("half-written input", () => {
       expect([src, one_type(src, "let")]).toEqual([src, type]);
     }
   });
+
+  it("ends a closure look-ahead that reaches the end of the input (fuzz seed 570 looped forever)", () => {
+    for (const src of ["{...a", "{ a", "{ a, b", "f {", "{ [weak self"]) {
+      const text = get_tokens(src)
+        .map((t) => t.match)
+        .join("");
+      expect([src, text]).toEqual([src, src.replace(/ /g, "")]);
+    }
+  });
 });
 
 describe("stack balance", () => {

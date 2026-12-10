@@ -493,7 +493,7 @@ describe("linear time", () => {
     long_types: ["", "A", ""],
     spaces_after_a_name: ["a", " ", "("],
     labels: ["f(", "for: a, ", ")"],
-    label_words: ["f(", "a ", ""],
+    words_after_an_open_call_once_quadratic_in_the_label_look_ahead: ["f(", "a ", ""],
     modifiers: ["", "final ", ""],
     modifiers_and_spaces: ["final", " ", "class"],
     modifier_arguments: ["", "nonisolated(", ""],
