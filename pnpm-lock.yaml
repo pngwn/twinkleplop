@@ -211,6 +211,12 @@ importers:
         specifier: workspace:*
         version: link:../../lib/core
 
+  languages/ruby:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+
   languages/rust:
     dependencies:
       '@twinkleplop/core':
@@ -358,6 +364,9 @@ importers:
       '@twinkleplop/python':
         specifier: workspace:*
         version: link:../../languages/python
+      '@twinkleplop/ruby':
+        specifier: workspace:*
+        version: link:../../languages/ruby
       '@twinkleplop/rust':
         specifier: workspace:*
         version: link:../../languages/rust

@@ -25,6 +25,7 @@ export const SHIKI_LANG_MAP: Record<string, string | null> = {
   ini: "ini",
   powershell: "powershell",
   python: "python",
+  ruby: "ruby",
   bash: "bash",
   shellsession: "shellsession",
   go: "go",
