@@ -162,6 +162,12 @@ importers:
         specifier: workspace:*
         version: link:../../lib/core
 
+  languages/kotlin:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+
   languages/markdown:
     dependencies:
       '@twinkleplop/core':
@@ -346,6 +352,9 @@ importers:
       '@twinkleplop/jsonc':
         specifier: workspace:*
         version: link:../../languages/jsonc
+      '@twinkleplop/kotlin':
+        specifier: workspace:*
+        version: link:../../languages/kotlin
       '@twinkleplop/markdown':
         specifier: workspace:*
         version: link:../../languages/markdown

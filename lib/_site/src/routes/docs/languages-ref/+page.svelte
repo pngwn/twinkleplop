@@ -41,6 +41,7 @@ const md = language({
 		{ name: "javascript", notes: "Regex-vs-division disambiguation, template literals, tagged-template embedding of html and css." },
 		{ name: "json", notes: "RFC 8259. No JSON5 extensions: no comments, trailing commas or single quotes." },
 		{ name: "jsonc", notes: "JSON with Comments: json plus // and /* */ comments, as in tsconfig and VS Code settings. Object keys promoted to property." },
+		{ name: "kotlin", notes: "Kotlin 2.x (.kt, .kts; fences kotlin, kt, kts): soft and modifier keywords only where they act as one, string templates with nested code, raw and multi-dollar strings, nested block comments, KDoc tags, annotations with use-site targets, labels, generics told apart from comparisons, lambda parameters. Names read by shape: calls, capitalized types, ALL_CAPS constants." },
 		{ name: "markdown", notes: "CommonMark constructs, front matter, fenced code containers. Embeds the languages you pass in fences and front matter." },
 		{ name: "mdsvex", notes: "mdsvex@next documents (.svx, .pfm): Penguin-Flavoured Markdown with Svelte tags, blocks and expressions, directives and footnotes. Embeds yaml front matter, javascript and css, and the fence languages you pass in." },
 		{ name: "powershell", notes: "Scripts, modules and data files: variables, nested interpolation, here-strings, types, attributes and PowerShell 7 operators." },
