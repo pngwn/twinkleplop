@@ -60,12 +60,11 @@ function is_identifier_char(char_code: number): boolean {
 // several microseconds to allocate. that was most of the fixed cost of a
 // call on short inputs, so the state stack is reused. a pool rather than one
 // shared stack keeps a nested call safe. every read is below stack_ptr, so
-// stale contents from an earlier call are never seen.
+// stale contents from an earlier call are never seen. a push past the end
+// doubles the stack, and only a stack of the first size goes back to the pool
+const STACK_SLOTS = 256;
 const stack_pool: Uint16Array[] = [];
-const POOLED_STACK_SIZE = 256;
 
-// a stack holds as many states as the input nests; it grows past its size
-// rather than dropping a state, which would send a later pop to state 0
 function grow_stack(stack: Uint16Array): Uint16Array {
   const grown = new Uint16Array(stack.length * 2);
   grown.set(stack);
@@ -126,7 +125,7 @@ export function tokenize(
   const tokens = introspector === null ? scratch_token_buffer(len * 3) : new Uint32Array(len * 3);
   let token_count = 0;
 
-  let state_stack = stack_pool.pop() ?? new Uint16Array(POOLED_STACK_SIZE);
+  let state_stack = stack_pool.pop() ?? new Uint16Array(STACK_SLOTS);
   let stack_ptr = 0;
   let current_state = 0;
 
@@ -1323,7 +1322,7 @@ export function tokenize(
   }
   // INTROSPECTION_END
 
-  if (state_stack.length === POOLED_STACK_SIZE) stack_pool.push(state_stack);
+  if (state_stack.length === STACK_SLOTS) stack_pool.push(state_stack);
 
   // return token_types by reference. reclassifiers that mutate the array
   // (promote_by_text_set, interface_member_promoter, class_name_promoter,
