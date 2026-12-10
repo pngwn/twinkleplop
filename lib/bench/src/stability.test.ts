@@ -110,6 +110,7 @@ const COMMENT_OPENERS: Record<string, string[]> = {
   javascript: ["//", "/*"],
   jsonc: ["//", "/*"],
   mdsvex: ["<!--"],
+  php: ["<!--"],
   powershell: ["<#"],
   rust: ["//", "/*"],
   sql: ["--", "/*"],

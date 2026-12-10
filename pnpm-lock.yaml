@@ -199,6 +199,21 @@ importers:
         specifier: workspace:*
         version: link:../yaml
 
+  languages/php:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+      '@twinkleplop/css':
+        specifier: workspace:*
+        version: link:../css
+      '@twinkleplop/html':
+        specifier: workspace:*
+        version: link:../html
+      '@twinkleplop/javascript':
+        specifier: workspace:*
+        version: link:../javascript
+
   languages/powershell:
     dependencies:
       '@twinkleplop/core':
@@ -352,6 +367,9 @@ importers:
       '@twinkleplop/mdsvex':
         specifier: workspace:*
         version: link:../../languages/mdsvex
+      '@twinkleplop/php':
+        specifier: workspace:*
+        version: link:../../languages/php
       '@twinkleplop/powershell':
         specifier: workspace:*
         version: link:../../languages/powershell

@@ -11,6 +11,7 @@ export const SHIKI_LANG_MAP: Record<string, string | null> = {
   whitespace: null,
   javascript: "javascript",
   html: "html",
+  php: "php",
   svelte: "svelte",
   rust: "rust",
   typescript: "typescript",
