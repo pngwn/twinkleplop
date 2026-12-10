@@ -292,9 +292,6 @@ const digits_after = (head: string) => [..."0123456789"].map((d) => head + d);
 const hex_after = (head: string) => [..."0123456789abcdefABCDEF"].map((d) => head + d);
 const octal_after = (head: string) => [..."01234567"].map((d) => head + d);
 
-// `e5`, `E+5`, `e-5`: an exponent needs a digit
-const EXPONENTS = ["e", "E", "e+", "E+", "e-", "E-"].flatMap(digits_after);
-
 // -------------------------------------------------------------------------
 // code
 // -------------------------------------------------------------------------
@@ -370,6 +367,8 @@ const interpolating = (quote: string | null, token: string): GrammarRule[] => [
   ),
   match(hex_after("\\x"), TOKENS.string_escape, enter("hex_2")),
   match("\\u{", TOKENS.string_escape, enter("unicode")),
+  // `\{` is text: `{` has no escape, so `{$` after it is not code
+  match("\\{", TOKENS.string),
   on("{", enter("brace_probe")),
   match("${", TOKENS.punctuation, enter("dollar_brace")),
   on("$", enter("dollar_probe")),
@@ -543,12 +542,13 @@ const states: Record<string, GrammarState> = {
     rules: [on([" ", "\t"]), match(")", TOKENS.punctuation, leave()), fallback(leave())],
   },
 
-  // numbers
+  // numbers. A `_` or an exponent is looked at before it is read, so the
+  // whole number is one token
   number: {
     rules: [
       match(DIGIT, TOKENS.number),
-      match(digits_after("_"), TOKENS.number),
-      match(EXPONENTS, TOKENS.number, goto("number_exponent")),
+      on("_", enter("separator_decimal")),
+      on(["e", "E"], enter("exponent_probe")),
       match(".", TOKENS.number, goto("number_fraction")),
       fallback(leave()),
     ],
@@ -556,30 +556,76 @@ const states: Record<string, GrammarState> = {
   number_fraction: {
     rules: [
       match(DIGIT, TOKENS.number),
-      match(digits_after("_"), TOKENS.number),
-      match(EXPONENTS, TOKENS.number, goto("number_exponent")),
+      on("_", enter("separator_decimal")),
+      on(["e", "E"], enter("exponent_probe")),
       fallback(leave()),
     ],
   },
   number_exponent: {
-    rules: [
-      match(DIGIT, TOKENS.number),
-      match(digits_after("_"), TOKENS.number),
-      fallback(leave()),
-    ],
+    rules: [match(DIGIT, TOKENS.number), on("_", enter("separator_decimal")), fallback(leave())],
   },
   number_hex: {
-    rules: [match(HEX, TOKENS.number), match(hex_after("_"), TOKENS.number), fallback(leave())],
+    rules: [match(HEX, TOKENS.number), on("_", enter("separator_hex")), fallback(leave())],
   },
   number_bin: {
-    rules: [match(["0", "1", "_0", "_1"], TOKENS.number), fallback(leave())],
+    rules: [
+      match(["0", "1"], TOKENS.number),
+      on("_", enter("separator_binary")),
+      fallback(leave()),
+    ],
   },
   number_oct: {
     rules: [
       match([..."01234567"], TOKENS.number),
-      match(octal_after("_"), TOKENS.number),
+      on("_", enter("separator_octal")),
       fallback(leave()),
     ],
+  },
+  // `_` and then a digit goes on with the number, anything else ends it
+  ...Object.fromEntries(
+    (
+      [
+        ["decimal", DIGIT],
+        ["hex", HEX],
+        ["binary", ["0", "1"]],
+        ["octal", [..."01234567"]],
+      ] as const
+    ).map(([name, digits]): [string, GrammarState] => [
+      `separator_${name}`,
+      {
+        mode: "probe",
+        fallback: "number_cut",
+        rules: [on(digits, enter("separator")), fallback(goto("number_end"))],
+      },
+    ]),
+  ),
+  separator: { rules: [match("_", TOKENS.number, leave())] },
+  // `e`, then `+` or `-`, then a digit
+  exponent_probe: {
+    mode: "probe",
+    fallback: "number_cut",
+    rules: [
+      on(DIGIT, goto("exponent")),
+      on(["+", "-"], enter("exponent_probe_sign")),
+      fallback(goto("number_end")),
+    ],
+  },
+  exponent_probe_sign: {
+    mode: "probe",
+    fallback: "number_cut",
+    rules: [on(DIGIT, goto("exponent")), fallback(goto("number_end"))],
+  },
+  exponent: { rules: [match(["e", "E"], TOKENS.number, goto("exponent_sign"))] },
+  exponent_sign: {
+    rules: [
+      match(["+", "-"], TOKENS.number, goto("number_exponent")),
+      fallback(goto("number_exponent")),
+    ],
+  },
+  number_end: { rules: [fallback(leave())] },
+  // the input ends after `1_`, `1e` or `1e-`: the rest reads as PHP reads it
+  number_cut: {
+    rules: [match(IDENT, TOKENS.identifier), match(["+", "-"], TOKENS.operator), fallback(leave())],
   },
 
   // strings

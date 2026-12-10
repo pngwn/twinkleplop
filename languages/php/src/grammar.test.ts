@@ -234,6 +234,23 @@ describe("code", () => {
     }
   });
 
+  it("reads a number with separators and an exponent as one token", () => {
+    const src = "<?php 1_000.5e-3 0x1_F 0b1_1 0o7_7 07_7 .5E+3";
+    expect(raw(src).slice(1)).toEqual(
+      src
+        .slice(6)
+        .split(" ")
+        .map((word) => ["number", word]),
+    );
+  });
+
+  it("ends a number where PHP does, also at the end of the input", () => {
+    expect(of_type("<?php 1e; 1_; 1__2; 1e+; 0x_1;", "number")).toEqual(["1", "1", "1", "1", "0"]);
+    for (const end of ["1_", "1e", "1e-", "0x1_"]) {
+      expect(raw(`<?php ${end}`).slice(-1)).not.toEqual([["number", end]]);
+    }
+  });
+
   it("ends a number where PHP does", () => {
     expect(of_type("<?php 1e; 1_; 0x; 0b2;", "number")).toEqual(["1", "1", "0", "0"]);
   });
@@ -369,6 +386,13 @@ describe("strings", () => {
     ]);
     expect(of_type(src, "property")).toEqual(["h", "k"]);
     expect(of_type(src, "number")).toEqual(["0", "1"]);
+  });
+
+  it("reads the { of \\{ as text", () => {
+    const src = '<?php "\\{$g} {$h}"';
+    expect(of_type(src, "punctuation")).toEqual(["{", "}"]);
+    expect(type_at(src, "{$g")).toBe("string");
+    expect(of_type(src, "variable")).toEqual(["$g", "$h"]);
   });
 
   it("reads {$ } and ${ } as code up to their brace", () => {

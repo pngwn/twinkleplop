@@ -50,20 +50,8 @@ export const test = [
 	{
 		"type": "number",
 		"start": 25,
-		"end": 26,
-		"match": "1"
-	},
-	{
-		"type": "number",
-		"start": 26,
-		"end": 30,
-		"match": "_000"
-	},
-	{
-		"type": "number",
-		"start": 30,
 		"end": 34,
-		"match": "_000"
+		"match": "1_000_000"
 	},
 	{
 		"type": "punctuation",
@@ -86,14 +74,8 @@ export const test = [
 	{
 		"type": "number",
 		"start": 42,
-		"end": 46,
-		"match": "0XFF"
-	},
-	{
-		"type": "number",
-		"start": 46,
 		"end": 49,
-		"match": "_EC"
+		"match": "0XFF_EC"
 	},
 	{
 		"type": "punctuation",
@@ -116,14 +98,8 @@ export const test = [
 	{
 		"type": "number",
 		"start": 59,
-		"end": 65,
-		"match": "0B1111"
-	},
-	{
-		"type": "number",
-		"start": 65,
 		"end": 70,
-		"match": "_0000"
+		"match": "0B1111_0000"
 	},
 	{
 		"type": "punctuation",
@@ -224,14 +200,8 @@ export const test = [
 	{
 		"type": "number",
 		"start": 116,
-		"end": 117,
-		"match": "1"
-	},
-	{
-		"type": "number",
-		"start": 117,
 		"end": 120,
-		"match": "e10"
+		"match": "1e10"
 	},
 	{
 		"type": "punctuation",
@@ -242,14 +212,8 @@ export const test = [
 	{
 		"type": "number",
 		"start": 122,
-		"end": 125,
-		"match": "1.5"
-	},
-	{
-		"type": "number",
-		"start": 125,
 		"end": 128,
-		"match": "E-3"
+		"match": "1.5E-3"
 	},
 	{
 		"type": "punctuation",
@@ -260,14 +224,8 @@ export const test = [
 	{
 		"type": "number",
 		"start": 130,
-		"end": 131,
-		"match": "2"
-	},
-	{
-		"type": "number",
-		"start": 131,
 		"end": 134,
-		"match": "e+8"
+		"match": "2e+8"
 	},
 	{
 		"type": "punctuation",
@@ -278,20 +236,8 @@ export const test = [
 	{
 		"type": "number",
 		"start": 136,
-		"end": 137,
-		"match": "1"
-	},
-	{
-		"type": "number",
-		"start": 137,
-		"end": 145,
-		"match": "_000.000"
-	},
-	{
-		"type": "number",
-		"start": 145,
 		"end": 147,
-		"match": "_1"
+		"match": "1_000.000_1"
 	},
 	{
 		"type": "punctuation",
@@ -302,20 +248,8 @@ export const test = [
 	{
 		"type": "number",
 		"start": 149,
-		"end": 154,
-		"match": "6.674"
-	},
-	{
-		"type": "number",
-		"start": 154,
-		"end": 158,
-		"match": "_083"
-	},
-	{
-		"type": "number",
-		"start": 158,
 		"end": 162,
-		"match": "e-11"
+		"match": "6.674_083e-11"
 	},
 	{
 		"type": "punctuation",
