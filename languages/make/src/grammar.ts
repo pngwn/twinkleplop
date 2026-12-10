@@ -26,6 +26,10 @@
  * - inside `$(...)` a `${...}` (and inside `${...}` a `$(...)`) is read as its own nested
  *   reference, so a `)` inside `${...}` does not end the outer `$(`, where make counts only
  *   the outer kind of parenthesis.
+ * - a `#` inside a reference (`$(subst ;,#,$(x))`) is text, not a comment, as in make 4.3
+ *   and later; older make starts a comment there.
+ * - `export` (or `override`) followed by several names and an assignment
+ *   (`export A B := c`) reads the operator and value as names.
  *
  * edge cases: an unclosed reference, quote or parenthesis ends at the end of its line, an
  * unterminated define runs to the end of the file, and a missing endif changes nothing,
