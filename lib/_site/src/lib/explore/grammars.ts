@@ -31,6 +31,7 @@ export const GRAMMAR_LOADERS: Record<string, () => Promise<unknown>> = {
   "diff-basic": () => import("@twinkleplop/diff-basic"),
   dotenv: () => import("@twinkleplop/dotenv"),
   dockerfile: () => import("@twinkleplop/dockerfile"),
+  make: () => import("@twinkleplop/make"),
 };
 
 export const LANGUAGES = Object.keys(GRAMMAR_LOADERS).sort();
@@ -76,6 +77,9 @@ const FENCE_LANGUAGES: Record<string, string> = {
   diff: "diff",
   dockerfile: "dockerfile",
   docker: "dockerfile",
+  make: "make",
+  makefile: "make",
+  mk: "make",
 };
 
 type language_module = { tokenize: (options?: object) => LanguageFn };
