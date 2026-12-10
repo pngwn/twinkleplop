@@ -1,0 +1,10 @@
+int a = 0, b = 42, c = 1_000_000;
+long d = 0xFF_FF, e = 0XabcdefL, f = 0b1010_0101, g = 0B1u;
+ulong h = 10UL, i = 10lu, j = 7Lu;
+double k = 1.5, l = .25, m = 1e10, n = 1.5E-3, o = 2d, p = 3D;
+float q = 1f, r = 2.5F, s = 1e3f;
+decimal t = 19.99m, u = 1M;
+var v = 1..5;
+var w = 1.ToString();
+var x = arr[^1];
+var y = 0x1.0;

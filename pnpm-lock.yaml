@@ -60,6 +60,12 @@ importers:
         specifier: workspace:*
         version: link:../../lib/core
 
+  languages/csharp:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+
   languages/css:
     dependencies:
       '@twinkleplop/core':
@@ -307,6 +313,9 @@ importers:
       '@twinkleplop/cpp':
         specifier: workspace:*
         version: link:../../languages/cpp
+      '@twinkleplop/csharp':
+        specifier: workspace:*
+        version: link:../../languages/csharp
       '@twinkleplop/css':
         specifier: workspace:*
         version: link:../../languages/css
