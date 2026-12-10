@@ -1,0 +1,16 @@
+---
+const items = [{ id: 1, name: "Pear" }, { id: 2, name: "Plum" }];
+const open = true;
+---
+<ul>
+  {items.map((item) => <li data-id={item.id}>{item.name}</li>)}
+</ul>
+{open ? <p>Open</p> : <p>Closed</p>}
+{open && (
+  <>
+    <span>{`Total: ${items.length}`}</span>
+    <Fragment set:html={"<b>bold</b>"} />
+  </>
+)}
+{items.length < 3 && <em>few</em>}
+{/* a comment in an expression */}

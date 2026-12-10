@@ -1,0 +1,15 @@
+<script>
+  const button = document.querySelector<HTMLButtonElement>("button");
+  button?.addEventListener("click", () => console.log("hi"));
+</script>
+<script is:inline src="/analytics.js"></script>
+<script type="application/ld+json">{ "@type": "Thing", "name": "x" }</script>
+<style lang="scss">
+  .a { .b { color: red; } }
+</style>
+<style is:global>
+  body { margin: 0; }
+</style>
+<pre is:raw>{not an expression} <b>not a tag {x}</pre>
+<textarea>{value} <b>text</b></textarea>
+<title>Page {title}</title>
