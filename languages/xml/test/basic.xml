@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- a small library catalogue -->
+<library open='true' city="Lowtown">
+  <shelf id="s1" label="Rivers &amp; Seas">
+    <book isbn="000-1" lang='en'>
+      <title>The Quiet Harbour</title>
+      <price currency="EUR">12.50</price>
+      <note/>
+      <note kind="empty" />
+    </book>
+  </shelf>
+  <shelf
+    id="s2"
+    label="Long
+      value over lines"
+  >text with &lt;angles&gt; and &#169; and &#xA9;</shelf>
+</library>

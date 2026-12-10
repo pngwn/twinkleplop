@@ -1,0 +1,13 @@
+<a b="unclosed value
+<c d='x'>after</c>
+<e f="g"
+<h>tag with no end</h>
+< not a tag, <1 neither
+</ i>
+</>
+<!bogus declaration>
+<!DOCTYPE broken SYSTEM "x.dtd"
+<k/>
+<!DOCTYPE broken2 [ <!ELEMENT l (m
+<n/>
+<o>&amp</o>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Example//DTD PLIST 1.0//EN" "https://example.com/dtd/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Garden</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>Sizes</key>
+	<array>
+		<integer>16</integer>
+		<real>1.5</real>
+	</array>
+</dict>
+</plist>

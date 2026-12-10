@@ -1,0 +1,15 @@
+<?xml version='1.1' encoding='ISO-8859-1'?>
+<?xml-stylesheet type="text/xsl" href="style.xsl"?>
+<?app-hint mode=fast ?>
+<doc>
+  <!-- a comment with <tags> & "quotes" -->
+  <!---->
+  <!--
+    a comment
+    over lines
+  -->
+  <code><![CDATA[if (a < b && c > d) { return "]]"; }]]></code>
+  <empty><![CDATA[]]></empty>
+  <?inline target with words 'and' "strings" ?>
+  <?no-body?>
+</doc>
