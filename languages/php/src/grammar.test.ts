@@ -171,6 +171,51 @@ describe("blocks", () => {
   });
 });
 
+// a PHP block inside a script's string, a style's comment or an attribute:
+// the code after the block reads as it would with plain text in the block's
+// place. The tokens from the end of the first block on, against the same
+// input with that block swapped for `x`s
+const after_block = (src: string) => {
+  const open = src.indexOf("<?");
+  const close = src.indexOf("?>", open) + 2;
+  const swapped = src.slice(0, open) + "x".repeat(close - open) + src.slice(close);
+  const from_close = (text: string) =>
+    get_tokens(text)
+      .filter((token) => token.end > close)
+      .map(({ type, start, end }) => [type, text.slice(Math.max(start, close), end)]);
+  return [from_close(src), from_close(swapped)];
+};
+
+describe("blocks inside embedded code", () => {
+  const cases: Record<string, string> = {
+    script_double_quoted: '<script>\nvar url = "<?= $u ?>";\nfoo();\nvar b = 2;\n</script>',
+    script_single_quoted: "<script>\nvar url = '<?= $u ?>';\nfoo();\n</script>",
+    script_template: "<script>\nvar t = `a ${b} <?= $u ?>`;\nfoo();\n</script>",
+    script_block_comment: "<script>\n/* <?= $u ?> */ foo();\n</script>",
+    script_line_comment: "<script>\n// a <?php\n$u\n?> b();\nfoo();\n</script>",
+    script_regex: "<script>\nvar r = /a<?= $u ?>/g;\nfoo();\n</script>",
+    script_quote_in_the_block: '<script>\nvar s = "<?= "\\"" ?>";\nfoo();\n</script>',
+    style_string: '<style>\na { content: "<?= $u ?>"; }\nb { color: red }\n</style>',
+    style_comment: "<style>\n/* <?= $u ?> */ b { color: red }\n</style>",
+    style_url: "<style>\na { background: url(<?= $u ?>); }\nb { color: red }\n</style>",
+    attribute_double_quoted: '<p title="<?= $u ?>" class="d">e</p>',
+    attribute_single_quoted: "<p title='<?= $u ?>' class=\"d\">e</p>",
+    html_comment: '<!-- <?= $u ?> --><p class="d">e</p>',
+  };
+  for (const [kind, src] of Object.entries(cases)) {
+    it(`reads the code after a block in a ${kind.replace(/_/g, " ")} as after plain text`, () => {
+      const [found, plain] = after_block(src);
+      expect(found).toEqual(plain);
+    });
+  }
+
+  it("keeps the code next to a block apart from it", () => {
+    const src = "<script><?php if ($a): ?>var a = 1;<?php endif; ?></script>";
+    expect(type_at(src, "var")).toBe("keyword");
+    expect(of_type(src, "variable")).toEqual(["$a"]);
+  });
+});
+
 describe("code", () => {
   it("reads variables and variable variables", () => {
     expect(of_type("<?php $a; $$b; $_c1; $é", "variable")).toEqual(["$a", "$$b", "$_c1", "$é"]);

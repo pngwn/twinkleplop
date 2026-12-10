@@ -468,6 +468,73 @@ describe("no color past the end", () => {
   }
 });
 
+// PHP blocks inside a string, comment, regex or url() of a script or style,
+// or inside an attribute or HTML comment: the code after the construct must
+// read as it reads alone, however the blocks fall and whatever they hold
+describe("no color past a block inside embedded code", () => {
+  const TEXT = ["a", " ", "<", ">", "/", "{", "}", "(", ")", "$", "=", ";", ".", "é", "\t"];
+  const TEXT_ENDERS = ['"', "'", "`", "\\", "\n", "*/", "-->"];
+  const CODE = ["$a", " ", '"\\""', "'\"'", "'`'", '"\'"', "f(1)", "->b", "[0]", "/* */", "?? 0"];
+  const CODE_MORE = ["\n", ".", '"*/"', "'</script>'", "'-->'", "' ) '"];
+  const BLOCKS = [(c: string) => `<?= ${c} ?>`, (c: string) => `<?php ${c} ?>`];
+
+  // a body of text and PHP blocks, with at least one block, and its text
+  // outside the blocks
+  const body_of = (rand: () => number, size: number): [string, string] => {
+    let body = "";
+    let outside = "";
+    const at = Math.floor(rand() * size);
+    for (let i = 0; i < size; i++) {
+      if (i === at || rand() < 0.2) {
+        const code = generate(rand, 1 + Math.floor(rand() * 4), [...CODE, ...CODE_MORE]);
+        const wrap = BLOCKS[Math.floor(rand() * BLOCKS.length)];
+        body += wrap(rand() < 0.2 ? code + " // c" : code);
+      } else {
+        const text = generate(rand, 1, [...TEXT, ...TEXT_ENDERS]);
+        body += text;
+        outside += text;
+      }
+    }
+    return [body, outside];
+  };
+
+  const SCRIPT = ["<script>\n", 'foo(1);\nvar b = "x";\n</script>\n<p class="d">e</p>\n'];
+  const STYLE = ["<style>\n", 'b { color: red; }\n</style>\n<p class="d">e</p>\n'];
+  const HTML = ["", '<p class="d">e</p>\n'];
+  // [head, tail], the construct, and what in the text outside the blocks
+  // would end it early
+  const cases: Record<string, [string[], (body: string) => string, RegExp]> = {
+    script_double_quoted: [SCRIPT, (b) => `var s = "${b}";\n`, /["\\\n]/],
+    script_single_quoted: [SCRIPT, (b) => `var s = '${b}';\n`, /['\\\n]/],
+    script_templates: [SCRIPT, (b) => `var s = \`${b}\`;\n`, /`|\\|\$\{/],
+    script_block_comments: [SCRIPT, (b) => `/* ${b} */\n`, /\*\//],
+    script_line_comments: [SCRIPT, (b) => `// ${b}\n`, /\n/],
+    script_regexes: [SCRIPT, (b) => `var r = /a${b}/;\n`, /[/\\[\n]/],
+    style_double_quoted: [STYLE, (b) => `a { content: "${b}"; }\n`, /["\\\n]/],
+    style_single_quoted: [STYLE, (b) => `a { content: '${b}'; }\n`, /['\\\n]/],
+    style_comments: [STYLE, (b) => `/* ${b} */\n`, /\*\//],
+    style_urls: [STYLE, (b) => `a { background: url(${b}); }\n`, /[\s()"'\\]/],
+    attributes_double_quoted: [HTML, (b) => `<p title="${b}">x</p>\n`, /"/],
+    attributes_single_quoted: [HTML, (b) => `<p title='${b}'>x</p>\n`, /'/],
+    html_comments: [HTML, (b) => `<!-- ${b} -->\n`, /--/],
+  };
+  for (const [kind, [[head, tail], wrap, ends]] of Object.entries(cases)) {
+    it(`gives the text after blocks in random ${kind.replace(/_/g, " ")} back as alone`, () => {
+      let checked = 0;
+      for (let seed = 1; checked < 200; seed++) {
+        const [body, outside] = body_of(random(seed), 1 + (seed % 12));
+        if (ends.test(outside)) continue;
+        checked++;
+        expect([seed, body, tail_tokens(head + wrap(body), tail)]).toEqual([
+          seed,
+          body,
+          tail_tokens(head, tail),
+        ]);
+      }
+    });
+  }
+});
+
 // as text streams in, the tokens before stable_end never change and
 // stable_end never moves back
 describe("streaming", () => {
