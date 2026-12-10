@@ -13,6 +13,13 @@
 // it ends before the window's last line break, since the grammar decides
 // nothing about a line from text past its end.
 //
+// Scripts and styles. A PHP block inside a script or style splits its text
+// into parts. The parts of one script are read as one piece of JavaScript
+// (CSS for a style), with spaces and `_` where each block was, so a string,
+// comment or template the block sits in goes on after it. The block keeps
+// its own PHP tokens. A script with no block in it is left to the HTML's
+// own embedding.
+//
 // Names: a name right before `(` is a function, a name before `\` a
 // namespace, a name before `::` a class, a name before `:` after `(` or `,`
 // a named argument. After `namespace` every name is a namespace. Then
@@ -21,10 +28,13 @@
 import { always, tag, tokenize } from "@twinkleplop/core";
 import type {
   CompiledGrammar,
+  LanguageFn,
   LanguagePipeline,
   Reclassifier,
   TokenizeResult,
 } from "@twinkleplop/core";
+import { tokenize as css_tokenize } from "@twinkleplop/css";
+import { tokenize as js_tokenize } from "@twinkleplop/javascript";
 import { compile } from "@twinkleplop/core/compile";
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { reclassifiers as html_reclassifiers } from "@twinkleplop/html";
@@ -264,6 +274,142 @@ export function create_heredoc_reader(grammar: CompiledGrammar): Reclassifier {
   };
 }
 
+// JavaScript and CSS are made on first use, as html does, since javascript
+// imports html and so this package
+let js_fn: LanguageFn | undefined;
+let css_fn: LanguageFn | undefined;
+const js_default = (src: string) => (js_fn ??= js_tokenize())(src);
+const css_default = (src: string) => (css_fn ??= css_tokenize())(src);
+
+// the scripts and styles pass, see the comment at the top
+export function create_block_embeds(grammar: CompiledGrammar): Reclassifier {
+  const types = grammar.token_types;
+  const keyword_id = types.indexOf(TOKENS.keyword);
+  const script_id = types.indexOf(TOKENS.raw_script);
+  const style_id = types.indexOf(TOKENS.raw_style);
+
+  return (input: string, result: TokenizeResult): TokenizeResult => {
+    const tokens = result.tokens;
+    const count = tokens.length / 3;
+    const is_raw = (i: number) => tokens[i * 3] === script_id || tokens[i * 3] === style_id;
+
+    // nothing to do unless a script or style part touches a block
+    let touches = false;
+    for (let i = 0; i < count && !touches; i++) {
+      if (!is_raw(i)) continue;
+      const start = tokens[i * 3 + 1];
+      const end = tokens[i * 3 + 2];
+      touches = input.startsWith("<?", end) || (start >= 2 && input.startsWith("?>", start - 2));
+    }
+    if (!touches) return result;
+
+    // the `?>` token that ends the block each opener starts, or -1
+    const closer = new Int32Array(count).fill(-1);
+    let opener = -1;
+    for (let i = 0; i < count; i++) {
+      if (tokens[i * 3] !== keyword_id) continue;
+      const start = tokens[i * 3 + 1];
+      if (input.startsWith("<?", start)) opener = i;
+      else if (opener >= 0 && tokens[i * 3 + 2] - start === 2 && input.startsWith("?>", start)) {
+        closer[opener] = i;
+        opener = -1;
+      }
+    }
+
+    const out = new TokenBuffer();
+    let token_types = result.token_types;
+    let ids: Map<string, number> | null = null;
+    const id_of = (name: string) => {
+      if (ids === null) {
+        token_types = token_types.slice();
+        ids = new Map(token_types.map((type, id) => [type, id]));
+      }
+      let id = ids.get(name);
+      if (id === undefined) {
+        id = token_types.length;
+        token_types.push(name);
+        ids.set(name, id);
+      }
+      return id;
+    };
+
+    let i = 0;
+    while (i < count) {
+      // a run of touching blocks and parts of one script or style
+      let j = i;
+      let at = tokens[i * 3 + 1];
+      let kind = -1;
+      let blocks = 0;
+      while (j < count && tokens[j * 3 + 1] === at) {
+        const close = closer[j];
+        if (close >= 0) {
+          blocks++;
+          at = tokens[close * 3 + 2];
+          j = close + 1;
+        } else if (is_raw(j) && (kind < 0 || tokens[j * 3] === kind)) {
+          kind = tokens[j * 3];
+          at = tokens[j * 3 + 2];
+          j++;
+        } else break;
+      }
+      if (kind < 0 || blocks === 0) {
+        // no part, or a part with no block: as it was
+        const stop = Math.max(j, i + 1);
+        for (; i < stop; i++) out.push(tokens[i * 3], tokens[i * 3 + 1], tokens[i * 3 + 2]);
+        continue;
+      }
+
+      // the run as one text, with each block blanked out
+      const from = tokens[i * 3 + 1];
+      let text = "";
+      let last = from;
+      for (let k = i; k < j; ) {
+        const close = closer[k];
+        if (close < 0) {
+          k++;
+          continue;
+        }
+        const start = tokens[k * 3 + 1];
+        const end = tokens[close * 3 + 2];
+        text += input.slice(last, start) + " " + "_".repeat(end - start - 2) + " ";
+        last = end;
+        k = close + 1;
+      }
+      text += input.slice(last, at);
+      const sub = (kind === script_id ? js_default : css_default)(text);
+      const remap = sub.token_types.map(id_of);
+
+      // the blocks' tokens as they are, and in each part the embedded
+      // tokens cut to the part
+      let q = 0;
+      const found = sub.tokens;
+      for (let k = i; k < j; ) {
+        const close = closer[k];
+        if (close >= 0) {
+          for (; k <= close; k++) out.push(tokens[k * 3], tokens[k * 3 + 1], tokens[k * 3 + 2]);
+          continue;
+        }
+        const part_start = tokens[k * 3 + 1];
+        const part_end = tokens[k * 3 + 2];
+        while (q < found.length) {
+          const a = found[q + 1] + from;
+          const b = found[q + 2] + from;
+          if (a >= part_end) break;
+          if (b > part_start) {
+            out.push(remap[found[q]], Math.max(a, part_start), Math.min(b, part_end));
+          }
+          if (b > part_end) break;
+          q += 3;
+        }
+        k++;
+      }
+      i = j;
+    }
+
+    return { ...result, tokens: out.data.slice(0, out.length), token_types };
+  };
+}
+
 // the names pass, see the comment at the top
 export function create_names(grammar: CompiledGrammar): Reclassifier {
   const types = grammar.token_types;
@@ -379,6 +525,7 @@ export function create_reclassifiers(grammar: CompiledGrammar): LanguagePipeline
       TOKENS.parameter,
       TOKENS.constant,
     ]),
+    always(create_block_embeds(grammar), "embed"),
     ...html_reclassifiers,
   ];
 }

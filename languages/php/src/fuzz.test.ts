@@ -502,18 +502,20 @@ describe("no color past a block inside embedded code", () => {
   const STYLE = ["<style>\n", 'b { color: red; }\n</style>\n<p class="d">e</p>\n'];
   const HTML = ["", '<p class="d">e</p>\n'];
   // [head, tail], the construct, and what in the text outside the blocks
-  // would end it early
+  // would end it early. html reads `</` in a script or style as the start of
+  // its closing tag, so no body holds it, and javascript ends a regex with
+  // an open `(` at a `;`
   const cases: Record<string, [string[], (body: string) => string, RegExp]> = {
-    script_double_quoted: [SCRIPT, (b) => `var s = "${b}";\n`, /["\\\n]/],
-    script_single_quoted: [SCRIPT, (b) => `var s = '${b}';\n`, /['\\\n]/],
-    script_templates: [SCRIPT, (b) => `var s = \`${b}\`;\n`, /`|\\|\$\{/],
-    script_block_comments: [SCRIPT, (b) => `/* ${b} */\n`, /\*\//],
-    script_line_comments: [SCRIPT, (b) => `// ${b}\n`, /\n/],
-    script_regexes: [SCRIPT, (b) => `var r = /a${b}/;\n`, /[/\\[\n]/],
-    style_double_quoted: [STYLE, (b) => `a { content: "${b}"; }\n`, /["\\\n]/],
-    style_single_quoted: [STYLE, (b) => `a { content: '${b}'; }\n`, /['\\\n]/],
-    style_comments: [STYLE, (b) => `/* ${b} */\n`, /\*\//],
-    style_urls: [STYLE, (b) => `a { background: url(${b}); }\n`, /[\s()"'\\]/],
+    script_double_quoted: [SCRIPT, (b) => `var s = "${b}";\n`, /["\\\n]|<\//],
+    script_single_quoted: [SCRIPT, (b) => `var s = '${b}';\n`, /['\\\n]|<\//],
+    script_templates: [SCRIPT, (b) => `var s = \`${b}\`;\n`, /`|\\|\$\{|<\//],
+    script_block_comments: [SCRIPT, (b) => `/* ${b} */\n`, /\*\/|<\//],
+    script_line_comments: [SCRIPT, (b) => `// ${b}\n`, /\n|<\//],
+    script_regexes: [SCRIPT, (b) => `var r = /a${b}/;\n`, /[/\\[\n();]|<$/],
+    style_double_quoted: [STYLE, (b) => `a { content: "${b}"; }\n`, /["\\\n]|<\//],
+    style_single_quoted: [STYLE, (b) => `a { content: '${b}'; }\n`, /['\\\n]|<\//],
+    style_comments: [STYLE, (b) => `/* ${b} */\n`, /\*\/|<\//],
+    style_urls: [STYLE, (b) => `a { background: url(${b}); }\n`, /[\s()"'\\]|<\//],
     attributes_double_quoted: [HTML, (b) => `<p title="${b}">x</p>\n`, /"/],
     attributes_single_quoted: [HTML, (b) => `<p title='${b}'>x</p>\n`, /'/],
     html_comments: [HTML, (b) => `<!-- ${b} -->\n`, /--/],
@@ -589,6 +591,9 @@ describe("linear time", () => {
     blocks_in_attributes: ['<a b="', "<?= $c ?>", '">'],
     blocks_in_comments: ["<!--", "<?php $c ?>", "-->"],
     blocks_in_scripts: ["<script>", "a(<?= $b ?>);", "</script>"],
+    blocks_in_script_strings: ['<script>a = "', "<?= $b ?>", '";</script>'],
+    touching_blocks_in_scripts: ["<script>a", "<?= $b ?><?php ?>", "</script>"],
+    blocks_in_style_comments: ["<style>/*", "<?= $b ?> c", "*/</style>"],
     question_marks: ["<?php ", "?", ""],
     closes: ["", "?>", ""],
     variables: ["<?php ", "$a ", ""],

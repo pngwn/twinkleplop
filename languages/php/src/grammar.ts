@@ -4,8 +4,9 @@
 // own states, with `<?php`, `<?=` and `<? ` added to every one of them, so a
 // block can open anywhere: in text, inside a tag, an attribute value, a
 // comment, a script or a style. `?>` ends the block and the HTML goes on in
-// the state it was in. A block with no `?>` runs to the end of the input, so
-// a file that only opens `<?php` is all PHP.
+// the state it was in, and a script or style with blocks in it is read as
+// one piece of code (see reclassifiers.ts). A block with no `?>` runs to the
+// end of the input, so a file that only opens `<?php` is all PHP.
 //
 // Scope (PHP 8.4):
 //   - variables `$a`, `$$a`, `${'a'}`
@@ -31,8 +32,6 @@
 //   - keywords are found in lower case, and `TRUE`, `FALSE`, `NULL`, `AND`,
 //     `OR`, `XOR` and `__HALT_COMPILER` also in upper case. Other spellings
 //     read as names.
-//   - a script or style is split at a PHP block, and each part is read as
-//     code of its own.
 //   - `<?xml` and `<?` with no space after it are HTML text, as with
 //     `short_open_tag` off; `<? ` opens PHP.
 //   - a keyword right before `$` (`echo$a`) reads as a name.

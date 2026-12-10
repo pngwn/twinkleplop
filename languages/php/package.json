@@ -35,6 +35,8 @@
   },
   "dependencies": {
     "@twinkleplop/core": "workspace:*",
-    "@twinkleplop/html": "workspace:*"
+    "@twinkleplop/css": "workspace:*",
+    "@twinkleplop/html": "workspace:*",
+    "@twinkleplop/javascript": "workspace:*"
   }
 }
