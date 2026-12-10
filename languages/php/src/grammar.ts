@@ -354,6 +354,13 @@ const after = (rules: GrammarRule[]): GrammarState => ({
   ],
 });
 
+// the comment openers of `after`, for the probe after `enum`
+const ENUM_PROBE_COMMENTS: GrammarRule[] = [
+  on("#[", enter("name_part")),
+  on(["//", "#"], goto("enum_probe_line_comment")),
+  on("/*", goto("enum_probe_block_comment")),
+];
+
 // what ends a construct that PHP cannot carry past a statement
 const STATEMENT_END = on(["?>", ";", "{", "}"], leave());
 
@@ -513,20 +520,32 @@ const states: Record<string, GrammarState> = {
   name_part: { rules: [match(IDENT_START, TOKENS.identifier, goto("name"))] },
   // `enum` is a keyword only before a name other than `extends` and
   // `implements`, so `Enum::A` and `function f(): enum` hold a name
+  // spaces and comments may come between `enum` and its name, as in `after`
   enum_probe: {
     mode: "probe",
     fallback: "name_part",
-    rules: [on(WS, goto("enum_probe_space")), fallback(enter("name_part"))],
+    rules: [on(WS, goto("enum_probe_space")), ...ENUM_PROBE_COMMENTS, fallback(enter("name_part"))],
   },
   enum_probe_space: {
     mode: "probe",
     fallback: "name_part",
     rules: [
       on(WS),
+      ...ENUM_PROBE_COMMENTS,
       keyword(["extends", "implements"], enter("name_part")),
       on(IDENT_START, enter("enum_keyword")),
       fallback(enter("name_part")),
     ],
+  },
+  enum_probe_line_comment: {
+    mode: "probe",
+    fallback: "name_part",
+    rules: [on(["\n", "\r"], goto("enum_probe_space")), on("?>", enter("name_part"))],
+  },
+  enum_probe_block_comment: {
+    mode: "probe",
+    fallback: "name_part",
+    rules: [on("*/", goto("enum_probe_space"))],
   },
   enum_keyword: { rules: [keyword(["enum"], goto("declared_name"))] },
   // `namespace a`, `use a`, `use function a`, `use const A`
