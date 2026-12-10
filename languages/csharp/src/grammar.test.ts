@@ -391,6 +391,25 @@ describe("attributes", () => {
     expect(one_type("[assembly: X]", "assembly")).toBe("keyword");
   });
 
+  it("reads type arguments of a generic attribute as types", () => {
+    for (const [src, name, args] of [
+      ["[A<int>]\nclass C { }", "A", ["int"]],
+      ["[A<int>(1)]\nclass C { }", "A", ["int"]],
+      ["[N.A<List<int>>]\nclass C { }", "N.A", ["List", "int"]],
+      ["[A<int, string>]\nclass C { }", "A", ["int", "string"]],
+      ["[assembly: A<int>]", "A", ["int"]],
+      ["[Foo<Bar>, Baz]\nclass C { }", "Foo", ["Bar"]],
+    ] as const) {
+      expect([src, one_type(src, name)]).toEqual([src, "decorator"]);
+      for (const arg of args) {
+        const type = /^[a-z]/.test(arg) ? "keyword" : "class_name";
+        expect([src, arg, one_type(src, arg)]).toEqual([src, arg, type]);
+      }
+      expect([src, get_tokens(src).filter((t) => t.type === "operator")]).toEqual([src, []]);
+    }
+    expect(one_type("[Foo<Bar>, Baz]\nclass C { }", "Baz")).toBe("decorator");
+  });
+
   it("reads index initializers, collections and indexers as brackets", () => {
     for (const [src, name] of [
       ["var d = new D\n{\n    [Key.Name] = 1,\n};", "Key"],
@@ -471,6 +490,7 @@ describe("stack balance", () => {
     ["generic calls", "F<int>(1); "],
     ["comparisons", "a < b; "],
     ["attributes", "[A(1)]\n"],
+    ["generic attributes", "[A<List<int>>(1), B<C>]\n"],
     ["index initializers", "[A] = 1,\n"],
     ["accessors", "int X { get; set { _x = value; } } "],
     ["arrow accessors", "int X { set => _x = value; } "],

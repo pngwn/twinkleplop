@@ -458,6 +458,7 @@ describe("linear time", () => {
     closed_block_comments: ["", "/* a */", ""],
     directives: ["", "#if A\n", ""],
     attributes: ["", "[A]\n", ""],
+    generic_attributes: ["", "[N.A<List<int>, B>(1), C<D>]\n", ""],
     open_attributes: ["", "[A(", ""],
     attributes_after_commas: ["f(", "[A(x), ", ""],
     attribute_strings: ["", '[A("', ""],
