@@ -1,0 +1,25 @@
+import { useState } from "react";
+import * as Icons from "./icons.js";
+
+export function Counter() {
+  const [count, setCount] = useState(0);
+
+  return <button onClick={() => setCount(count + 1)}>{count}</button>;
+}
+
+export const sections = [
+  "intro",
+  "usage",
+];
+
+export default function Layout({ children }) {
+  return <main>{children}</main>;
+}
+
+Text then
+import not esm here, it continues the paragraph.
+
+# A heading
+export const afterHeading = true;
+
+  import indented is text

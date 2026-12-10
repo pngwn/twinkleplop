@@ -199,6 +199,18 @@ importers:
         specifier: workspace:*
         version: link:../yaml
 
+  languages/mdx:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+      '@twinkleplop/markdown':
+        specifier: workspace:*
+        version: link:../markdown
+      '@twinkleplop/tsx':
+        specifier: workspace:*
+        version: link:../tsx
+
   languages/powershell:
     dependencies:
       '@twinkleplop/core':
