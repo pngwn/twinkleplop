@@ -1,0 +1,19 @@
+---
+title: Garden notes
+tags: [soil, seeds]
+---
+
+import { Chart } from "./chart.js";
+import Note from "./note.mdx";
+
+export const meta = { season: "spring", beds: 4 };
+
+# Planting in {meta.season}
+
+We have **{meta.beds} beds** and a _small_ shed.
+
+<Chart data={[3, 5, 8]} title="Sprouts per week" />
+
+<Note kind="tip">
+  Water the **seedlings** before noon.
+</Note>
