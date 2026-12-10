@@ -37,6 +37,7 @@
     "@twinkleplop/html": "workspace:*",
     "@twinkleplop/http": "workspace:*",
     "@twinkleplop/ini": "workspace:*",
+    "@twinkleplop/java": "workspace:*",
     "@twinkleplop/javascript": "workspace:*",
     "@twinkleplop/json": "workspace:*",
     "@twinkleplop/jsonc": "workspace:*",

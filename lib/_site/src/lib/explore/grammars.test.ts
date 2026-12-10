@@ -20,3 +20,20 @@ it("loads GraphQL and highlights both GraphQL Markdown fence names", async () =>
     expect(properties).toContain("name");
   }
 });
+
+it("loads Java and highlights the Java Markdown fence", async () => {
+  expect(LANGUAGES).toContain("java");
+  const java = (await GRAMMAR_LOADERS.java()) as { tokenize: () => LanguageFn };
+  expect(java.tokenize()('String s = """\n  a\n  """;').token_types).toContain("string");
+
+  const markdown = (await GRAMMAR_LOADERS.markdown()) as { tokenize: () => LanguageFn };
+  const source = "```java\nvoid greet(String name) {}\n```";
+  const result = markdown.tokenize()(source);
+  const functions = [];
+  for (let i = 0; i < result.tokens.length; i += 3) {
+    if (result.token_types[result.tokens[i]] === "function") {
+      functions.push(source.slice(result.tokens[i + 1], result.tokens[i + 2]));
+    }
+  }
+  expect(functions).toContain("greet");
+});
