@@ -364,6 +364,9 @@ importers:
       '@twinkleplop/mdsvex':
         specifier: workspace:*
         version: link:../../languages/mdsvex
+      '@twinkleplop/mdx':
+        specifier: workspace:*
+        version: link:../../languages/mdx
       '@twinkleplop/powershell':
         specifier: workspace:*
         version: link:../../languages/powershell

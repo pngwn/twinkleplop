@@ -1,0 +1,41 @@
+---
+title: Trail guide
+updated: 2026-05-02
+---
+
+import { Map, Marker } from "../components/map.js";
+import Elevation from "./elevation.mdx";
+
+export const trail = {
+  name: "Ridge loop",
+  miles: 7.4,
+  stops: ["trailhead", "falls", "summit"],
+};
+
+# {trail.name}, {trail.miles} miles
+
+A day hike with **{trail.stops.length} stops** and one _steep_ climb.
+
+<Map center={[46.85, -121.76]} zoom={11}>
+  <Marker label="Trailhead" />
+  <Marker label="Summit" highlight />
+</Map>
+
+{/* the profile is drawn from the GPS track */}
+<Elevation unit="ft" {...trail} />
+
+## Stops
+
+{trail.stops.map((stop, i) => (
+  <p key={stop}>
+    {i + 1}. {stop}
+  </p>
+))}
+
+> Pack water: there is none <abbr title="after">past</abbr> the falls.
+
+```js
+export function pace(miles, hours) {
+  return (miles / hours).toFixed(1);
+}
+```
