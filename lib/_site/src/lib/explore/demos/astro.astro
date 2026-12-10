@@ -1,0 +1,41 @@
+---
+import Layout from "../layouts/Layout.astro";
+import Counter from "../components/Counter.tsx";
+
+interface Props {
+  title: string;
+  tags?: string[];
+}
+
+const { title, tags = [] } = Astro.props as Props;
+const posts = await Astro.glob<{ title: string }>("./posts/*.md");
+const accent = "#0b7285";
+---
+
+<Layout title={title}>
+  <!-- the newest posts first -->
+  <h1 class:list={["heading", { empty: posts.length === 0 }]}>{title}</h1>
+  <Counter client:visible start={3} {...Astro.props} />
+
+  <ul>
+    {posts.map((post) => (
+      <li data-tag=`tag-${post.title}`>
+        {post.title.length > 20 ? <em>{post.title}</em> : <strong>{post.title}</strong>}
+      </li>
+    ))}
+  </ul>
+
+  {tags.length > 0 && <Fragment set:html={tags.join(", ")} />}
+  <pre is:raw>{this stays as text}</pre>
+</Layout>
+
+<script>
+  const button = document.querySelector<HTMLButtonElement>("button");
+  button?.addEventListener("click", () => console.log("clicked"));
+</script>
+
+<script type="application/ld+json">{ "@type": "Blog", "name": "Notes" }</script>
+
+<style define:vars={{ accent }}>
+  .heading { color: var(--accent); margin: 0 0 1rem; }
+</style>

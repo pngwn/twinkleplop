@@ -1,0 +1,14 @@
+---
+import Counter from "../components/Counter.tsx";
+const props = { start: 3 };
+const color = "teal";
+const name = "box";
+---
+<Counter client:load {...props} />
+<Counter client:visible start={1} />
+<Counter client:media="(max-width: 40em)" />
+<div class:list={["card", { active: true }]} {name}></div>
+<a href=`/tags/${name}` title='single' data-x=bare>link</a>
+<style define:vars={{ color }}>
+  .card { color: var(--color); }
+</style>

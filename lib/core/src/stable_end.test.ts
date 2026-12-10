@@ -129,6 +129,66 @@ describe("a partial comment opener", () => {
   });
 });
 
+// a comment that needs its closer to be read as one, as an html-like
+// compiler reads `<!-- a` with no `>` after it as text
+const probed = compile<Grammar>({
+  name: "probed",
+  states: {
+    root: {
+      rules: [
+        { match: "<!", state: "markup_probe" },
+        { match: "<", token: "punctuation" },
+        { any: true, token: "text" },
+      ],
+    },
+    markup_probe: {
+      mode: "probe",
+      fallback: "unclosed",
+      rules: [{ match: ">", state: "markup" }],
+    },
+    unclosed: { rules: [{ any: true, token: "text", exit: true }] },
+    markup: {
+      rules: [
+        { match: "<!--", token: "comment", state: "comment", exit: true },
+        { match: "<!", token: "comment", state: "bogus", exit: true },
+      ],
+    },
+    comment: {
+      rules: [
+        { match: "-->", token: "comment", exit: true },
+        { any: true, token: "comment" },
+      ],
+    },
+    bogus: {
+      rules: [
+        { match: ">", token: "comment", exit: true },
+        { any: true, token: "comment" },
+      ],
+    },
+  },
+});
+
+describe("a comment opener behind a probe", () => {
+  const language = create_language(probed)({ annotation: { plugins: [hl] } });
+  const shown = (input: string) => visible_text(input, language(input, { open: true }));
+
+  test("is undecided while the probe waits for its closer", () => {
+    for (const input of ["alpha\n<", "alpha\n<!", "alpha\n<!-", "alpha\n<!--", "alpha\n<!-- "]) {
+      const result = language(input, { open: true });
+      expect(result.overlays?.undecided, input).toBe(6);
+      expect(result.stable_end, input).toBeLessThanOrEqual(6);
+      expect(shown(input), input).toBe("alpha\n");
+      expect(language(input).overlays, input).toBeUndefined();
+    }
+  });
+
+  test("words after the opener show as the text they are until the closer comes", () => {
+    expect(shown("alpha\n<!-- beta")).toBe("alpha\n<!-- beta");
+    expect(shown("alpha\n<!DOCTYPE")).toBe("alpha\n<!DOCTYPE");
+    expect(tokenize("alpha\n<!--", probed).comment_cut).toBeUndefined();
+  });
+});
+
 describe("held_tail", () => {
   const language = create_language(grammar)();
   const input = 'alpha = 1\nlet beta\ngamma = "x y z';

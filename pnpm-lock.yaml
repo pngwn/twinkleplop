@@ -39,6 +39,21 @@ importers:
         specifier: ^2.31.0
         version: 2.31.0(@types/node@20.19.17)
 
+  languages/astro:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+      '@twinkleplop/css':
+        specifier: workspace:*
+        version: link:../css
+      '@twinkleplop/json':
+        specifier: workspace:*
+        version: link:../json
+      '@twinkleplop/typescript':
+        specifier: workspace:*
+        version: link:../typescript
+
   languages/bash:
     dependencies:
       '@twinkleplop/core':
@@ -295,6 +310,9 @@ importers:
       '@twinkleplop/annotation':
         specifier: workspace:*
         version: link:../annotation
+      '@twinkleplop/astro':
+        specifier: workspace:*
+        version: link:../../languages/astro
       '@twinkleplop/bash':
         specifier: workspace:*
         version: link:../../languages/bash

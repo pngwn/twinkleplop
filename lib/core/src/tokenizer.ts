@@ -60,8 +60,16 @@ function is_identifier_char(char_code: number): boolean {
 // several microseconds to allocate. that was most of the fixed cost of a
 // call on short inputs, so the state stack is reused. a pool rather than one
 // shared stack keeps a nested call safe. every read is below stack_ptr, so
-// stale contents from an earlier call are never seen.
+// stale contents from an earlier call are never seen. a push past the end
+// doubles the stack, and only a stack of the first size goes back to the pool
+const STACK_SLOTS = 256;
 const stack_pool: Uint16Array[] = [];
+
+function grow_stack(stack: Uint16Array): Uint16Array {
+  const grown = new Uint16Array(stack.length * 2);
+  grown.set(stack);
+  return grown;
+}
 
 function scratch_token_buffer(slots: number): Uint32Array {
   if (slots <= scratch_tokens.length) return scratch_tokens;
@@ -88,6 +96,107 @@ function reach_of(grammar: CompiledGrammar): number {
   reach = longest + 1;
   open_reach.set(grammar, reach);
   return reach;
+}
+
+function is_probe(grammar: CompiledGrammar, state: number): boolean {
+  return grammar.probe_mask ? grammar.probe_mask[state] === 1 : grammar.probe_states.has(state);
+}
+
+// the states a probe resolves into, through chained probes. its fallback at
+// the end of the input is not one: that is how a missing closer reads
+const probe_exits = new WeakMap<CompiledGrammar, Map<number, number[]>>();
+
+function exits_of(grammar: CompiledGrammar, probe: number): number[] {
+  let cache = probe_exits.get(grammar);
+  if (cache === undefined) probe_exits.set(grammar, (cache = new Map()));
+  let exits = cache.get(probe);
+  if (exits !== undefined) return exits;
+  exits = [];
+  const seen = new Set([probe]);
+  const todo = [probe];
+  while (todo.length > 0) {
+    const state = todo.pop()!;
+    const targets = [grammar.fallback_transitions[state * 3]];
+    for (let rule = 0; rule < 256; rule++)
+      targets.push(grammar.transitions[(state * 256 + rule) * 3]);
+    for (const target of targets) {
+      if (target === 65535 || seen.has(target)) continue;
+      seen.add(target);
+      if (is_probe(grammar, target)) todo.push(target);
+      else exits.push(target);
+    }
+  }
+  cache.set(probe, exits);
+  return exits;
+}
+
+function has_word(input: string, from: number): boolean {
+  for (let i = from; i < input.length; i++) {
+    const c = input.charCodeAt(i);
+    if (
+      (c >= 48 && c <= 57) ||
+      (c >= 65 && c <= 90) ||
+      (c >= 97 && c <= 122) ||
+      c === 95 ||
+      c > 127
+    )
+      return true;
+  }
+  return false;
+}
+
+// whether a rule read at `pos` can still become a comment with no words in it
+// as more input arrives, seeing through a probe that waits for its closer
+function reads_bare_comment(
+  grammar: CompiledGrammar,
+  input: string,
+  pos: number,
+  state: number,
+  rule: number,
+  length: number,
+  comment_id: number,
+  depth: number,
+): boolean {
+  const base = (state * 256 + rule) * 3;
+  const token = grammar.transitions[base + 1];
+  if (token === comment_id) return !has_word(input, pos + length);
+  const target = grammar.transitions[base];
+  if (token !== 65535 || target === 65535 || depth > 3 || !is_probe(grammar, target)) return false;
+  for (const exit of exits_of(grammar, target)) {
+    if (opens_bare_comment(grammar, input, pos, exit, comment_id, depth + 1)) return true;
+  }
+  return false;
+}
+
+// whether the input from `pos` to its end, read in `state`, can still open a
+// comment with no words in it
+function opens_bare_comment(
+  grammar: CompiledGrammar,
+  input: string,
+  pos: number,
+  state: number,
+  comment_id: number,
+  depth: number,
+): boolean {
+  const char = input.charCodeAt(pos);
+  if (char > 127) return false;
+  const bucket = grammar.patterns_by_state[state]?.[char];
+  if (bucket) {
+    for (const pat of bucket) {
+      let i = 1;
+      while (i < pat.length && pos + i < input.length && input.charCodeAt(pos + i) === pat.codes[i])
+        i++;
+      if (i < pat.length && pos + i < input.length) continue;
+      if (
+        reads_bare_comment(grammar, input, pos, state, pat.rule_idx, pat.length, comment_id, depth)
+      )
+        return true;
+    }
+  }
+  const single = grammar.char_maps[state * 128 + char];
+  return (
+    single !== 65535 && reads_bare_comment(grammar, input, pos, state, single, 1, comment_id, depth)
+  );
 }
 
 export function tokenize(
@@ -117,7 +226,7 @@ export function tokenize(
   const tokens = introspector === null ? scratch_token_buffer(len * 3) : new Uint32Array(len * 3);
   let token_count = 0;
 
-  const state_stack = stack_pool.pop() ?? new Uint16Array(256);
+  let state_stack = stack_pool.pop() ?? new Uint16Array(STACK_SLOTS);
   let stack_ptr = 0;
   let current_state = 0;
 
@@ -166,9 +275,23 @@ export function tokenize(
     if (pos >= len) {
       if (probe_entry === null || !probe_states || !probe_states.has(current_state)) break;
       if (probe_entry.pos < late_probe_pos) late_probe_pos = probe_entry.pos;
+      if (
+        probe_entry.pos < comment_cut &&
+        opens_bare_comment(
+          compiled_grammar,
+          input,
+          probe_entry.pos,
+          probe_entry.state,
+          open_comment_id,
+          0,
+        )
+      ) {
+        comment_cut = probe_entry.pos;
+      }
       const fallback_state = probe_fallbacks?.get(current_state);
       if (fallback_state !== undefined) {
         pos = probe_entry.pos;
+        if (probe_entry.stack_ptr === state_stack.length) state_stack = grow_stack(state_stack);
         state_stack[probe_entry.stack_ptr] = probe_entry.state;
         stack_ptr = probe_entry.stack_ptr + 1;
         // INTROSPECTION_START
@@ -255,13 +378,24 @@ export function tokenize(
             const p_len = pat.length;
             if (pos + p_len > len) {
               // only reached in the last characters of the input
-              if (
-                pos < comment_cut &&
-                transitions[trans_base3 + pat.rule_idx * 3 + 1] === open_comment_id
-              ) {
+              if (pos < comment_cut) {
                 let i = 1;
                 while (pos + i < len && input.charCodeAt(pos + i) === pat.codes[i]) i++;
-                if (pos + i === len) comment_cut = pos;
+                if (
+                  pos + i === len &&
+                  reads_bare_comment(
+                    compiled_grammar,
+                    input,
+                    pos,
+                    current_state,
+                    pat.rule_idx,
+                    p_len,
+                    open_comment_id,
+                    0,
+                  )
+                ) {
+                  comment_cut = pos;
+                }
               }
               continue;
             }
@@ -551,6 +685,7 @@ export function tokenize(
         }
 
         if (stack_op === 1) {
+          if (stack_ptr === state_stack.length) state_stack = grow_stack(state_stack);
           state_stack[stack_ptr++] = current_state;
           const prev_state = current_state;
           current_state = transition;
@@ -663,6 +798,7 @@ export function tokenize(
           // if the successful transition was a push, we need to handle it
           if (stack_op === 1) {
             // push the saved entry state onto stack
+            if (stack_ptr === state_stack.length) state_stack = grow_stack(state_stack);
             state_stack[stack_ptr++] = probe_entry.state;
           }
 
@@ -879,6 +1015,7 @@ export function tokenize(
 
         // handle state transitions (same as ASCII path)
         if (stack_op === 1) {
+          if (stack_ptr === state_stack.length) state_stack = grow_stack(state_stack);
           state_stack[stack_ptr++] = current_state;
           const prev_state = current_state;
           current_state = transition;
@@ -981,7 +1118,10 @@ export function tokenize(
           // rewind to where the probe opened and keep the state it resolved to
           pos = probe_entry.pos;
           stack_ptr = probe_entry.stack_ptr;
-          if (stack_op === 1) state_stack[stack_ptr++] = probe_entry.state;
+          if (stack_op === 1) {
+            if (stack_ptr === state_stack.length) state_stack = grow_stack(state_stack);
+            state_stack[stack_ptr++] = probe_entry.state;
+          }
           // INTROSPECTION_START
           if (INTROSPECTION && introspector) {
             introspector.exit_probe_mode({
@@ -1135,6 +1275,7 @@ export function tokenize(
 
         // handle state transitions (same as ASCII path).
         if (stack_op === 1) {
+          if (stack_ptr === state_stack.length) state_stack = grow_stack(state_stack);
           state_stack[stack_ptr++] = current_state;
           const prev_state = current_state;
           current_state = transition;
@@ -1236,7 +1377,10 @@ export function tokenize(
           // rewind to where the probe opened and keep the state it resolved to
           pos = probe_entry.pos;
           stack_ptr = probe_entry.stack_ptr;
-          if (stack_op === 1) state_stack[stack_ptr++] = probe_entry.state;
+          if (stack_op === 1) {
+            if (stack_ptr === state_stack.length) state_stack = grow_stack(state_stack);
+            state_stack[stack_ptr++] = probe_entry.state;
+          }
           // INTROSPECTION_START
           if (INTROSPECTION && introspector) {
             introspector.exit_probe_mode({
@@ -1303,7 +1447,7 @@ export function tokenize(
   }
   // INTROSPECTION_END
 
-  stack_pool.push(state_stack);
+  if (state_stack.length === STACK_SLOTS) stack_pool.push(state_stack);
 
   // return token_types by reference. reclassifiers that mutate the array
   // (promote_by_text_set, interface_member_promoter, class_name_promoter,
