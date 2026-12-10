@@ -48,6 +48,7 @@ const md = language({
 		{ name: "rust", notes: "Lifetimes, attributes, generics disambiguation, macros." },
 		{ name: "shellsession", notes: "Terminal transcripts: prompts, prefixes and output. Embeds bash, joining continuation lines into one command." },
 		{ name: "sql", notes: "Case-insensitive keywords resolved in the reclassifier." },
+		{ name: "swift", notes: "Swift 5.9 and 6: contextual keywords (some, any, async, await, get, set, actor, nonisolated, ...) only where they act as one, string interpolation, multi-line and extended-delimiter strings, regex literals told apart from division, nested and doc comments, attributes, compiler directives and macros, generics told apart from comparisons, closure parameters. Names read by shape: calls and capitalized types." },
 		{ name: "svelte", notes: "Blocks, directives and expressions. Embeds css and javascript." },
 		{ name: "toml", notes: "Tables, array tables, datetimes." },
 		{ name: "tsx", notes: "TypeScript plus JSX. Reuses the typescript pipeline." },

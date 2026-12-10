@@ -244,6 +244,12 @@ importers:
         specifier: workspace:*
         version: link:../javascript
 
+  languages/swift:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+
   languages/toml:
     dependencies:
       '@twinkleplop/core':
@@ -370,6 +376,9 @@ importers:
       '@twinkleplop/svelte':
         specifier: workspace:*
         version: link:../../languages/svelte
+      '@twinkleplop/swift':
+        specifier: workspace:*
+        version: link:../../languages/swift
       '@twinkleplop/theme-atom-one':
         specifier: workspace:*
         version: link:../theme-atom-one
