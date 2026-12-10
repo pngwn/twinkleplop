@@ -44,6 +44,7 @@
     "@twinkleplop/mdsvex": "workspace:*",
     "@twinkleplop/powershell": "workspace:*",
     "@twinkleplop/python": "workspace:*",
+    "@twinkleplop/ruby": "workspace:*",
     "@twinkleplop/rust": "workspace:*",
     "@twinkleplop/shellsession": "workspace:*",
     "@twinkleplop/sql": "workspace:*",

@@ -111,6 +111,7 @@ const COMMENT_OPENERS: Record<string, string[]> = {
   jsonc: ["//", "/*"],
   mdsvex: ["<!--"],
   powershell: ["<#"],
+  ruby: ["=begin"],
   rust: ["//", "/*"],
   sql: ["--", "/*"],
   svelte: ["<!--"],

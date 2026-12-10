@@ -20,3 +20,22 @@ it("loads GraphQL and highlights both GraphQL Markdown fence names", async () =>
     expect(properties).toContain("name");
   }
 });
+
+it("loads Ruby and highlights both Ruby Markdown fence names", async () => {
+  expect(LANGUAGES).toContain("ruby");
+  const ruby = (await GRAMMAR_LOADERS.ruby()) as { tokenize: () => LanguageFn };
+  expect(ruby.tokenize()("x = <<~A\n  #{y}\nA\n").token_types).toContain("string");
+
+  const markdown = (await GRAMMAR_LOADERS.markdown()) as { tokenize: () => LanguageFn };
+  for (const fence of ["ruby", "rb"]) {
+    const source = `\`\`\`${fence}\ndef greet(name) = "hi #{name}"\n\`\`\``;
+    const result = markdown.tokenize()(source);
+    const functions = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      if (result.token_types[result.tokens[i]] === "function") {
+        functions.push(source.slice(result.tokens[i + 1], result.tokens[i + 2]));
+      }
+    }
+    expect(functions).toContain("greet");
+  }
+});

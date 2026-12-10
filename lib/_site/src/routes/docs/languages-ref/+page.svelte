@@ -45,6 +45,7 @@ const md = language({
 		{ name: "mdsvex", notes: "mdsvex@next documents (.svx, .pfm): Penguin-Flavoured Markdown with Svelte tags, blocks and expressions, directives and footnotes. Embeds yaml front matter, javascript and css, and the fence languages you pass in." },
 		{ name: "powershell", notes: "Scripts, modules and data files: variables, nested interpolation, here-strings, types, attributes and PowerShell 7 operators." },
 		{ name: "python", notes: "F-strings, soft keywords, decorators." },
+		{ name: "ruby", notes: "Ruby 3 (.rb; fences ruby, rb): heredocs with bodies read line by line, nested #{} interpolation, % literals with any delimiter, symbols and hash keys, regex or division told apart by the spacing around `/` (a local variable followed by ` /x` still reads as a regex), endless and operator methods, pattern matching." },
 		{ name: "rust", notes: "Lifetimes, attributes, generics disambiguation, macros." },
 		{ name: "shellsession", notes: "Terminal transcripts: prompts, prefixes and output. Embeds bash, joining continuation lines into one command." },
 		{ name: "sql", notes: "Case-insensitive keywords resolved in the reclassifier." },
