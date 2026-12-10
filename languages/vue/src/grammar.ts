@@ -18,7 +18,8 @@
 //     "postcss" fall back to CSS; "sass", "stylus" and any other lang read as
 //     plain text.
 //   - any other block (`<i18n>`, `<docs>`, ...): plain text up to its end tag.
-//   - comments, and text between blocks, which Vue ignores.
+//   - comments, and text between blocks, which Vue ignores. A `{{ }}` there
+//     still reads as an expression, as in a template.
 //
 // In a template:
 //   - tags, attributes, comments, `<!DOCTYPE>`-like declarations, CDATA.

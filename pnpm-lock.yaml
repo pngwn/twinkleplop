@@ -852,7 +852,7 @@ importers:
         version: link:../../languages/typescript
       twoslash:
         specifier: ^0.3.7
-        version: 0.3.7(typescript@6.0.3)
+        version: 0.3.7(typescript@5.8.3)
 
   lib/twoslash-svelte:
     dependencies:
