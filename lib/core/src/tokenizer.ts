@@ -98,6 +98,107 @@ function reach_of(grammar: CompiledGrammar): number {
   return reach;
 }
 
+function is_probe(grammar: CompiledGrammar, state: number): boolean {
+  return grammar.probe_mask ? grammar.probe_mask[state] === 1 : grammar.probe_states.has(state);
+}
+
+// the states a probe resolves into, through chained probes. its fallback at
+// the end of the input is not one: that is how a missing closer reads
+const probe_exits = new WeakMap<CompiledGrammar, Map<number, number[]>>();
+
+function exits_of(grammar: CompiledGrammar, probe: number): number[] {
+  let cache = probe_exits.get(grammar);
+  if (cache === undefined) probe_exits.set(grammar, (cache = new Map()));
+  let exits = cache.get(probe);
+  if (exits !== undefined) return exits;
+  exits = [];
+  const seen = new Set([probe]);
+  const todo = [probe];
+  while (todo.length > 0) {
+    const state = todo.pop()!;
+    const targets = [grammar.fallback_transitions[state * 3]];
+    for (let rule = 0; rule < 256; rule++)
+      targets.push(grammar.transitions[(state * 256 + rule) * 3]);
+    for (const target of targets) {
+      if (target === 65535 || seen.has(target)) continue;
+      seen.add(target);
+      if (is_probe(grammar, target)) todo.push(target);
+      else exits.push(target);
+    }
+  }
+  cache.set(probe, exits);
+  return exits;
+}
+
+function has_word(input: string, from: number): boolean {
+  for (let i = from; i < input.length; i++) {
+    const c = input.charCodeAt(i);
+    if (
+      (c >= 48 && c <= 57) ||
+      (c >= 65 && c <= 90) ||
+      (c >= 97 && c <= 122) ||
+      c === 95 ||
+      c > 127
+    )
+      return true;
+  }
+  return false;
+}
+
+// whether a rule read at `pos` can still become a comment with no words in it
+// as more input arrives, seeing through a probe that waits for its closer
+function reads_bare_comment(
+  grammar: CompiledGrammar,
+  input: string,
+  pos: number,
+  state: number,
+  rule: number,
+  length: number,
+  comment_id: number,
+  depth: number,
+): boolean {
+  const base = (state * 256 + rule) * 3;
+  const token = grammar.transitions[base + 1];
+  if (token === comment_id) return !has_word(input, pos + length);
+  const target = grammar.transitions[base];
+  if (token !== 65535 || target === 65535 || depth > 3 || !is_probe(grammar, target)) return false;
+  for (const exit of exits_of(grammar, target)) {
+    if (opens_bare_comment(grammar, input, pos, exit, comment_id, depth + 1)) return true;
+  }
+  return false;
+}
+
+// whether the input from `pos` to its end, read in `state`, can still open a
+// comment with no words in it
+function opens_bare_comment(
+  grammar: CompiledGrammar,
+  input: string,
+  pos: number,
+  state: number,
+  comment_id: number,
+  depth: number,
+): boolean {
+  const char = input.charCodeAt(pos);
+  if (char > 127) return false;
+  const bucket = grammar.patterns_by_state[state]?.[char];
+  if (bucket) {
+    for (const pat of bucket) {
+      let i = 1;
+      while (i < pat.length && pos + i < input.length && input.charCodeAt(pos + i) === pat.codes[i])
+        i++;
+      if (i < pat.length && pos + i < input.length) continue;
+      if (
+        reads_bare_comment(grammar, input, pos, state, pat.rule_idx, pat.length, comment_id, depth)
+      )
+        return true;
+    }
+  }
+  const single = grammar.char_maps[state * 128 + char];
+  return (
+    single !== 65535 && reads_bare_comment(grammar, input, pos, state, single, 1, comment_id, depth)
+  );
+}
+
 export function tokenize(
   input: string,
   compiled_grammar: CompiledGrammar,
@@ -174,6 +275,19 @@ export function tokenize(
     if (pos >= len) {
       if (probe_entry === null || !probe_states || !probe_states.has(current_state)) break;
       if (probe_entry.pos < late_probe_pos) late_probe_pos = probe_entry.pos;
+      if (
+        probe_entry.pos < comment_cut &&
+        opens_bare_comment(
+          compiled_grammar,
+          input,
+          probe_entry.pos,
+          probe_entry.state,
+          open_comment_id,
+          0,
+        )
+      ) {
+        comment_cut = probe_entry.pos;
+      }
       const fallback_state = probe_fallbacks?.get(current_state);
       if (fallback_state !== undefined) {
         pos = probe_entry.pos;
@@ -264,13 +378,24 @@ export function tokenize(
             const p_len = pat.length;
             if (pos + p_len > len) {
               // only reached in the last characters of the input
-              if (
-                pos < comment_cut &&
-                transitions[trans_base3 + pat.rule_idx * 3 + 1] === open_comment_id
-              ) {
+              if (pos < comment_cut) {
                 let i = 1;
                 while (pos + i < len && input.charCodeAt(pos + i) === pat.codes[i]) i++;
-                if (pos + i === len) comment_cut = pos;
+                if (
+                  pos + i === len &&
+                  reads_bare_comment(
+                    compiled_grammar,
+                    input,
+                    pos,
+                    current_state,
+                    pat.rule_idx,
+                    p_len,
+                    open_comment_id,
+                    0,
+                  )
+                ) {
+                  comment_cut = pos;
+                }
               }
               continue;
             }
