@@ -102,6 +102,7 @@ describe("stable_end holds through the always-on pipeline", () => {
 
 // multi-character comment openers outside embedded code
 const COMMENT_OPENERS: Record<string, string[]> = {
+  astro: ["<!--"],
   c: ["//", "/*"],
   cpp: ["//", "/*"],
   css: ["/*"],
