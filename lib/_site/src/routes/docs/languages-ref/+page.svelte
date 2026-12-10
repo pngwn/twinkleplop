@@ -52,6 +52,7 @@ const md = language({
 		{ name: "toml", notes: "Tables, array tables, datetimes." },
 		{ name: "tsx", notes: "TypeScript plus JSX. Reuses the typescript pipeline." },
 		{ name: "typescript", notes: "JavaScript plus types, interfaces, enums and generics." },
+		{ name: "vue", notes: "Vue single-file components (.vue; fence vue): template directives, shorthands, dynamic arguments, v-for and interpolations, read where Vue's compiler reads them. Embeds javascript, typescript and css by each block's lang." },
 		{ name: "whitespace", notes: "Grammar only. Exports no language or tokenize factory." },
 		{ name: "yaml", notes: "Block and flow collections, anchors, aliases, scalars." },
 	];

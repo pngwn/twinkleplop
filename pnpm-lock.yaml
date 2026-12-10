@@ -275,6 +275,21 @@ importers:
         specifier: ^5.8.3
         version: 5.8.3
 
+  languages/vue:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+      '@twinkleplop/css':
+        specifier: workspace:*
+        version: link:../css
+      '@twinkleplop/javascript':
+        specifier: workspace:*
+        version: link:../javascript
+      '@twinkleplop/typescript':
+        specifier: workspace:*
+        version: link:../typescript
+
   languages/whitespace:
     dependencies:
       '@twinkleplop/core':
@@ -409,6 +424,9 @@ importers:
       '@twinkleplop/typescript':
         specifier: workspace:*
         version: link:../../languages/typescript
+      '@twinkleplop/vue':
+        specifier: workspace:*
+        version: link:../../languages/vue
       '@twinkleplop/whitespace':
         specifier: workspace:*
         version: link:../../languages/whitespace

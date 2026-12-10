@@ -116,6 +116,7 @@ const COMMENT_OPENERS: Record<string, string[]> = {
   svelte: ["<!--"],
   tsx: ["//", "/*"],
   typescript: ["//", "/*"],
+  vue: ["<!--"],
 };
 
 const noop: AnnotationPlugin = { verbs: ["noop"], handle: () => ({}) };

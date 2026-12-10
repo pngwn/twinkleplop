@@ -61,6 +61,7 @@
     "@twinkleplop/twoslash": "workspace:*",
     "@twinkleplop/twoslash-svelte": "workspace:*",
     "@twinkleplop/typescript": "workspace:*",
+    "@twinkleplop/vue": "workspace:*",
     "@twinkleplop/whitespace": "workspace:*",
     "@twinkleplop/yaml": "workspace:*",
     "mdsvex": "1.0.0-next.0",
