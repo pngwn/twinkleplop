@@ -43,6 +43,7 @@ const md = language({
 		{ name: "jsonc", notes: "JSON with Comments: json plus // and /* */ comments, as in tsconfig and VS Code settings. Object keys promoted to property." },
 		{ name: "markdown", notes: "CommonMark constructs, front matter, fenced code containers. Embeds the languages you pass in fences and front matter." },
 		{ name: "mdsvex", notes: "mdsvex@next documents (.svx, .pfm): Penguin-Flavoured Markdown with Svelte tags, blocks and expressions, directives and footnotes. Embeds yaml front matter, javascript and css, and the fence languages you pass in." },
+		{ name: "mdx", notes: "MDX 2 and 3 documents (.mdx; fence mdx): markdown with JSX tags, {expressions} and import/export, read where @mdx-js/mdx reads them, with indented code, HTML and autolinks off. Embeds tsx for ESM and expressions, and js, jsx, ts, tsx and mdx fences plus the languages you pass in." },
 		{ name: "powershell", notes: "Scripts, modules and data files: variables, nested interpolation, here-strings, types, attributes and PowerShell 7 operators." },
 		{ name: "python", notes: "F-strings, soft keywords, decorators." },
 		{ name: "rust", notes: "Lifetimes, attributes, generics disambiguation, macros." },

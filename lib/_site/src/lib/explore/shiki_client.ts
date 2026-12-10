@@ -21,6 +21,7 @@ export const SHIKI_LANG_MAP: Record<string, string | null> = {
   jsonc: "jsonc",
   markdown: "markdown",
   mdsvex: null,
+  mdx: "mdx",
   toml: "toml",
   ini: "ini",
   powershell: "powershell",

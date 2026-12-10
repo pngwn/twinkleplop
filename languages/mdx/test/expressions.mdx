@@ -1,0 +1,21 @@
+{/* a comment, the MDX way */}
+
+Sum: {1 + 2}, string: {"}"}, template: {`a ${b} c`}.
+
+{
+  items.map((item) => (
+    <Row key={item.id}>{item.name}</Row>
+  ))
+}
+
+{{ object: "literal" }.object}
+
+Nested {a ? { b: { c: 1 } } : null} braces.
+
+{/*
+  a long comment
+
+  with a blank line inside
+*/}
+
+Escaped \{ brace and \< angle.
