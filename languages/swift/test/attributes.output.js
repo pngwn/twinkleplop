@@ -458,691 +458,691 @@ export const test = [
 	{
 		"type": "decorator",
 		"start": 339,
-		"end": 355,
-		"match": "@SwiftUI.Binding"
+		"end": 353,
+		"match": "@Views.Binding"
 	},
 	{
 		"type": "keyword",
-		"start": 356,
-		"end": 359,
+		"start": 354,
+		"end": 357,
 		"match": "var"
 	},
 	{
 		"type": "identifier",
-		"start": 360,
-		"end": 364,
+		"start": 358,
+		"end": 362,
 		"match": "flag"
 	},
 	{
 		"type": "punctuation",
-		"start": 364,
-		"end": 365,
+		"start": 362,
+		"end": 363,
 		"match": ":"
 	},
 	{
 		"type": "class_name",
-		"start": 366,
-		"end": 370,
+		"start": 364,
+		"end": 368,
 		"match": "Bool"
 	},
 	{
 		"type": "punctuation",
-		"start": 371,
-		"end": 372,
+		"start": 369,
+		"end": 370,
 		"match": "}"
 	},
 	{
 		"type": "keyword",
-		"start": 374,
-		"end": 377,
+		"start": 372,
+		"end": 375,
 		"match": "#if"
 	},
 	{
 		"type": "function",
-		"start": 378,
-		"end": 380,
+		"start": 376,
+		"end": 378,
 		"match": "os"
 	},
 	{
 		"type": "punctuation",
-		"start": 380,
-		"end": 381,
+		"start": 378,
+		"end": 379,
 		"match": "("
 	},
 	{
 		"type": "constant",
-		"start": 381,
-		"end": 384,
+		"start": 379,
+		"end": 382,
 		"match": "iOS"
 	},
 	{
 		"type": "punctuation",
-		"start": 384,
-		"end": 385,
+		"start": 382,
+		"end": 383,
 		"match": ")"
 	},
 	{
 		"type": "operator",
-		"start": 386,
-		"end": 388,
+		"start": 384,
+		"end": 386,
 		"match": "&&"
 	},
 	{
 		"type": "operator",
-		"start": 389,
-		"end": 390,
+		"start": 387,
+		"end": 388,
 		"match": "!"
 	},
 	{
 		"type": "function",
-		"start": 390,
-		"end": 407,
+		"start": 388,
+		"end": 405,
 		"match": "targetEnvironment"
 	},
 	{
 		"type": "punctuation",
-		"start": 407,
-		"end": 408,
+		"start": 405,
+		"end": 406,
 		"match": "("
 	},
 	{
 		"type": "constant",
-		"start": 408,
-		"end": 417,
+		"start": 406,
+		"end": 415,
 		"match": "simulator"
 	},
 	{
 		"type": "punctuation",
-		"start": 417,
-		"end": 418,
+		"start": 415,
+		"end": 416,
 		"match": ")"
 	},
 	{
 		"type": "operator",
-		"start": 419,
-		"end": 421,
+		"start": 417,
+		"end": 419,
 		"match": "||"
 	},
 	{
 		"type": "function",
-		"start": 422,
-		"end": 427,
+		"start": 420,
+		"end": 425,
 		"match": "swift"
 	},
 	{
 		"type": "punctuation",
-		"start": 427,
-		"end": 428,
+		"start": 425,
+		"end": 426,
 		"match": "("
 	},
 	{
 		"type": "operator",
-		"start": 428,
-		"end": 430,
+		"start": 426,
+		"end": 428,
 		"match": ">="
 	},
 	{
 		"type": "number",
-		"start": 430,
-		"end": 433,
+		"start": 428,
+		"end": 431,
 		"match": "5.9"
 	},
 	{
 		"type": "punctuation",
-		"start": 433,
-		"end": 434,
+		"start": 431,
+		"end": 432,
 		"match": ")"
 	},
 	{
 		"type": "keyword",
-		"start": 435,
-		"end": 438,
+		"start": 433,
+		"end": 436,
 		"match": "let"
 	},
 	{
 		"type": "identifier",
-		"start": 439,
-		"end": 447,
+		"start": 437,
+		"end": 445,
 		"match": "platform"
 	},
 	{
 		"type": "operator",
-		"start": 448,
-		"end": 449,
+		"start": 446,
+		"end": 447,
 		"match": "="
 	},
 	{
 		"type": "string",
-		"start": 450,
-		"end": 457,
+		"start": 448,
+		"end": 455,
 		"match": "\"phone\""
 	},
 	{
 		"type": "keyword",
-		"start": 458,
-		"end": 465,
+		"start": 456,
+		"end": 463,
 		"match": "#elseif"
 	},
 	{
 		"type": "function",
-		"start": 466,
-		"end": 475,
+		"start": 464,
+		"end": 473,
 		"match": "canImport"
 	},
 	{
 		"type": "punctuation",
-		"start": 475,
-		"end": 476,
+		"start": 473,
+		"end": 474,
 		"match": "("
 	},
 	{
 		"type": "constant",
-		"start": 476,
-		"end": 482,
-		"match": "AppKit"
+		"start": 474,
+		"end": 484,
+		"match": "DesktopKit"
 	},
 	{
 		"type": "punctuation",
-		"start": 482,
-		"end": 483,
+		"start": 484,
+		"end": 485,
 		"match": ")"
 	},
 	{
 		"type": "comment",
-		"start": 484,
-		"end": 494,
+		"start": 486,
+		"end": 496,
 		"match": "// desktop"
 	},
 	{
 		"type": "keyword",
-		"start": 495,
-		"end": 498,
+		"start": 497,
+		"end": 500,
 		"match": "let"
 	},
 	{
 		"type": "identifier",
-		"start": 499,
-		"end": 507,
+		"start": 501,
+		"end": 509,
 		"match": "platform"
 	},
 	{
 		"type": "operator",
-		"start": 508,
-		"end": 509,
+		"start": 510,
+		"end": 511,
 		"match": "="
 	},
 	{
 		"type": "string",
-		"start": 510,
-		"end": 516,
+		"start": 512,
+		"end": 518,
 		"match": "\"desk\""
 	},
 	{
 		"type": "keyword",
-		"start": 517,
-		"end": 522,
+		"start": 519,
+		"end": 524,
 		"match": "#else"
 	},
 	{
 		"type": "keyword",
-		"start": 523,
-		"end": 526,
+		"start": 525,
+		"end": 528,
 		"match": "let"
 	},
 	{
 		"type": "identifier",
-		"start": 527,
-		"end": 535,
+		"start": 529,
+		"end": 537,
 		"match": "platform"
 	},
 	{
 		"type": "operator",
-		"start": 536,
-		"end": 537,
+		"start": 538,
+		"end": 539,
 		"match": "="
 	},
 	{
 		"type": "string",
-		"start": 538,
-		"end": 545,
+		"start": 540,
+		"end": 547,
 		"match": "\"other\""
 	},
 	{
 		"type": "keyword",
-		"start": 546,
-		"end": 552,
+		"start": 548,
+		"end": 554,
 		"match": "#endif"
 	},
 	{
 		"type": "keyword",
-		"start": 554,
-		"end": 556,
+		"start": 556,
+		"end": 558,
 		"match": "if"
 	},
 	{
 		"type": "keyword",
-		"start": 557,
-		"end": 567,
+		"start": 559,
+		"end": 569,
 		"match": "#available"
 	},
 	{
 		"type": "punctuation",
-		"start": 567,
-		"end": 568,
+		"start": 569,
+		"end": 570,
 		"match": "("
 	},
 	{
 		"type": "keyword",
-		"start": 568,
-		"end": 571,
+		"start": 570,
+		"end": 573,
 		"match": "iOS"
 	},
 	{
 		"type": "number",
-		"start": 572,
-		"end": 574,
+		"start": 574,
+		"end": 576,
 		"match": "16"
 	},
 	{
 		"type": "punctuation",
-		"start": 574,
-		"end": 575,
+		"start": 576,
+		"end": 577,
 		"match": ","
 	},
 	{
 		"type": "operator",
-		"start": 576,
-		"end": 577,
+		"start": 578,
+		"end": 579,
 		"match": "*"
-	},
-	{
-		"type": "punctuation",
-		"start": 577,
-		"end": 578,
-		"match": ")"
 	},
 	{
 		"type": "punctuation",
 		"start": 579,
 		"end": 580,
+		"match": ")"
+	},
+	{
+		"type": "punctuation",
+		"start": 581,
+		"end": 582,
 		"match": "{"
 	},
 	{
 		"type": "function",
-		"start": 581,
-		"end": 587,
+		"start": 583,
+		"end": 589,
 		"match": "useNew"
 	},
 	{
 		"type": "punctuation",
-		"start": 587,
-		"end": 589,
+		"start": 589,
+		"end": 591,
 		"match": "()"
 	},
 	{
 		"type": "punctuation",
-		"start": 590,
-		"end": 591,
+		"start": 592,
+		"end": 593,
 		"match": "}"
 	},
 	{
 		"type": "keyword",
-		"start": 592,
-		"end": 596,
+		"start": 594,
+		"end": 598,
 		"match": "else"
 	},
 	{
 		"type": "keyword",
-		"start": 597,
-		"end": 599,
+		"start": 599,
+		"end": 601,
 		"match": "if"
 	},
 	{
 		"type": "keyword",
-		"start": 600,
-		"end": 612,
+		"start": 602,
+		"end": 614,
 		"match": "#unavailable"
 	},
 	{
 		"type": "punctuation",
-		"start": 612,
-		"end": 613,
+		"start": 614,
+		"end": 615,
 		"match": "("
 	},
 	{
 		"type": "keyword",
-		"start": 613,
-		"end": 618,
+		"start": 615,
+		"end": 620,
 		"match": "macOS"
 	},
 	{
 		"type": "number",
-		"start": 619,
-		"end": 621,
-		"match": "13"
-	},
-	{
-		"type": "punctuation",
 		"start": 621,
-		"end": 622,
-		"match": ")"
+		"end": 623,
+		"match": "13"
 	},
 	{
 		"type": "punctuation",
 		"start": 623,
 		"end": 624,
+		"match": ")"
+	},
+	{
+		"type": "punctuation",
+		"start": 625,
+		"end": 626,
 		"match": "{"
 	},
 	{
 		"type": "function",
-		"start": 625,
-		"end": 631,
+		"start": 627,
+		"end": 633,
 		"match": "useOld"
 	},
 	{
 		"type": "punctuation",
-		"start": 631,
-		"end": 633,
+		"start": 633,
+		"end": 635,
 		"match": "()"
 	},
 	{
 		"type": "punctuation",
-		"start": 634,
-		"end": 635,
+		"start": 636,
+		"end": 637,
 		"match": "}"
 	},
 	{
 		"type": "keyword",
-		"start": 636,
-		"end": 644,
+		"start": 638,
+		"end": 646,
 		"match": "#warning"
 	},
 	{
 		"type": "punctuation",
-		"start": 644,
-		"end": 645,
+		"start": 646,
+		"end": 647,
 		"match": "("
 	},
 	{
 		"type": "string",
-		"start": 645,
-		"end": 657,
+		"start": 647,
+		"end": 659,
 		"match": "\"check this\""
 	},
 	{
 		"type": "punctuation",
-		"start": 657,
-		"end": 658,
+		"start": 659,
+		"end": 660,
 		"match": ")"
 	},
 	{
 		"type": "keyword",
-		"start": 659,
-		"end": 662,
+		"start": 661,
+		"end": 664,
 		"match": "let"
 	},
 	{
 		"type": "identifier",
-		"start": 663,
-		"end": 666,
+		"start": 665,
+		"end": 668,
 		"match": "sel"
 	},
 	{
 		"type": "operator",
-		"start": 667,
-		"end": 668,
+		"start": 669,
+		"end": 670,
 		"match": "="
 	},
 	{
 		"type": "function",
-		"start": 669,
-		"end": 678,
+		"start": 671,
+		"end": 680,
 		"match": "#selector"
 	},
 	{
 		"type": "punctuation",
-		"start": 678,
-		"end": 679,
+		"start": 680,
+		"end": 681,
 		"match": "("
 	},
 	{
 		"type": "class_name",
-		"start": 679,
-		"end": 682,
+		"start": 681,
+		"end": 684,
 		"match": "App"
 	},
 	{
 		"type": "punctuation",
-		"start": 682,
-		"end": 683,
+		"start": 684,
+		"end": 685,
 		"match": "."
 	},
 	{
 		"type": "identifier",
-		"start": 683,
-		"end": 686,
+		"start": 685,
+		"end": 688,
 		"match": "run"
 	},
 	{
 		"type": "punctuation",
-		"start": 686,
-		"end": 687,
+		"start": 688,
+		"end": 689,
 		"match": ")"
 	},
 	{
 		"type": "keyword",
-		"start": 688,
-		"end": 691,
+		"start": 690,
+		"end": 693,
 		"match": "let"
 	},
 	{
 		"type": "punctuation",
-		"start": 692,
-		"end": 693,
+		"start": 694,
+		"end": 695,
 		"match": "("
 	},
 	{
 		"type": "identifier",
-		"start": 693,
-		"end": 699,
+		"start": 695,
+		"end": 701,
 		"match": "result"
 	},
 	{
 		"type": "punctuation",
-		"start": 699,
-		"end": 700,
+		"start": 701,
+		"end": 702,
 		"match": ","
 	},
 	{
 		"type": "identifier",
-		"start": 701,
-		"end": 705,
+		"start": 703,
+		"end": 707,
 		"match": "code"
 	},
 	{
 		"type": "punctuation",
-		"start": 705,
-		"end": 706,
+		"start": 707,
+		"end": 708,
 		"match": ")"
 	},
 	{
 		"type": "operator",
-		"start": 707,
-		"end": 708,
+		"start": 709,
+		"end": 710,
 		"match": "="
 	},
 	{
 		"type": "function",
-		"start": 709,
-		"end": 719,
+		"start": 711,
+		"end": 721,
 		"match": "#stringify"
 	},
 	{
 		"type": "punctuation",
-		"start": 719,
-		"end": 720,
+		"start": 721,
+		"end": 722,
 		"match": "("
 	},
 	{
 		"type": "number",
-		"start": 720,
-		"end": 721,
+		"start": 722,
+		"end": 723,
 		"match": "1"
 	},
 	{
 		"type": "operator",
-		"start": 722,
-		"end": 723,
+		"start": 724,
+		"end": 725,
 		"match": "+"
 	},
 	{
 		"type": "number",
-		"start": 724,
-		"end": 725,
+		"start": 726,
+		"end": 727,
 		"match": "2"
 	},
 	{
 		"type": "punctuation",
-		"start": 725,
-		"end": 726,
+		"start": 727,
+		"end": 728,
 		"match": ")"
 	},
 	{
 		"type": "function",
-		"start": 727,
-		"end": 735,
+		"start": 729,
+		"end": 737,
 		"match": "#Preview"
 	},
 	{
 		"type": "punctuation",
-		"start": 736,
-		"end": 737,
+		"start": 738,
+		"end": 739,
 		"match": "{"
 	},
 	{
 		"type": "class_name",
-		"start": 738,
-		"end": 742,
+		"start": 740,
+		"end": 744,
 		"match": "Text"
 	},
 	{
 		"type": "punctuation",
-		"start": 742,
-		"end": 743,
+		"start": 744,
+		"end": 745,
 		"match": "("
 	},
 	{
 		"type": "string",
-		"start": 743,
-		"end": 747,
+		"start": 745,
+		"end": 749,
 		"match": "\"hi\""
-	},
-	{
-		"type": "punctuation",
-		"start": 747,
-		"end": 748,
-		"match": ")"
 	},
 	{
 		"type": "punctuation",
 		"start": 749,
 		"end": 750,
+		"match": ")"
+	},
+	{
+		"type": "punctuation",
+		"start": 751,
+		"end": 752,
 		"match": "}"
 	},
 	{
 		"type": "keyword",
-		"start": 751,
-		"end": 754,
+		"start": 753,
+		"end": 756,
 		"match": "let"
 	},
 	{
 		"type": "identifier",
-		"start": 755,
-		"end": 759,
+		"start": 757,
+		"end": 761,
 		"match": "here"
 	},
 	{
 		"type": "operator",
-		"start": 760,
-		"end": 761,
+		"start": 762,
+		"end": 763,
 		"match": "="
 	},
 	{
 		"type": "function",
-		"start": 762,
-		"end": 767,
+		"start": 764,
+		"end": 769,
 		"match": "#file"
 	},
 	{
 		"type": "punctuation",
-		"start": 767,
-		"end": 768,
+		"start": 769,
+		"end": 770,
 		"match": ","
 	},
 	{
 		"type": "identifier",
-		"start": 769,
-		"end": 773,
+		"start": 771,
+		"end": 775,
 		"match": "line"
 	},
 	{
 		"type": "operator",
-		"start": 774,
-		"end": 775,
+		"start": 776,
+		"end": 777,
 		"match": "="
 	},
 	{
 		"type": "function",
-		"start": 776,
-		"end": 781,
+		"start": 778,
+		"end": 783,
 		"match": "#line"
 	},
 	{
 		"type": "keyword",
-		"start": 782,
-		"end": 788,
+		"start": 784,
+		"end": 790,
 		"match": "switch"
 	},
 	{
 		"type": "identifier",
-		"start": 789,
-		"end": 794,
+		"start": 791,
+		"end": 796,
 		"match": "event"
 	},
 	{
 		"type": "punctuation",
-		"start": 795,
-		"end": 796,
+		"start": 797,
+		"end": 798,
 		"match": "{"
 	},
 	{
 		"type": "decorator",
-		"start": 797,
-		"end": 805,
+		"start": 799,
+		"end": 807,
 		"match": "@unknown"
 	},
 	{
 		"type": "keyword",
-		"start": 806,
-		"end": 813,
+		"start": 808,
+		"end": 815,
 		"match": "default"
 	},
 	{
 		"type": "punctuation",
-		"start": 813,
-		"end": 814,
+		"start": 815,
+		"end": 816,
 		"match": ":"
 	},
 	{
 		"type": "keyword",
-		"start": 815,
-		"end": 820,
+		"start": 817,
+		"end": 822,
 		"match": "break"
 	},
 	{
 		"type": "punctuation",
-		"start": 821,
-		"end": 822,
+		"start": 823,
+		"end": 824,
 		"match": "}"
 	}
 ];

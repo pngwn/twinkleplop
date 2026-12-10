@@ -1,4 +1,4 @@
-import SwiftUI
+import Garden
 
 /// A plot of plants with a watering schedule.
 ///

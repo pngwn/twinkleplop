@@ -7,12 +7,12 @@ struct App {
     @objc(doThing:) dynamic func doThing(_ x: Int) {}
     @MainActor @Sendable func run() {}
     @Clamped(0...10) var level = 5
-    @SwiftUI.Binding var flag: Bool
+    @Views.Binding var flag: Bool
 }
 
 #if os(iOS) && !targetEnvironment(simulator) || swift(>=5.9)
 let platform = "phone"
-#elseif canImport(AppKit) // desktop
+#elseif canImport(DesktopKit) // desktop
 let platform = "desk"
 #else
 let platform = "other"
