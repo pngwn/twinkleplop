@@ -257,6 +257,28 @@ describe("unfinished input", () => {
     expect(raw("<script>a").at(-1)).toEqual(["raw_script", "a"]);
   });
 
+  // kept out of the fixture folder: a file that ends inside `{` on purpose
+  // nests one deeper with each copy, which the stack balance check reads as a leak
+  it("keeps a nested expression open to the end of a file", () => {
+    expect(raw("<ul>\n  {items.map((i) => <li class={i.c}>{i.name\n")).toEqual([
+      ["punctuation", "<"],
+      ["tag_name", "ul"],
+      ["punctuation", ">"],
+      ["expression", "{"],
+      ["raw_astro_expression", "items.map((i) => "],
+      ["punctuation", "<"],
+      ["tag_name", "li"],
+      ["attr_name", "class"],
+      ["operator", "="],
+      ["expression", "{"],
+      ["raw_astro_expression", "i.c"],
+      ["expression", "}"],
+      ["punctuation", ">"],
+      ["expression", "{"],
+      ["raw_astro_expression", "i.name\n"],
+    ]);
+  });
+
   it("reads an open tag or comment with no `>` after it as text, as the compiler does", () => {
     for (const src of ['<a b="c', "<!-- a", "<Foo client:load"]) {
       expect([src, raw(src)]).toEqual([src, []]);
