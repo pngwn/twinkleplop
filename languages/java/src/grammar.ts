@@ -33,8 +33,8 @@
 //     plain reading of the characters cannot tell.
 //   - Type argument lists nested more than eight deep, or holding a comment,
 //     read as operators.
-//   - Unicode escapes outside literals (`A` in a name) are not decoded,
-//     and a `"` inside a string is an escape, not its end.
+//   - Unicode escapes outside literals (`\u0041` in a name) are not decoded,
+//     and a `\u0022` inside a string is an escape, not its end.
 //   - A keyword followed by a non-ASCII letter (`intà`) reads as the keyword.
 //   - Capitalized enum constants (`Red`) read as class names, all-caps class
 //     names after anything but `new` or before a name (`URL.of`) as
