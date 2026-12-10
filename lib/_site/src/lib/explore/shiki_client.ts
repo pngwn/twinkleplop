@@ -19,6 +19,7 @@ export const SHIKI_LANG_MAP: Record<string, string | null> = {
   yaml: "yaml",
   json: "json",
   jsonc: "jsonc",
+  json5: "json5",
   markdown: "markdown",
   mdsvex: null,
   toml: "toml",

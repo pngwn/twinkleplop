@@ -39,6 +39,7 @@
     "@twinkleplop/ini": "workspace:*",
     "@twinkleplop/javascript": "workspace:*",
     "@twinkleplop/json": "workspace:*",
+    "@twinkleplop/json5": "workspace:*",
     "@twinkleplop/jsonc": "workspace:*",
     "@twinkleplop/markdown": "workspace:*",
     "@twinkleplop/mdsvex": "workspace:*",

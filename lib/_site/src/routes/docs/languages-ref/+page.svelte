@@ -40,6 +40,7 @@ const md = language({
 		{ name: "ini", notes: "One reading across php.ini, configparser, git config, systemd, .desktop and .editorconfig: inline comments, quoted git subsections, glob headers, indented continuation lines." },
 		{ name: "javascript", notes: "Regex-vs-division disambiguation, template literals, tagged-template embedding of html and css." },
 		{ name: "json", notes: "RFC 8259. No JSON5 extensions: no comments, trailing commas or single quotes." },
+		{ name: "json5", notes: "JSON5 (.json5; fence json5): comments, single quotes, unquoted keys, trailing commas, hex, Infinity and NaN. Object keys promoted to property." },
 		{ name: "jsonc", notes: "JSON with Comments: json plus // and /* */ comments, as in tsconfig and VS Code settings. Object keys promoted to property." },
 		{ name: "markdown", notes: "CommonMark constructs, front matter, fenced code containers. Embeds the languages you pass in fences and front matter." },
 		{ name: "mdsvex", notes: "mdsvex@next documents (.svx, .pfm): Penguin-Flavoured Markdown with Svelte tags, blocks and expressions, directives and footnotes. Embeds yaml front matter, javascript and css, and the fence languages you pass in." },
