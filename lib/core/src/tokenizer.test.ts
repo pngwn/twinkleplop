@@ -362,6 +362,34 @@ describe("tokenize - edge cases", () => {
     expect(token_count).toBe(200);
   });
 
+  test("returns to the right state after nesting deeper than 256", () => {
+    const grammar: Grammar = {
+      name: "test",
+      states: {
+        root: {
+          rules: [
+            { match: "(", token: "open", state: "nested" },
+            { match: "x", token: "outside" },
+          ],
+        },
+        nested: {
+          rules: [
+            { match: "(", token: "open", state: "nested" },
+            { match: ")", token: "close", exit: true },
+            { match: "x", token: "inside" },
+          ],
+        },
+      },
+    };
+    const compiled = compile(grammar);
+    for (const depth of [255, 256, 257, 300, 5000]) {
+      const input = "(".repeat(depth) + "x" + ")".repeat(depth - 1) + "x)x";
+      const tokens = get_tokens_with_values(tokenize(input, compiled), input);
+      const xs = tokens.filter((t) => t.value === "x").map((t) => t.type);
+      expect([depth, xs]).toEqual([depth, ["inside", "inside", "outside"]]);
+    }
+  });
+
   test("preserves token positions accurately", () => {
     const grammar: Grammar = {
       name: "test",
