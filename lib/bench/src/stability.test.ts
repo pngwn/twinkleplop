@@ -114,6 +114,7 @@ const COMMENT_OPENERS: Record<string, string[]> = {
   rust: ["//", "/*"],
   sql: ["--", "/*"],
   svelte: ["<!--"],
+  swift: ["//", "/*"],
   tsx: ["//", "/*"],
   typescript: ["//", "/*"],
 };
