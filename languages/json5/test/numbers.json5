@@ -1,0 +1,8 @@
+[
+  0, 7, 42, -3, +3,
+  1.25, .5, 5., -.75, +1.,
+  1e3, 2E-2, 6.02e+23, .1e1, 5.e-1,
+  0x0, 0xFF, 0Xab12, -0x7f, +0XC0FFEE,
+  Infinity, -Infinity, +Infinity, NaN, -NaN, +NaN,
+  0.0, -0, 0e0, 0x, 1e, .e1, 01,
+]

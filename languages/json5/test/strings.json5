@@ -1,0 +1,14 @@
+{
+  double: "she said \"hi\" and left",
+  single: 'it\'s a "quoted" word',
+  escapes: '\b \f \n \r \t \v \0 \\ \/ \a \%',
+  hex: "\x41\x7e \x4 \xZZ",
+  unicode: '\u00e9\u20AC \u12 \uD83D\uDE00',
+  continued: "one long line \
+that keeps going \
+and ends here",
+  empty: ['', ""],
+  mixed: '"nested" \'quotes\'',
+  separators: 'a line separator, a paragraph separator',
+  emoji: "café ☕ 日本語 😀",
+}

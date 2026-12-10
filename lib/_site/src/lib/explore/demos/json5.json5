@@ -1,0 +1,20 @@
+// a JSON5 config: comments, unquoted keys and trailing commas
+{
+  name: 'aurora-dashboard',
+  version: "3.1.0",
+  /* the port the dev server
+     listens on */
+  port: 0x1F90,
+  ratio: .75,
+  retries: +3,
+  timeout: 2.5e3,
+  limits: { min: -Infinity, max: Infinity, unset: NaN },
+  flags: [true, false, null,],
+  greeting: 'it\'s "fine" \u2014 really',
+  path: "C:\\Users\\me",
+  motto: "one long line \
+carried over",
+  caf\u00e9: 'unicode escapes work in keys',
+  日本: "and so do Unicode letters",
+  'quoted-key': 'still a key',
+}

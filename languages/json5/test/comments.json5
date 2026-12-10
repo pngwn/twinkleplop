@@ -1,0 +1,15 @@
+/**
+ * Comments go anywhere whitespace can.
+ */
+{
+  // a line comment
+  a: 1, // after a value
+  b: /* inside */ 2,
+  c: [/* empty */],
+  d: '// not a comment',
+  e: "/* not a comment */",
+  /* * stars ** inside *** */
+  f: 3 /**/,
+  // a trailing comma follows
+  g: 4,
+} // after the root
