@@ -104,6 +104,7 @@ describe("stable_end holds through the always-on pipeline", () => {
 const COMMENT_OPENERS: Record<string, string[]> = {
   c: ["//", "/*"],
   cpp: ["//", "/*"],
+  csharp: ["//", "/*"],
   css: ["/*"],
   go: ["//", "/*"],
   html: ["<!--"],

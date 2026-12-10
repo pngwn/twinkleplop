@@ -28,6 +28,7 @@ const md = language({
 		{ name: "bash", notes: "Variables, expansions, here-docs, builtins." },
 		{ name: "c", notes: "C23 syntax with selectable type, constant, function, parameter and member highlighting. The explore lab maps c and h fences to C." },
 		{ name: "cpp", notes: "C++23 syntax including raw strings, with selectable types, constants, functions, parameters, members and namespaces. Use cpp, c++ or cc fences for C++ headers." },
+		{ name: "csharp", notes: "C# 12: contextual keywords (var, async, await, get, set, init, record, required, when, with, nameof, query words, ...) only where they act as one, verbatim, interpolated and raw strings with any number of quotes or dollar signs, preprocessor directives, attributes, XML doc comments, generics told apart from comparisons, patterns and lambdas. Names read by shape: calls and capitalized types. Use csharp, cs or c# fences." },
 		{ name: "css", notes: "Selectors, at-rules, custom properties, units. Probe-based selector disambiguation." },
 		{ name: "diff", notes: "Unified, context and normal diff, plus git metadata. Combined diff at a basic level." },
 		{ name: "diff-basic", notes: "Minimal line-level overlay: +/- prefixes, ! changed, @@ hunk headers. Built to compose with another grammar, so file and git headers are deliberately omitted." },

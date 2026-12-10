@@ -27,6 +27,7 @@
     "@twinkleplop/c": "workspace:*",
     "@twinkleplop/core": "workspace:*",
     "@twinkleplop/cpp": "workspace:*",
+    "@twinkleplop/csharp": "workspace:*",
     "@twinkleplop/css": "workspace:*",
     "@twinkleplop/diff": "workspace:*",
     "@twinkleplop/diff-basic": "workspace:*",

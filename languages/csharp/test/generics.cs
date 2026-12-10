@@ -1,0 +1,19 @@
+List<int> numbers = new List<int>();
+Dictionary<string, List<(int Id, string Name)>> index = new();
+var empty = Array.Empty<string>();
+var parsed = int.TryParse(text, out var value) ? value : default;
+bool less = a < b;
+bool both = a < b && c > d;
+bool shifted = (x << 2) > (y >> 1);
+for (int i = 0; i < count; i++) { }
+var cast = (IList<int>)items;
+Type open = typeof(Dictionary<,>);
+Task<IEnumerable<int?>[]> pending = Load<int>(id);
+var check = a < b ? c : d;
+Func<int, int, bool> cmp = (p, q) => p < q;
+int Max<T>(T first, T second) where T : IComparable<T> => 0;
+var nested = Wrap<Wrap<Wrap<int>>>.Value;
+var arrays = new Foo<int[], string[,]>();
+Foo? maybe = null;
+Foo[] many = [];
+Foo?[] gaps = [];
