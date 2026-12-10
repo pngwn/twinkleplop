@@ -337,6 +337,63 @@ describe("code", () => {
     expect(type_at(src, "Array")).toBe("parameter");
   });
 
+  // [code, word in it]: the word is a name in any case
+  const NAMES_LIKE_KEYWORDS: [string, string][] = [
+    ["use App\\Enum\\Status;", "Enum"],
+    ["$x = Enum::A;", "Enum"],
+    ["function f(): Enum {}", "Enum"],
+    ["use App\\Http\\Resources\\Print;", "Print"],
+    ["Foo\\Default\\Bar::class;", "Default"],
+    ["namespace App\\Mixed;", "Mixed"],
+    ["use App\\Enum;", "Enum"],
+    ["Enum::from('a');", "Enum"],
+    ["function f(Enum $e) {}", "Enum"],
+    ["$a instanceof Enum;", "Enum"],
+    ["new \\List\\Item();", "List"],
+    ["use Mixed\\Foo;", "Mixed"],
+    ["namespace Enum;", "Enum"],
+    ["\\Exit\\run();", "Exit"],
+    ["class A extends Base implements Enum {}", "Enum"],
+    ["use Print;", "Print"],
+    ["$a = Print::X;", "Print"],
+  ];
+
+  it.each(NAMES_LIKE_KEYWORDS)("reads %s with its name %s as a name in any case", (code, word) => {
+    for (const spelling of [word, word.toLowerCase(), word.toUpperCase()]) {
+      const src = "<?php " + code.replace(word, spelling);
+      const type = type_at(src, spelling);
+      expect([src, type === "keyword" || type === "type"]).toEqual([src, false]);
+    }
+  });
+
+  // [code, word in it, its token]: the word keeps its meaning in any case
+  const KEYWORDS_LIKE_NAMES: [string, string, string][] = [
+    ["Static::f();", "Static", "keyword"],
+    ["Self::X;", "Self", "keyword"],
+    ["Parent::f();", "Parent", "keyword"],
+    ["use Function a\\b;", "Function", "keyword"],
+    ["use Const A\\B;", "Const", "keyword"],
+    ["Enum Suit: string {}", "Enum", "keyword"],
+    ["Namespace\\f();", "Namespace", "keyword"],
+    ["function f(): Mixed {}", "Mixed", "type"],
+    ["new Static;", "Static", "keyword"],
+    ["$a = Array(1);", "Array", "keyword"],
+    ["Echo $a;", "Echo", "keyword"],
+  ];
+
+  it.each(KEYWORDS_LIKE_NAMES)("reads %s with %s as a %s in any case", (code, word, token) => {
+    for (const spelling of [word, word.toLowerCase(), word.toUpperCase()]) {
+      const src = "<?php " + code.replace(word, spelling);
+      expect([src, type_at(src, spelling)]).toEqual([src, token]);
+    }
+  });
+
+  it("lowers only ascii letters to find a keyword", () => {
+    // U+212A KELVIN SIGN lowers to `k` outside ascii
+    const src = "<?php BREAK;";
+    expect(type_at(src, "BREA")).not.toBe("keyword");
+  });
+
   it("reads attributes, with names after each top-level comma", () => {
     const src = "<?php #[A, B\\C(d: [1, 2], e: f(1, 2)), G] function h() {}";
     expect(of_type(src, "decorator")).toEqual(["A", "B", "C", "G"]);
