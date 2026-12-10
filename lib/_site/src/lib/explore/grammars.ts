@@ -31,6 +31,7 @@ export const GRAMMAR_LOADERS: Record<string, () => Promise<unknown>> = {
   "diff-basic": () => import("@twinkleplop/diff-basic"),
   dotenv: () => import("@twinkleplop/dotenv"),
   dockerfile: () => import("@twinkleplop/dockerfile"),
+  vue: () => import("@twinkleplop/vue"),
 };
 
 export const LANGUAGES = Object.keys(GRAMMAR_LOADERS).sort();
@@ -53,6 +54,7 @@ const FENCE_LANGUAGES: Record<string, string> = {
   css: "css",
   html: "html",
   svelte: "svelte",
+  vue: "vue",
   svx: "mdsvex",
   mdsvex: "mdsvex",
   pfm: "mdsvex",
