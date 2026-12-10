@@ -199,6 +199,15 @@ importers:
         specifier: workspace:*
         version: link:../yaml
 
+  languages/php:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+      '@twinkleplop/html':
+        specifier: workspace:*
+        version: link:../html
+
   languages/powershell:
     dependencies:
       '@twinkleplop/core':

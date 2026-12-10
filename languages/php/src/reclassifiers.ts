@@ -1,0 +1,384 @@
+// PHP reclassifiers.
+//
+// Heredoc bodies. A body ends at the first line that holds, after spaces and
+// tabs, the opener's label and then no name character. The grammar cannot
+// compare a line with the label, so it guesses (see grammar.ts). This pass
+// finds the real end of each body. Where the guess was right it keeps the
+// grammar's tokens. Where it was wrong it reads the body on its own and the
+// code after the closing label again, as code at the top of a PHP block.
+//
+// The code after a body is read in windows that start small and double
+// until they hold what the pass needs, so the work stays linear in the input
+// however many heredocs there are. A token is kept from a window only when
+// it ends before the window's last line break, since the grammar decides
+// nothing about a line from text past its end.
+//
+// Names: a name right before `(` is a function, a name before `\` a
+// namespace, a name before `::` a class, a name before `:` after `(` or `,`
+// a named argument. After `namespace` every name is a namespace. Then
+// UPPER_CASE names are constants and PascalCase names classes.
+
+import { always, tag, tokenize } from "@twinkleplop/core";
+import type {
+  CompiledGrammar,
+  LanguagePipeline,
+  Reclassifier,
+  TokenizeResult,
+} from "@twinkleplop/core";
+import { compile } from "@twinkleplop/core/compile";
+import * as TOKENS from "@twinkleplop/core/tokens";
+import { reclassifiers as html_reclassifiers } from "@twinkleplop/html";
+import {
+  HEREDOC_CLOSE,
+  HEREDOC_OPEN,
+  heredoc_body_grammar,
+  nowdoc_body_grammar,
+} from "./grammar.js";
+
+const NEWLINE = 10;
+const RETURN = 13;
+const SPACE = 32;
+const TAB = 9;
+const QUOTE = 34;
+const APOSTROPHE = 39;
+const OPEN_PAREN = 40;
+const COLON = 58;
+const BACKSLASH = 92;
+const COMMA = 44;
+const SEMICOLON = 59;
+const OPEN_BRACE = 123;
+
+// the code after a body is read after this, as code at the top of a block
+const PREFIX = "<?php\n";
+// the first window read after a body
+const FIRST_WINDOW = 64;
+
+function is_name_char(c: number): boolean {
+  return (
+    (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95 || c >= 128
+  );
+}
+
+class TokenBuffer {
+  data = new Uint32Array(3 * 256);
+  length = 0;
+  push(type: number, start: number, end: number) {
+    if (this.length + 3 > this.data.length) {
+      const grown = new Uint32Array(this.data.length * 2);
+      grown.set(this.data);
+      this.data = grown;
+    }
+    this.data[this.length++] = type;
+    this.data[this.length++] = start;
+    this.data[this.length++] = end;
+  }
+}
+
+// the label of an opener's text and whether the body interpolates
+function parse_opener(text: string) {
+  let i = 3;
+  while (text.charCodeAt(i) === SPACE || text.charCodeAt(i) === TAB) i++;
+  const quote = text.charCodeAt(i);
+  if (quote === QUOTE || quote === APOSTROPHE) {
+    return { label: text.slice(i + 1, -1), raw: quote === APOSTROPHE };
+  }
+  return { label: text.slice(i), raw: false };
+}
+
+// where the body that starts at `from` ends: the start of its closing line,
+// and the closing label's start and end, or -1 when it runs to the end
+function find_close(input: string, from: number, label: string) {
+  const n = input.length;
+  let line = from;
+  while (line < n) {
+    let x = line;
+    while (x < n && (input.charCodeAt(x) === SPACE || input.charCodeAt(x) === TAB)) x++;
+    const end = x + label.length;
+    if (input.startsWith(label, x) && (end >= n || !is_name_char(input.charCodeAt(end)))) {
+      return { line, start: x, end };
+    }
+    // the next line, after \n, \r\n or \r
+    let k = x;
+    while (k < n) {
+      const c = input.charCodeAt(k);
+      if (c === NEWLINE) break;
+      if (c === RETURN) {
+        if (input.charCodeAt(k + 1) === NEWLINE) k++;
+        break;
+      }
+      k++;
+    }
+    line = k + 1;
+  }
+  return { line: n, start: -1, end: -1 };
+}
+
+// a read of the input: tokens from `start`, after PREFIX unless it is the
+// first read, kept up to `safe`
+interface Read {
+  tokens: Uint32Array;
+  shift: number;
+  skip: number;
+  safe: number;
+  start: number;
+  size: number;
+}
+
+export function create_heredoc_reader(grammar: CompiledGrammar): Reclassifier {
+  const types = grammar.token_types;
+  const open_id = types.indexOf(HEREDOC_OPEN);
+  const close_id = types.indexOf(HEREDOC_CLOSE);
+  const string_id = types.indexOf(TOKENS.string);
+  let body_grammars: [CompiledGrammar, Int32Array][] | null = null;
+
+  const body_reader = (raw: boolean) => {
+    body_grammars ??= [heredoc_body_grammar, nowdoc_body_grammar].map((g) => {
+      const compiled = compile(g);
+      return [
+        compiled,
+        Int32Array.from(compiled.token_types, (name) => {
+          const id = types.indexOf(name);
+          return id < 0 || id === open_id || id === close_id ? string_id : id;
+        }),
+      ];
+    });
+    return body_grammars[raw ? 1 : 0];
+  };
+
+  return (input: string, result: TokenizeResult): TokenizeResult => {
+    const base = result.tokens;
+    let first = 0;
+    while (first < base.length && base[first] !== open_id) first += 3;
+    if (first >= base.length) return result;
+
+    const n = input.length;
+    const out = new TokenBuffer();
+    for (let t = 0; t < first; t += 3) out.push(base[t], base[t + 1], base[t + 2]);
+
+    let read: Read = { tokens: base, shift: 0, skip: 0, safe: n, start: 0, size: n };
+    let t = first;
+
+    const window = (start: number, size: number): Read => {
+      const stop = Math.min(n, start + size);
+      const text = PREFIX + input.slice(start, stop);
+      let safe = n;
+      if (stop < n) {
+        safe = input.lastIndexOf("\n", stop - 1);
+        if (safe < start) safe = start;
+      }
+      const tokens = tokenize(text, grammar).tokens;
+      return { tokens, shift: start - PREFIX.length, skip: PREFIX.length, safe, start, size };
+    };
+    // the first token of `r` that starts at `at` or later, past its prefix
+    const seek = (r: Read, at: number) => {
+      let k = 0;
+      while (k < r.tokens.length && (r.tokens[k + 1] < r.skip || r.tokens[k + 1] + r.shift < at)) {
+        k += 3;
+      }
+      return k;
+    };
+    // read `read` again, twice as big, keeping the place at `at`
+    const grow = (at: number) => {
+      read = window(read.start, read.size * 2);
+      t = seek(read, at);
+    };
+    let at = base[first + 1];
+
+    for (;;) {
+      if (t >= read.tokens.length) {
+        if (read.safe >= n) break;
+        grow(at);
+        continue;
+      }
+      const type = read.tokens[t];
+      const a = read.tokens[t + 1] + read.shift;
+      const b = read.tokens[t + 2] + read.shift;
+      if (b > read.safe) {
+        grow(at);
+        continue;
+      }
+      if (type !== open_id) {
+        out.push(type === close_id ? string_id : type, a, b);
+        at = b;
+        t += 3;
+        continue;
+      }
+
+      // an opener: its body starts after the line break that ends it
+      const { label, raw } = parse_opener(input.slice(a, b));
+      let body = b + 1;
+      if (input.charCodeAt(b) === RETURN && input.charCodeAt(b + 1) === NEWLINE) body++;
+      const close = find_close(input, body, label);
+      // the grammar's closing line, after the body
+      let g = t + 3;
+      while (g < read.tokens.length && read.tokens[g] !== close_id && read.tokens[g] !== open_id) {
+        g += 3;
+      }
+      const g_start = g < read.tokens.length ? read.tokens[g + 1] + read.shift : -1;
+      if (g < read.tokens.length && read.tokens[g] === close_id && g_start > read.safe) {
+        grow(at);
+        continue;
+      }
+      if (close.start < 0 && read.safe < n && g >= read.tokens.length) {
+        grow(at);
+        continue;
+      }
+      let g_end = g_start;
+      while (
+        g < read.tokens.length &&
+        read.tokens[g] === close_id &&
+        read.tokens[g + 1] + read.shift === g_end
+      ) {
+        g_end = read.tokens[g + 2] + read.shift;
+        g += 3;
+      }
+      const agree =
+        g_start >= 0
+          ? g_start === close.start && g_end === close.end
+          : close.start < 0 && read.safe >= n;
+      out.push(string_id, a, b);
+      if (agree) {
+        t += 3;
+        at = b;
+        continue;
+      }
+
+      // the body on its own, then the code after it read again
+      if (b < body) out.push(string_id, b, body);
+      if (body < close.line) {
+        const [body_grammar, remap] = body_reader(raw);
+        const found = tokenize(input.slice(body, close.line), body_grammar).tokens;
+        for (let k = 0; k < found.length; k += 3) {
+          out.push(remap[found[k]], found[k + 1] + body, found[k + 2] + body);
+        }
+      }
+      if (close.start < 0) break;
+      if (close.line < close.start) out.push(string_id, close.line, close.start);
+      out.push(string_id, close.start, close.end);
+      at = close.end;
+      read = window(close.end, FIRST_WINDOW);
+      t = seek(read, at);
+    }
+
+    return { ...result, tokens: out.data.slice(0, out.length) };
+  };
+}
+
+// the names pass, see the comment at the top
+export function create_names(grammar: CompiledGrammar): Reclassifier {
+  const types = grammar.token_types;
+  const identifier_id = types.indexOf(TOKENS.identifier);
+  const property_id = types.indexOf(TOKENS.property);
+  const constant_id = types.indexOf(TOKENS.constant);
+  const keyword_id = types.indexOf(TOKENS.keyword);
+  const type_id = types.indexOf(TOKENS.type);
+  const punctuation_id = types.indexOf(TOKENS.punctuation);
+  const comment_id = types.indexOf(TOKENS.comment);
+  const function_id = types.indexOf(TOKENS["function"]);
+  const class_name_id = types.indexOf(TOKENS.class_name);
+
+  return (input: string, result: TokenizeResult): TokenizeResult => {
+    const tokens = result.tokens.slice();
+    let token_types = result.token_types;
+    const id_of = (name: string) => {
+      let id = token_types.indexOf(name);
+      if (id < 0) {
+        token_types = [...token_types, name];
+        id = token_types.length - 1;
+      }
+      return id;
+    };
+    const ids: Record<string, number> = {};
+    const to = (t: number, name: string) => {
+      tokens[t] = ids[name] ??= id_of(name);
+    };
+
+    // inside `namespace a\b` up to its `;` or `{`
+    let in_namespace = false;
+    // the last token that is not a comment
+    let previous = -1;
+    for (let t = 0; t < tokens.length; t += 3) {
+      const type = tokens[t];
+      if (type === comment_id) continue;
+      const end = tokens[t + 2];
+      const next = input.charCodeAt(end);
+      if (
+        (type === keyword_id || type === type_id) &&
+        next === COLON &&
+        input.charCodeAt(end + 1) !== COLON &&
+        is_argument_start(previous)
+      ) {
+        to(t, TOKENS.parameter);
+      } else if (type === keyword_id) {
+        if (end - tokens[t + 1] === 9 && input.startsWith("namespace", tokens[t + 1])) {
+          // `namespace\f()` is a relative name, not a declaration
+          in_namespace = next !== BACKSLASH;
+        }
+      } else if (in_namespace && type === punctuation_id) {
+        const c = input.charCodeAt(tokens[t + 1]);
+        if (c === SEMICOLON || c === OPEN_BRACE) in_namespace = false;
+      } else if ((type === function_id || type === class_name_id) && next === BACKSLASH) {
+        // `use function a\b;`, `new a\B`
+        to(t, TOKENS.namespace);
+      } else if (type === identifier_id || type === property_id || type === constant_id) {
+        if (next === OPEN_PAREN) to(t, TOKENS["function"]);
+        else if (type !== identifier_id) {
+          // a property or a constant after `::` keeps its kind
+        } else if (in_namespace || next === BACKSLASH) to(t, TOKENS.namespace);
+        else if (next === COLON && input.charCodeAt(end + 1) === COLON) to(t, TOKENS.class_name);
+        else if (next === COLON && is_argument_start(previous)) to(t, TOKENS.parameter);
+        else {
+          const text = input.slice(tokens[t + 1], end);
+          if (is_constant_name(text)) to(t, TOKENS.constant);
+          else if (is_class_name(text)) to(t, TOKENS.class_name);
+        }
+      }
+      previous = t;
+    }
+    return { ...result, tokens, token_types };
+
+    // the token before ends in `(` or `,`
+    function is_argument_start(t: number) {
+      if (t < 0 || tokens[t] !== punctuation_id) return false;
+      const c = input.charCodeAt(tokens[t + 2] - 1);
+      return c === OPEN_PAREN || c === COMMA;
+    }
+  };
+}
+
+// `MAX_SIZE`, `E_ALL`: upper case, at least two characters, a letter first
+function is_constant_name(text: string) {
+  if (text.length < 2) return false;
+  const first = text.charCodeAt(0);
+  if (first < 65 || first > 90) return false;
+  for (let i = 1; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (!((c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95)) return false;
+  }
+  return true;
+}
+
+// `Foo`, `FooBar`: an upper case letter, then a lower case letter somewhere
+function is_class_name(text: string) {
+  const first = text.charCodeAt(0);
+  if (first < 65 || first > 90) return false;
+  for (let i = 1; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c >= 97 && c <= 122) return true;
+  }
+  return false;
+}
+
+export function create_reclassifiers(grammar: CompiledGrammar): LanguagePipeline {
+  return [
+    always(create_heredoc_reader(grammar), "shape"),
+    tag(create_names(grammar), [
+      TOKENS["function"],
+      TOKENS.namespace,
+      TOKENS.class_name,
+      TOKENS.parameter,
+      TOKENS.constant,
+    ]),
+    ...html_reclassifiers,
+  ];
+}
