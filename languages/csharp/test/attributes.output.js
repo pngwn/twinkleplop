@@ -570,22 +570,22 @@ export const test = [
 		"match": "Generic"
 	},
 	{
-		"type": "decorator",
+		"type": "punctuation",
+		"start": 455,
+		"end": 456,
+		"match": "<"
+	},
+	{
+		"type": "keyword",
 		"start": 456,
 		"end": 459,
 		"match": "int"
 	},
 	{
-		"type": "operator",
-		"start": 459,
-		"end": 460,
-		"match": ">"
-	},
-	{
 		"type": "punctuation",
-		"start": 460,
+		"start": 459,
 		"end": 461,
-		"match": "]"
+		"match": ">]"
 	},
 	{
 		"type": "punctuation",

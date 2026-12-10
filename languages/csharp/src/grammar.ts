@@ -60,10 +60,11 @@
 // How `[` is read: at the start of a line or file, after `(` or `,`, or
 // after another attribute, a `[` followed by a capitalized name (or a
 // target such as `assembly:` and then one) and `(`, `]`, `,`, `.`, `<` or
-// `::` is a candidate. A look-ahead skips to its `]` (strings and four
-// levels of brackets inside) and accepts it as an attribute when a name,
-// `[`, `(`, `@`, `/` or a line end follows; `[Key] = 1` and `[A, B];` stay
-// brackets. Elsewhere it is a bracket.
+// `::` is a candidate. Type arguments after the name (`[A<List<int>>]`) are
+// read by the same look-ahead as other type arguments. A look-ahead skips to
+// its `]` (strings and four levels of brackets inside) and accepts it as an
+// attribute when a name, `[`, `(`, `@`, `/` or a line end follows;
+// `[Key] = 1` and `[A, B];` stay brackets. Elsewhere it is a bracket.
 //
 // Known limitations:
 //   - Past 256 open levels of the core state stack (interpolation holes,
@@ -77,6 +78,8 @@
 //   - A collection expression of capitalized names at the start of a line
 //     or after `(` or `,`, followed by a line end or a name (`M(a,\n[Foo,
 //     Bar]\n)`), reads as an attribute.
+//   - A `[` that starts a line right after an expression (`x = a[i]\n
+//     [Foo]`) reads as an attribute.
 //   - Inside an interpolation hole of a one-line `$"..."` string a line
 //     break ends the string (C# 11 allows holes over several lines).
 //   - `value` inside an interpolation hole of a setter reads as a name, and
@@ -729,6 +732,15 @@ function attribute_scans(): Record<string, GrammarState> {
   return states;
 }
 
+// what may follow an attribute's name, or the `>` of its type arguments
+const attr_name_end: GrammarRule[] = [
+  on("(", enter("attr_scan_1")),
+  on(",", enter("attr_scan_0")),
+  on("]", enter("attr_after")),
+  on(SPACE, enter("attr_probe_name_space")),
+  fallback(enter("plain_bracket")),
+];
+
 const attribute_states: Record<string, GrammarState> = {
   attr_probe: probe("attribute", [
     on(SPACE),
@@ -756,12 +768,11 @@ const attribute_states: Record<string, GrammarState> = {
   ]),
   attr_probe_name: probe("attribute", [
     on([...WORD, ".", "::"]),
-    on("(", enter("attr_scan_1")),
-    on([",", "<"], enter("attr_scan_0")),
-    on("]", enter("attr_after")),
-    on(SPACE, enter("attr_probe_name_space")),
-    fallback(enter("plain_bracket")),
+    on("<", enter("attr_ga_0")),
+    ...attr_name_end,
   ]),
+  // `[A<List<int>>(1)]`: type arguments, read as the reader reads them
+  ...generic_probes("attr_ga_", attr_name_end, "plain_bracket"),
   attr_probe_name_space: probe("attribute", [
     on(SPACE),
     on("(", enter("attr_scan_1")),
@@ -788,13 +799,18 @@ const attribute_states: Record<string, GrammarState> = {
       match("::", TOKENS.operator),
       match([":", ".", ","], TOKENS.punctuation),
       match(WORD_START, TOKENS.decorator, enter("attribute_name")),
-      on("<", enter("generic_open")),
       match("(", TOKENS.punctuation, enter("nest")),
       match("]", TOKENS.punctuation, leave()),
       fallback(leave()),
     ],
   },
-  attribute_name: { rules: [match([...WORD, "."], TOKENS.decorator), fallback(leave())] },
+  attribute_name: {
+    rules: [
+      match([...WORD, "."], TOKENS.decorator),
+      on("<", goto("generic_open")),
+      fallback(leave()),
+    ],
+  },
 };
 
 // ---------------------------------------------------------------------------
