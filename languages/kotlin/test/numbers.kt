@@ -1,0 +1,8 @@
+val ints = listOf(0, 7, 1_000_000, 0x1F, 0XFF_EC_DE, 0b1010, 0B1111_0000)
+val longs = listOf(1L, 0xFFL, 0b1L)
+val unsigned = listOf(1u, 2U, 3uL, 0xFFUL, 0b1u)
+val doubles = listOf(1.5, .5, 3.14e10, 1e-3, 2E+5, 1_000.000_1)
+val floats = listOf(1f, 1.5F, .5f, 1e3f)
+val member = 1.toString() + 2.5.toInt()
+val ranges = (1..10) + (0..<5) + (10 downTo 1 step 2)
+val shifts = 1 shl 4 or (8 ushr 1)

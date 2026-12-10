@@ -109,6 +109,7 @@ const COMMENT_OPENERS: Record<string, string[]> = {
   html: ["<!--"],
   javascript: ["//", "/*"],
   jsonc: ["//", "/*"],
+  kotlin: ["//", "/*"],
   mdsvex: ["<!--"],
   powershell: ["<#"],
   rust: ["//", "/*"],

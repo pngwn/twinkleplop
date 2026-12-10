@@ -34,6 +34,7 @@ export const SHIKI_LANG_MAP: Record<string, string | null> = {
   "diff-basic": null,
   dotenv: "dotenv",
   dockerfile: "dockerfile",
+  kotlin: "kotlin",
 };
 
 let highlighter_promise: Promise<Highlighter> | null = null;
