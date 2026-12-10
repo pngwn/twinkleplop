@@ -156,6 +156,12 @@ importers:
         specifier: workspace:*
         version: link:../../lib/core
 
+  languages/json5:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+
   languages/jsonc:
     dependencies:
       '@twinkleplop/core':

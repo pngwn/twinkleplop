@@ -1,0 +1,18 @@
+// a small release manifest
+{
+  name: 'lantern',
+  version: "2.4.0",
+  private: false,
+  license: null,
+
+  /* the tags show in the
+     package listing */
+  tags: ['lamp', "light", 'night-mode',],
+
+  build: {
+    target: 'es2019',
+    minify: true,
+    parallel: 4,
+    timeout: 3.5e3,
+  },
+}

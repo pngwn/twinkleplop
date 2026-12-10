@@ -1,0 +1,11 @@
+{
+  a: 'never closed,
+  b: "also open
+  c: -,
+  d: 0x,
+  e: tru
+  f: [1, 2,
+  g: \u00
+  h: { i: .
+  j: /* runs to the end
+  k: 5
