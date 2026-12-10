@@ -30,6 +30,7 @@
   },
   "scripts": {
     "test": "vitest",
+    "gen_test": "node generate-snapshots.js",
     "types": "node ../../build/dts.mjs"
   },
   "dependencies": {
