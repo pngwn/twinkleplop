@@ -12,6 +12,7 @@ export const SHIKI_LANG_MAP: Record<string, string | null> = {
   javascript: "javascript",
   html: "html",
   svelte: "svelte",
+  astro: "astro",
   rust: "rust",
   typescript: "typescript",
   tsx: "tsx",

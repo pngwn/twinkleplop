@@ -310,6 +310,9 @@ importers:
       '@twinkleplop/annotation':
         specifier: workspace:*
         version: link:../annotation
+      '@twinkleplop/astro':
+        specifier: workspace:*
+        version: link:../../languages/astro
       '@twinkleplop/bash':
         specifier: workspace:*
         version: link:../../languages/bash

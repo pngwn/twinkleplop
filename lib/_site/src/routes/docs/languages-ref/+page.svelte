@@ -25,6 +25,7 @@ const md = language({
 	type row = { name: string; notes: string };
 
 	const languages: row[] = [
+		{ name: "astro", notes: "Astro components (.astro; fence astro): frontmatter, tags, components, directives and nested expressions with markup inside. Embeds typescript in frontmatter, expressions and scripts, css in styles and json in JSON scripts." },
 		{ name: "bash", notes: "Variables, expansions, here-docs, builtins." },
 		{ name: "c", notes: "C23 syntax with selectable type, constant, function, parameter and member highlighting. The explore lab maps c and h fences to C." },
 		{ name: "cpp", notes: "C++23 syntax including raw strings, with selectable types, constants, functions, parameters, members and namespaces. Use cpp, c++ or cc fences for C++ headers." },
