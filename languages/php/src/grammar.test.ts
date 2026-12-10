@@ -288,9 +288,36 @@ describe("code", () => {
     expect(of_type(src, "type")).toEqual(["string", "int", "int", "string"]);
   });
 
-  it("keeps keywords in lower case and a few in upper case", () => {
-    expect(of_type("<?php if TRUE AND NULL Or IF", "keyword")).toEqual(["<?php", "if", "AND"]);
-    expect(of_type("<?php TRUE False true", "boolean")).toEqual(["TRUE", "False", "true"]);
+  it("reads keywords, types, booleans, null and magic constants in any case", () => {
+    const src = "<?php if TRUE AND NULL Or IF ECHO Function f() {} New Foo; Array(1); __Line__";
+    expect(of_type(src, "keyword")).toEqual([
+      "<?php",
+      "if",
+      "AND",
+      "Or",
+      "IF",
+      "ECHO",
+      "Function",
+      "New",
+      "Array",
+    ]);
+    expect(of_type("<?php TRUE False true tRuE", "boolean")).toEqual([
+      "TRUE",
+      "False",
+      "true",
+      "tRuE",
+    ]);
+    expect(of_type(src, "constant")).toEqual(["NULL", "__Line__"]);
+    expect(of_type("<?php function f(Int $a): VOID {}", "type")).toEqual(["Int", "VOID"]);
+    expect(of_type(src, "function")).toEqual(["f"]);
+    expect(of_type(src, "class_name")).toEqual(["Foo"]);
+  });
+
+  it("keeps a member or named argument spelled like a keyword in upper case", () => {
+    const src = "<?php $a->Echo; A::Print; f(Array: 1);";
+    expect(type_at(src, "Echo")).toBe("property");
+    expect(type_at(src, "Print")).toBe("constant");
+    expect(type_at(src, "Array")).toBe("parameter");
   });
 
   it("reads attributes, with names after each top-level comma", () => {

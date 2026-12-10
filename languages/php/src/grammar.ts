@@ -30,8 +30,11 @@
 //
 // Known limitations:
 //   - keywords are found in lower case, and `TRUE`, `FALSE`, `NULL`, `AND`,
-//     `OR`, `XOR` and `__HALT_COMPILER` also in upper case. Other spellings
-//     read as names.
+//     `OR`, `XOR` and `__HALT_COMPILER` also in upper case. A pass finds
+//     the other spellings (`ECHO`, `New`), but the grammar does not move on
+//     after them as after the lower case word: the name after `Function` or
+//     `Class` gets its color from the names pass, and `__Halt_Compiler`
+//     does not end the code.
 //   - `<?xml` and `<?` with no space after it are HTML text, as with
 //     `short_open_tag` off; `<? ` opens PHP.
 //   - a keyword right before `$` (`echo$a`) reads as a name.
@@ -220,6 +223,19 @@ const MAGIC = [
 ];
 const BOOLEANS = ["true", "false", "TRUE", "FALSE", "True", "False"];
 const NULLS = ["null", "NULL", "Null"];
+
+// every word PHP reads in any case, in lower case, and its token. The
+// grammar finds the lower case forms and the keyword case pass the others
+export const WORDS: ReadonlyMap<string, string> = new Map([
+  ...[...KEYWORDS, ...DECLARES, ...REFERS, "function", "yield", "__halt_compiler"].map(
+    (word): [string, string] => [word, TOKENS.keyword],
+  ),
+  ...TYPES.map((word): [string, string] => [word, TOKENS.type]),
+  ["true", TOKENS.boolean],
+  ["false", TOKENS.boolean],
+  ["null", TOKENS.constant],
+  ...MAGIC.map((word): [string, string] => [word.toLowerCase(), TOKENS.constant]),
+]);
 
 const OPERATORS = [
   "===",

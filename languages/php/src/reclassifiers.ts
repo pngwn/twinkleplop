@@ -20,6 +20,11 @@
 // its own PHP tokens. A script with no block in it is left to the HTML's
 // own embedding.
 //
+// Keyword case. PHP reads keywords, types, `true`, `false`, `null` and the
+// magic constants in any case. The grammar finds them in lower case (and a
+// few in upper case); this pass makes a name with an upper case letter in
+// it a keyword when it is one in lower case.
+//
 // Names: a name right before `(` is a function, a name before `\` a
 // namespace, a name before `::` a class, a name before `:` after `(` or `,`
 // a named argument. After `namespace` every name is a namespace. Then
@@ -39,6 +44,7 @@ import { compile } from "@twinkleplop/core/compile";
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { reclassifiers as html_reclassifiers } from "@twinkleplop/html";
 import {
+  WORDS,
   HEREDOC_CLOSE,
   HEREDOC_OPEN,
   heredoc_body_grammar,
@@ -410,6 +416,37 @@ export function create_block_embeds(grammar: CompiledGrammar): Reclassifier {
   };
 }
 
+// the keyword case pass, see the comment at the top
+const LONGEST_WORD = Math.max(...Array.from(WORDS.keys(), (word) => word.length));
+
+export function create_keyword_case(grammar: CompiledGrammar): Reclassifier {
+  const types = grammar.token_types;
+  const identifier_id = types.indexOf(TOKENS.identifier);
+  const ids = new Map(Array.from(new Set(WORDS.values()), (name) => [name, types.indexOf(name)]));
+
+  return (input: string, result: TokenizeResult): TokenizeResult => {
+    let tokens: Uint32Array | null = null;
+    const found = result.tokens;
+    for (let t = 0; t < found.length; t += 3) {
+      if (found[t] !== identifier_id) continue;
+      const start = found[t + 1];
+      const end = found[t + 2];
+      if (end - start > LONGEST_WORD) continue;
+      let upper = false;
+      for (let i = start; i < end && !upper; i++) {
+        const c = input.charCodeAt(i);
+        upper = c >= 65 && c <= 90;
+      }
+      if (!upper) continue;
+      const word = WORDS.get(input.slice(start, end).toLowerCase());
+      if (word === undefined) continue;
+      tokens ??= found.slice();
+      tokens[t] = ids.get(word)!;
+    }
+    return tokens === null ? result : { ...result, tokens };
+  };
+}
+
 // the names pass, see the comment at the top
 export function create_names(grammar: CompiledGrammar): Reclassifier {
   const types = grammar.token_types;
@@ -518,6 +555,7 @@ function is_class_name(text: string) {
 export function create_reclassifiers(grammar: CompiledGrammar): LanguagePipeline {
   return [
     always(create_heredoc_reader(grammar), "shape"),
+    always(create_keyword_case(grammar), "type_claim"),
     tag(create_names(grammar), [
       TOKENS["function"],
       TOKENS.namespace,
