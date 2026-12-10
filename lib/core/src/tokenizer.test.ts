@@ -390,6 +390,43 @@ describe("tokenize - edge cases", () => {
     }
   });
 
+  test("returns to the right state after probes push deeper than 256", () => {
+    // each `(` moves sideways into a probe, so every level of nesting is a
+    // push the probe makes as it resolves
+    const grammar: Grammar = {
+      name: "test",
+      states: {
+        root: {
+          rules: [
+            { match: "(", exit: true, state: "decide" },
+            { match: "x", token: "outside" },
+          ],
+        },
+        decide: {
+          mode: "probe",
+          rules: [{ match: ["(", "x"], state: "open" }],
+        },
+        open: {
+          rules: [{ match: "(", token: "open", exit: true, state: "nested" }],
+        },
+        nested: {
+          rules: [
+            { match: "(", exit: true, state: "decide" },
+            { match: ")", token: "close", exit: true },
+            { match: "x", token: "inside" },
+          ],
+        },
+      },
+    };
+    const compiled = compile(grammar);
+    for (const depth of [255, 256, 257, 300, 5000]) {
+      const input = "(".repeat(depth) + "x" + ")".repeat(depth - 1) + "x)x";
+      const tokens = get_tokens_with_values(tokenize(input, compiled), input);
+      const xs = tokens.filter((t) => t.value === "x").map((t) => t.type);
+      expect([depth, xs]).toEqual([depth, ["inside", "inside", "outside"]]);
+    }
+  });
+
   test("preserves token positions accurately", () => {
     const grammar: Grammar = {
       name: "test",
