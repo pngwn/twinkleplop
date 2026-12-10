@@ -22,8 +22,13 @@
 //
 // Keyword case. PHP reads keywords, types, `true`, `false`, `null` and the
 // magic constants in any case. The grammar finds them in lower case (and a
-// few in upper case); this pass makes a name with an upper case letter in
-// it a keyword when it is one in lower case.
+// few in upper case). When a word with an upper case letter is spelled like
+// one of them, this pass reads the input once more with A-Z lowered, and the
+// word takes the keyword's token only where the grammar gives it that token
+// in lower case: `Echo $a` holds a keyword, `App\Enum`, `->Print` and
+// `function f(): Enum` hold names. In any case, a word before `\` or `::`
+// is a name (`App\Default\Bar`, `Print::X`), but `namespace\f()`,
+// `static::`, `self::`, `parent::` and `::class::` keep their words.
 //
 // Names: a name right before `(` is a function, a name before `\` a
 // namespace, a name before `::` a class, a name before `:` after `(` or `,`
@@ -419,31 +424,79 @@ export function create_block_embeds(grammar: CompiledGrammar): Reclassifier {
 // the keyword case pass, see the comment at the top
 const LONGEST_WORD = Math.max(...Array.from(WORDS.keys(), (word) => word.length));
 
+// `text` with A-Z lowered and nothing else, as PHP lowers keywords
+function ascii_lower(text: string): string {
+  let out = "";
+  let last = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c >= 65 && c <= 90) {
+      out += text.slice(last, i) + String.fromCharCode(c + 32);
+      last = i + 1;
+    }
+  }
+  return last === 0 ? text : out + text.slice(last);
+}
+
 export function create_keyword_case(grammar: CompiledGrammar): Reclassifier {
+  const read_heredocs = create_heredoc_reader(grammar);
   const types = grammar.token_types;
   const identifier_id = types.indexOf(TOKENS.identifier);
-  const ids = new Map(Array.from(new Set(WORDS.values()), (name) => [name, types.indexOf(name)]));
+  // 1: a name, which may spell a word in another case; 2: a word
+  const kinds = new Uint8Array(types.length);
+  for (const name of [TOKENS.identifier, TOKENS.class_name]) kinds[types.indexOf(name)] = 1;
+  for (const name of [TOKENS.keyword, TOKENS.type, TOKENS.boolean]) kinds[types.indexOf(name)] = 2;
 
   return (input: string, result: TokenizeResult): TokenizeResult => {
-    let tokens: Uint32Array | null = null;
     const found = result.tokens;
+    let tokens: Uint32Array | null = null;
+    // the names spelled as a word of WORDS with an upper case letter
+    const candidates: number[] = [];
     for (let t = 0; t < found.length; t += 3) {
-      if (found[t] !== identifier_id) continue;
+      const kind = kinds[found[t]];
+      if (!kind) continue;
       const start = found[t + 1];
       const end = found[t + 2];
       if (end - start > LONGEST_WORD) continue;
+      const next = input.charCodeAt(end);
+      if (next === BACKSLASH || (next === COLON && input.charCodeAt(end + 1) === COLON)) {
+        if (is_name_part(ascii_lower(input.slice(start, end)), next === BACKSLASH)) {
+          if (kind === 2) (tokens ??= found.slice())[t] = identifier_id;
+          continue;
+        }
+      }
+      // the grammar reads `TRUE`, `NULL`, `AND` and the lower case words
+      if (kind === 2) continue;
       let upper = false;
       for (let i = start; i < end && !upper; i++) {
         const c = input.charCodeAt(i);
         upper = c >= 65 && c <= 90;
       }
-      if (!upper) continue;
-      const word = WORDS.get(input.slice(start, end).toLowerCase());
-      if (word === undefined) continue;
-      tokens ??= found.slice();
-      tokens[t] = ids.get(word)!;
+      if (upper && WORDS.has(ascii_lower(input.slice(start, end)))) candidates.push(t);
     }
-    return tokens === null ? result : { ...result, tokens };
+    if (candidates.length === 0) return tokens === null ? result : { ...result, tokens };
+
+    // the input in lower case, read once: a word takes the token the
+    // grammar gives its lower case spelling in the same place
+    const lower = ascii_lower(input);
+    const lowered = read_heredocs(lower, tokenize(lower, grammar));
+    const lower_tokens = lowered.tokens;
+    tokens ??= found.slice();
+    const ids = new Map<string, number>();
+    let q = 0;
+    for (const t of candidates) {
+      const start = found[t + 1];
+      const end = found[t + 2];
+      while (q < lower_tokens.length && lower_tokens[q + 1] < start) q += 3;
+      if (q >= lower_tokens.length) break;
+      if (lower_tokens[q + 1] !== start || lower_tokens[q + 2] !== end) continue;
+      const name = lowered.token_types[lower_tokens[q]];
+      if (name !== WORDS.get(lower.slice(start, end))) continue;
+      let id = ids.get(name);
+      if (id === undefined) ids.set(name, (id = result.token_types.indexOf(name)));
+      tokens[t] = id;
+    }
+    return { ...result, tokens };
   };
 }
 
@@ -528,6 +581,14 @@ export function create_names(grammar: CompiledGrammar): Reclassifier {
     }
   };
 }
+
+// a word before `\` or `::` is a name, but for `namespace\f()`,
+// `static::`, `self::`, `parent::` and `$a::class::$b`
+function is_name_part(word: string, before_backslash: boolean) {
+  if (!WORDS.has(word)) return false;
+  return before_backslash ? word !== "namespace" : !NOT_CLASSES.has(word);
+}
+const NOT_CLASSES: ReadonlySet<string> = new Set(["static", "self", "parent", "class"]);
 
 // `MAX_SIZE`, `E_ALL`: upper case, at least two characters, a letter first
 function is_constant_name(text: string) {

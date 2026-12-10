@@ -379,6 +379,7 @@ describe("code", () => {
     ["new Static;", "Static", "keyword"],
     ["$a = Array(1);", "Array", "keyword"],
     ["Echo $a;", "Echo", "keyword"],
+    ["$a::Class::$b;", "Class", "keyword"],
   ];
 
   it.each(KEYWORDS_LIKE_NAMES)("reads %s with %s as a %s in any case", (code, word, token) => {

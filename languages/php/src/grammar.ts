@@ -20,6 +20,9 @@
 //   - casts such as `(int)` and `( string )`
 //   - keywords, `fn`, `match`, `enum`, `readonly`, types, magic constants
 //   - `->`, `?->`, `::`, `::class`, named arguments, namespaces
+//   - a word after `\`, `namespace` or `use` is a name, as in
+//     `App\Enum\Print` (the names pass reads one before `\` or `::`);
+//     `enum` is a keyword only before a name
 //   - `__halt_compiler`: the text after it is plain
 //
 // Heredoc bodies: where a body ends depends on its opener's label, which the
@@ -190,8 +193,8 @@ const KEYWORDS = [
   "callable",
 ];
 const UPPER_KEYWORDS = ["AND", "OR", "XOR"];
-// a name follows these
-const DECLARES = ["class", "interface", "trait", "enum"];
+// a name follows these. `enum` only when a name follows it, see `enum_probe`
+const DECLARES = ["class", "interface", "trait"];
 const REFERS = ["new", "extends", "implements", "instanceof", "insteadof"];
 // `array` and `callable` are keywords to PHP's tokenizer, the rest names
 const TYPES = ["bool", "float", "int", "iterable", "mixed", "never", "object", "string", "void"];
@@ -227,7 +230,7 @@ const NULLS = ["null", "NULL", "Null"];
 // every word PHP reads in any case, in lower case, and its token. The
 // grammar finds the lower case forms and the keyword case pass the others
 export const WORDS: ReadonlyMap<string, string> = new Map([
-  ...[...KEYWORDS, ...DECLARES, ...REFERS, "function", "yield", "__halt_compiler"].map(
+  ...[...KEYWORDS, ...DECLARES, ...REFERS, "enum", "function", "yield", "__halt_compiler"].map(
     (word): [string, string] => [word, TOKENS.keyword],
   ),
   ...TYPES.map((word): [string, string] => [word, TOKENS.type]),
@@ -316,7 +319,11 @@ const CODE: GrammarRule[] = [
   match(["->", "?->"], TOKENS.operator, enter("after_arrow")),
   match("::", TOKENS.operator, enter("after_colons")),
   match(OPERATORS, TOKENS.operator),
-  match([")", "[", "]", "{", "}", ",", ";", "\\"], TOKENS.punctuation),
+  match([")", "[", "]", "{", "}", ",", ";"], TOKENS.punctuation),
+  match("\\", TOKENS.punctuation, enter("name_after_backslash")),
+  on("enum", enter("enum_probe")),
+  keyword(["namespace"], enter("namespace_name")),
+  keyword(["use"], enter("use_name")),
   keyword(["function"], enter("function_name")),
   keyword(["yield"], enter("after_yield")),
   keyword(DECLARES, enter("declared_name")),
@@ -324,7 +331,7 @@ const CODE: GrammarRule[] = [
   keyword(["__halt_compiler", "__HALT_COMPILER"], enter("halt")),
   keyword(BOOLEANS, {}, TOKENS.boolean),
   keyword(NULLS, {}, TOKENS.constant),
-  keyword(MAGIC, {}, TOKENS.constant),
+  keyword([...MAGIC, ...MAGIC.map((word) => word.toLowerCase())], {}, TOKENS.constant),
   keyword(TYPES, {}, TOKENS.type),
   keyword([...KEYWORDS, ...UPPER_KEYWORDS]),
   match(IDENT_START, TOKENS.identifier, enter("name")),
@@ -498,6 +505,37 @@ const states: Record<string, GrammarState> = {
       fallback(leave()),
     ],
   },
+  // a word after `\` is a name, whatever it spells. The names pass reads
+  // a word before `\` or `::`
+  name_after_backslash: {
+    rules: [match(IDENT_START, TOKENS.identifier, goto("name")), fallback(leave())],
+  },
+  name_part: { rules: [match(IDENT_START, TOKENS.identifier, goto("name"))] },
+  // `enum` is a keyword only before a name other than `extends` and
+  // `implements`, so `Enum::A` and `function f(): enum` hold a name
+  enum_probe: {
+    mode: "probe",
+    fallback: "name_part",
+    rules: [on(WS, goto("enum_probe_space")), fallback(enter("name_part"))],
+  },
+  enum_probe_space: {
+    mode: "probe",
+    fallback: "name_part",
+    rules: [
+      on(WS),
+      keyword(["extends", "implements"], enter("name_part")),
+      on(IDENT_START, enter("enum_keyword")),
+      fallback(enter("name_part")),
+    ],
+  },
+  enum_keyword: { rules: [keyword(["enum"], goto("declared_name"))] },
+  // `namespace a`, `use a`, `use function a`, `use const A`
+  namespace_name: after([match(IDENT_START, TOKENS.identifier, goto("name"))]),
+  use_name: after([
+    keyword(["function"], goto("function_name")),
+    keyword(["const"], leave()),
+    match(IDENT_START, TOKENS.identifier, goto("name")),
+  ]),
   // `yield from`
   after_yield: after([keyword(["from"], leave())]),
   after_arrow: after([match(IDENT_START, TOKENS.property, goto("property_rest"))]),
@@ -589,7 +627,7 @@ const states: Record<string, GrammarState> = {
         ["hex", HEX],
         ["binary", ["0", "1"]],
         ["octal", [..."01234567"]],
-      ] as const
+      ] satisfies [string, Parameters<typeof on>[0]][]
     ).map(([name, digits]): [string, GrammarState] => [
       `separator_${name}`,
       {
