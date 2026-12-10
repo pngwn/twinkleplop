@@ -41,6 +41,7 @@ const md = language({
 		{ name: "javascript", notes: "Regex-vs-division disambiguation, template literals, tagged-template embedding of html and css." },
 		{ name: "json", notes: "RFC 8259. No JSON5 extensions: no comments, trailing commas or single quotes." },
 		{ name: "jsonc", notes: "JSON with Comments: json plus // and /* */ comments, as in tsconfig and VS Code settings. Object keys promoted to property." },
+		{ name: "make", notes: "GNU make makefiles (Makefile, GNUmakefile, *.mk; fences make, makefile and mk): rules, pattern and double-colon rules, target-specific variables, all assignment operators, define blocks, conditionals, include, vpath, special targets, references, built-in functions and $$ escapes. Recipes read as text with make references highlighted, not as shell." },
 		{ name: "markdown", notes: "CommonMark constructs, front matter, fenced code containers. Embeds the languages you pass in fences and front matter." },
 		{ name: "mdsvex", notes: "mdsvex@next documents (.svx, .pfm): Penguin-Flavoured Markdown with Svelte tags, blocks and expressions, directives and footnotes. Embeds yaml front matter, javascript and css, and the fence languages you pass in." },
 		{ name: "powershell", notes: "Scripts, modules and data files: variables, nested interpolation, here-strings, types, attributes and PowerShell 7 operators." },

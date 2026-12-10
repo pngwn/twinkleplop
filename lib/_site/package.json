@@ -40,6 +40,7 @@
     "@twinkleplop/javascript": "workspace:*",
     "@twinkleplop/json": "workspace:*",
     "@twinkleplop/jsonc": "workspace:*",
+    "@twinkleplop/make": "workspace:*",
     "@twinkleplop/markdown": "workspace:*",
     "@twinkleplop/mdsvex": "workspace:*",
     "@twinkleplop/powershell": "workspace:*",
