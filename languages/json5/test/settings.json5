@@ -1,7 +1,7 @@
 // editor settings, kept by hand
 {
   editor: {
-    fontFamily: 'JetBrains Mono, Menlo, monospace',
+    fontFamily: 'monospace',
     fontSize: 13,
     lineHeight: 1.6,
     rulers: [80, 100,],
