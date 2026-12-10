@@ -138,6 +138,12 @@ importers:
         specifier: workspace:*
         version: link:../../lib/core
 
+  languages/java:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+
   languages/javascript:
     dependencies:
       '@twinkleplop/core':
@@ -337,6 +343,9 @@ importers:
       '@twinkleplop/ini':
         specifier: workspace:*
         version: link:../../languages/ini
+      '@twinkleplop/java':
+        specifier: workspace:*
+        version: link:../../languages/java
       '@twinkleplop/javascript':
         specifier: workspace:*
         version: link:../../languages/javascript
