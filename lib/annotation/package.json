@@ -42,6 +42,7 @@
   },
   "devDependencies": {
     "@twinkleplop/javascript": "workspace:*",
+    "parse5": "^7.3.0",
     "vitest": "^4.1.5"
   }
 }

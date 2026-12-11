@@ -73,6 +73,12 @@ describe("@twinkleplop/twoslash", () => {
     expect(html).toMatchSnapshot();
   });
 
+  it("writes the carriage return of a CRLF right before its line break", () => {
+    const html = highlight("const a = 1; // x\r\nconst b = a; /* y\r\n */\r\nb;\r\n");
+    expect(html).not.toMatch(/\r(?!\n)/);
+    expect(html.match(/\r\n/g)).toHaveLength(4);
+  });
+
   it("produces a well-formed <pre><code> wrapper", () => {
     const html = highlight(`const x = 1\n`);
     expect(html.startsWith(`<pre class="twinkleplop twoslash"><code>`)).toBe(true);

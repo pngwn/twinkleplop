@@ -1,6 +1,13 @@
 import type { RenderOptions, TokenizeResult, VisibleText } from "./types";
 import { build_line_starts } from "./annotation";
-import { hidden_width, indent_guide_size, union_pairs, whitespace_mode } from "./generator";
+import {
+  hidden_width,
+  indent_guide_size,
+  kept_cr,
+  line_emit_end,
+  union_pairs,
+  whitespace_mode,
+} from "./generator";
 import { hold_tail } from "./held_tail";
 import { resolve_overlays } from "./overlays";
 
@@ -31,8 +38,9 @@ function walk(
   options: RenderOptions,
   with_segments: boolean,
 ): VisibleText {
-  const ws_active =
-    whitespace_mode(options.whitespace) !== 0 || indent_guide_size(options.indent_guides) !== 0;
+  // the text does not depend on them, but bad values throw as they do in to_html
+  whitespace_mode(options.whitespace);
+  indent_guide_size(options.indent_guides);
   if (options.held_tail !== undefined && result.stable_end !== undefined) {
     ({ input, result } = hold_tail(input, result, options.held_tail));
   }
@@ -48,7 +56,7 @@ function walk(
     return { text: input, segments };
   }
 
-  // mirrors last_emit_byte_in_line and push_substituted in to_html_overlay
+  // mirrors last_emit_byte_in_line, close_line_at_newline and push_substituted in to_html_overlay
   const { skip_ranges, elided_lines } = overlays;
   const removed = overlays.removed_ranges ?? NO_REMOVED;
   const blanked = removed.length === 0 ? skip_ranges : union_pairs(skip_ranges, removed);
@@ -81,7 +89,7 @@ function walk(
     if (line <= elided_lines.length && elided_lines[line - 1] === 1) continue;
     const line_start = line_starts[line - 1];
     const line_end = line < line_count ? line_starts[line] - 1 : input.length;
-    const emit_end = emit_end_of_line(input, skip_ranges, line_start, line_end, ws_active);
+    const emit_end = line_emit_end(input, skip_ranges, line_start, line_end);
 
     let pos = line_start;
     let k = first_skip_ending_after(blanked, blanked_count, pos);
@@ -99,49 +107,12 @@ function walk(
       k++;
     }
     copy(pos, emit_end);
+    const cr = kept_cr(input, line_end);
+    if (cr !== -1) copy(cr, cr + 1);
     if (line < line_count) copy(line_end, line_end + 1);
   }
 
   return { text, segments: with_segments ? Uint32Array.from(segments) : NO_SEGMENTS };
-}
-
-// trailing whitespace and hidden bytes are dropped unless whitespace is shown
-// and none of the tail was hidden
-function emit_end_of_line(
-  input: string,
-  skip_ranges: Uint32Array,
-  line_start: number,
-  line_end: number,
-  ws_active: boolean,
-): number {
-  const skip_count = skip_ranges.length / 2;
-  let p = line_end - 1;
-  let tail_has_skip = false;
-  while (p >= line_start) {
-    const k = skip_containing(skip_ranges, skip_count, p);
-    if (k >= 0) {
-      tail_has_skip = true;
-      p = skip_ranges[k * 2] - 1;
-      continue;
-    }
-    const c = input.charCodeAt(p);
-    if (c !== 32 && c !== 9 && c !== 13) break;
-    p--;
-  }
-  return ws_active && !tail_has_skip ? line_end : p + 1;
-}
-
-function skip_containing(skip_ranges: Uint32Array, skip_count: number, pos: number): number {
-  if (skip_count === 0) return -1;
-  let lo = 0;
-  let hi = skip_count - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >>> 1;
-    if (skip_ranges[mid * 2] <= pos) lo = mid;
-    else hi = mid - 1;
-  }
-  if (skip_ranges[lo * 2] <= pos && pos < skip_ranges[lo * 2 + 1]) return lo;
-  return -1;
 }
 
 function first_skip_ending_after(

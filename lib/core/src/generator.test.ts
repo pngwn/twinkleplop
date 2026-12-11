@@ -1190,9 +1190,9 @@ describe("whitespace and indent guides", () => {
       expect(lines(html)).toEqual([`${ID("a")}${SP}${SP}`, SP + SP, `${SP}${SP}${ID("b")}`]);
     });
 
-    test("carriage returns are left bare and still end the line", () => {
+    test("the carriage return of a CRLF goes out bare with its line break", () => {
       const html = render_ws("a  \r\nb", { whitespace: "trailing" });
-      expect(lines(html)).toEqual([`${ID("a")}${SP}${SP}\r`, ID("b")]);
+      expect(html).toContain(`${ID("a")}${SP}${SP}</span>\r\n<span class="l">${ID("b")}`);
     });
 
     test("bare text between tokens is escaped as before", () => {
@@ -1326,9 +1326,9 @@ describe("whitespace and indent guides", () => {
       expect(html).toContain(`<span class="l mark">${IND(SP + SP)}${ID("a")}${SP}${SP}</span>`);
     });
 
-    test("trailing source whitespace is kept when it is being rendered", () => {
+    test("trailing source whitespace is kept whether or not it is being rendered", () => {
       const overlays = [{ line: 2, class: "mark" }];
-      expect(lines(render_ws("a  \nb", { overlays }))).toEqual([ID("a"), ID("b")]);
+      expect(lines(render_ws("a  \nb", { overlays }))).toEqual([`${ID("a")}  `, ID("b")]);
       expect(lines(render_ws("a  \nb", { overlays, whitespace: "leading" }))).toEqual([
         `${ID("a")}  `,
         ID("b"),
@@ -1342,6 +1342,15 @@ describe("whitespace and indent guides", () => {
     test("whitespace around a hidden marker goes with the marker", () => {
       const html = render_ws("a  // [!hl]  \nb", options, [hl]);
       expect(lines(html)).toEqual([ID("a"), ID("b")]);
+    });
+
+    test("the carriage return of a CRLF stays when a hidden marker takes the line's tail", () => {
+      const html = render_ws("a  // [!hl]  \r\nb  \r\n", options, [hl]);
+      expect(html.split("\r\n").map((l) => lines(l)[0])).toEqual([
+        ID("a"),
+        `${ID("b")}${SP}${SP}`,
+        "",
+      ]);
     });
 
     test("both structures agree", () => {

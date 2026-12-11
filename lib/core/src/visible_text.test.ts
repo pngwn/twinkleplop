@@ -115,10 +115,18 @@ describe("visible_text", () => {
     expect(visible_text(input, run(input), options)).toBe(input);
   });
 
-  test("shown whitespace keeps a trailing run unless something in it was hidden", () => {
+  test("a trailing run is kept unless something in it was hidden", () => {
     const input = "aa  \nbb cc  // [!hl]\ndd";
     expect(visible_text(input, run(input, true), { whitespace: "all" })).toBe("aa  \nbb cc\ndd");
-    expect(visible_text(input, run(input, true))).toBe("aa\nbb cc\ndd");
+    expect(visible_text(input, run(input, true))).toBe("aa  \nbb cc\ndd");
+  });
+
+  test("an overlay on one line leaves the trailing spaces of every line alone", () => {
+    const input = "aa;  \nbb; ";
+    for (const overlays of [[{ line: 2, class: "hl" }], [{ start: 0, end: 2, class: "w" }]]) {
+      expect(visible_text(input, run(input), { overlays })).toBe(input);
+      expect(rendered_text(input, run(input), { overlays })).toBe(input);
+    }
   });
 
   test("invalid whitespace options throw with or without overlays", () => {
@@ -131,11 +139,14 @@ describe("visible_text", () => {
     }
   });
 
-  test("crlf line endings become lf once a snippet has overlays", () => {
+  test("crlf line endings stay crlf once a snippet has markers", () => {
     const input = "a = 1;\r\nb = 2; // [!hl]\r\n";
     expect(visible_text(input, run(input))).toBe(input);
-    expect(visible_text(input, run(input, true))).toBe("a = 1;\nb = 2;\n");
-    expect(visible_text(input, run(input, true), { whitespace: "all" })).toBe("a = 1;\r\nb = 2;\n");
+    expect(visible_text(input, run(input, true))).toBe("a = 1;\r\nb = 2;\r\n");
+    expect(visible_text(input, run(input, true), { whitespace: "all" })).toBe(
+      "a = 1;\r\nb = 2;\r\n",
+    );
+    expect(rendered_text(input, run(input, true))).toBe("a = 1;\r\nb = 2;\r\n");
   });
 
   test("the result is never the tokenize result's own overlays mutated", () => {
@@ -208,10 +219,10 @@ describe("matches the renderer", () => {
 });
 
 describe("verbatim ranges", () => {
-  test("a verbatim range ending in whitespace is trimmed like the rest of the line", () => {
+  test("a verbatim range ending in whitespace keeps it like the rest of the line", () => {
     const input = "aa {x}  \nbb";
     const verbatim = { overlays: [{ start: 3, end: 8, verbatim: true as const }] };
-    expect(visible_text(input, run(input), verbatim)).toBe("aa {x}\nbb");
+    expect(visible_text(input, run(input), verbatim)).toBe(input);
     expect(visible_text(input, run(input), { ...verbatim, whitespace: "all" })).toBe(input);
   });
 
@@ -320,5 +331,18 @@ describe("visible_text_map", () => {
       expect(text).toBe(visible_text(input, result, options));
       check_segments(input, text, segments);
     }
+  });
+
+  test("the carriage return kept after a hidden tail maps to its source byte", () => {
+    const input = "aa  // [!hl]  \r\nbb // x [!hl] y  \r\ncc";
+    const { text, segments } = visible_text_map(input, run(input, true));
+    expect(text).toBe("aa\r\nbb // x y  \r\ncc");
+    check_segments(input, text, segments);
+    const cr = input.indexOf("\r");
+    let at = -1;
+    for (let i = 0; i < segments.length; i += 3) {
+      if (segments[i] <= cr && cr < segments[i + 1]) at = segments[i + 2] + cr - segments[i];
+    }
+    expect(at).toBe(2);
   });
 });

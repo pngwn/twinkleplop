@@ -197,9 +197,9 @@ describe("rendering", () => {
     expect(html).toContain('<span class="tok">{ b }</span>');
   });
 
-  test("trailing whitespace in the range is trimmed like the rest of the line", () => {
+  test("trailing whitespace in the range is kept like the rest of the line, the \\r goes with the break", () => {
     const html = render("foo {x}   \r\nbar", { overlays: [{ start: 4, end: 11, verbatim: true }] });
-    expect(html).toContain('<span class="tok">{x}</span></span>\n');
+    expect(html).toContain('<span class="tok">{x}   </span></span>\r\n');
   });
 
   test("trailing whitespace in the range is kept when whitespace renders", () => {
@@ -210,10 +210,11 @@ describe("rendering", () => {
     expect(html).toContain('<span class="tok">{x}  </span></span>\n');
   });
 
-  test("a range of only trailing whitespace renders nothing", () => {
+  test("a range of only trailing whitespace renders as is", () => {
     const html = render("foo   \nbar", { overlays: [{ start: 3, end: 6, verbatim: true }] });
-    expect(html).not.toContain('class="tok"');
-    expect(html).toContain('<span class="tok identifier">foo</span></span>\n');
+    expect(html).toContain(
+      '<span class="tok identifier">foo</span><span class="tok punctuation">   </span></span>\n',
+    );
   });
 
   test("the escape option leaves the range alone", () => {
