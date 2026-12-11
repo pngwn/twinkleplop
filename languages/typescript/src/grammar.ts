@@ -26,7 +26,18 @@
 //   - Mapped type modifiers (-readonly, +readonly, -?, +?) are not specially
 //     handled.
 
-import { ALNUM, LETTER, enter, fallback, goto, leave, match, on, to } from "@twinkleplop/core";
+import {
+  ALNUM,
+  LETTER,
+  enter,
+  fallback,
+  goto,
+  keyword,
+  leave,
+  match,
+  on,
+  to,
+} from "@twinkleplop/core";
 
 import { define_grammar } from "@twinkleplop/core/compile";
 import * as TOKENS from "@twinkleplop/core/tokens";
@@ -42,10 +53,18 @@ import {
   head_regex_allow_state,
   HEAD_BLOCK_OPEN,
   statement_state,
+  DECLARATION_STARTS,
+  decl_word_state,
+  class_head_states,
+  type_group_states,
+  return_type_states,
   DECLARATION_LEAD_KEYWORDS,
   TOP_ARROW,
   TOP_BRACE_CLOSE,
   TOP_BRACE_OPEN,
+  OBJECT_BRACE_OPEN,
+  EXPRESSION_CLASS,
+  SWITCH_CLAUSES,
   TOP_STATEMENT_END,
   js_common,
   member_access_entry,
@@ -104,6 +123,12 @@ const ALL_KEYWORDS = [...KEYWORDS, ...TS_KEYWORDS];
 
 // words that may lead a declaration, or be names
 const TS_DECLARATION_LEAD_KEYWORDS = [...DECLARATION_LEAD_KEYWORDS, "declare", "abstract"];
+// an interface or enum body reads as a class body does, a namespace body as a block
+const TS_DECLARATION_STARTS = [
+  ...DECLARATION_STARTS,
+  keyword(["interface", "enum"], goto("decl_class")),
+  keyword(["namespace", "module"], goto("decl_namespace")),
+];
 
 // ---------------------------------------------------------------------------
 // parameterized rule factories (extended for TypeScript)
@@ -155,8 +180,13 @@ const ts_tmpl_division_rules = [
 ];
 
 // stay as in the javascript js_regex_allow_rules
-const ts_regex_allow_rules = (stay: "regex_allow" | null) => [
+const ts_regex_allow_rules = (
+  stay: "regex_allow" | null,
+  probe: "identifier_probe" | "statement_probe" = "identifier_probe",
+) => [
   literal_value("division"),
+  EXPRESSION_CLASS,
+  ...SWITCH_CLAUSES,
   ...js_common,
   ts_operators(stay),
   ...ts_keywords_literals(stay, "division", "control_head", undefined, "statement"),
@@ -171,8 +201,8 @@ const ts_regex_allow_rules = (stay: "regex_allow" | null) => [
 
   // punctuation. `:` is a separator (type annotation, ternary,
   // property key, label) — emitted as punctuation, not operator. A `{`
-  // here opens an object, so division pushes it
-  on("{", goto("division")),
+  // here opens an object
+  OBJECT_BRACE_OPEN,
   match(["(", "["], TOKENS.punctuation, to(stay)),
   match([")", "]"], TOKENS.punctuation, goto("division")),
   TOP_BRACE_CLOSE,
@@ -181,7 +211,7 @@ const ts_regex_allow_rules = (stay: "regex_allow" | null) => [
   match([",", ":"], TOKENS.punctuation, to(stay)),
 
   // identifiers
-  on(NAME_START, goto("identifier_probe")),
+  on(NAME_START, goto(probe)),
 ];
 
 export default define_grammar({
@@ -190,6 +220,21 @@ export default define_grammar({
   states: {
     // inherit all JS states unchanged
     ...js_grammar.states,
+    // `namespace in x` and `module as m` use the word as a name
+    ...class_head_states("decl_namespace", "statement", "decl_body", [
+      keyword(["in", "instanceof", "as", "satisfies"], goto("regex_allow")),
+    ]),
+    ...type_group_states(
+      "type_params",
+      "<",
+      ">",
+      ts_keywords_literals(null, null),
+      TOKENS.operator,
+    ),
+    ...return_type_states(
+      ts_keywords_literals(null, null),
+      ts_keywords_literals("decl_return_type_after", "decl_return_type_after"),
+    ),
 
     // ---------------------------------------------------------------------
     // decorator — continuation after `@`. consumes identifier chars and
@@ -248,7 +293,12 @@ export default define_grammar({
     // starts; `/` starts a regex here
     // override: TS keywords + built-in types + decorator
     // ---------------------------------------------------------------------
-    statement: statement_state(ts_regex_allow_rules("regex_allow"), TS_DECLARATION_LEAD_KEYWORDS),
+    statement: statement_state(
+      ts_regex_allow_rules("regex_allow", "statement_probe"),
+      TS_DECLARATION_LEAD_KEYWORDS,
+      TS_DECLARATION_STARTS,
+    ),
+    decl_word: decl_word_state(TS_DECLARATION_STARTS),
     regex_allow: { rules: ts_regex_allow_rules(null) },
 
     // ---------------------------------------------------------------------
@@ -261,6 +311,10 @@ export default define_grammar({
         non_null_assertion(null),
         TOP_ARROW,
         ...operators_after_value("regex_allow", null),
+        ...SWITCH_CLAUSES,
+        // a class after a value starts a statement, as after a line break.
+        // `function` may follow `async`, which reads as a value
+        keyword(["class"], goto("decl_class")),
         ...ts_keywords_literals("regex_allow", null, "control_head", undefined, "statement"),
 
         // decorator: `@` sigil enters a dedicated state that extends the

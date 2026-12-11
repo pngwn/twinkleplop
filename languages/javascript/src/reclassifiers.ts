@@ -497,6 +497,34 @@ const at_member_start = (input: string, tokens: Uint32Array, ids: LineIds, i: nu
   return t === ids.decorator;
 };
 
+// a word that declares the name after it, when that name is a keyword
+// operator: `enum as {}`, `type as = A`, `namespace as {}`, `let as = 1`,
+// `for (let in x)`. `enum` and `interface` are reserved, so never a name
+const declares_before = (
+  input: string,
+  tokens: Uint32Array,
+  ids: LineIds,
+  word: string,
+  i: number,
+  j: number,
+): boolean => {
+  if (word === "enum" || word === "interface") return true;
+  let k = j + 1;
+  while (k < tokens.length / 3 && tokens[k * 3] === ids.comment) k++;
+  const next = k < tokens.length / 3 ? input.charAt(tokens[k * 3 + 1]) : "";
+  if (word === "type") return next === "=" || next === "<";
+  if (word === "namespace" || word === "module") return next === "{" || next === ".";
+  if (word !== "let") return false;
+  if (next === "" || "=;,:".includes(next)) return true;
+  const p = prev_non_comment(tokens, ids.comment, i);
+  if (p < 0 || tokens[p * 3] !== ids.punctuation || input.charAt(tokens[p * 3 + 2] - 1) !== "(")
+    return false;
+  const q = prev_non_comment(tokens, ids.comment, p);
+  if (q < 0 || tokens[q * 3] !== ids.keyword) return false;
+  const kw = input.slice(tokens[q * 3 + 1], tokens[q * 3 + 2]);
+  return kw === "for" || kw === "await";
+};
+
 function contextual_names(input: string, result: TokenizeResult): TokenizeResult {
   const { tokens, token_types } = result;
   const keyword_id = token_types.indexOf("keyword");
@@ -552,9 +580,10 @@ function contextual_names(input: string, result: TokenizeResult): TokenizeResult
       // or `for (const type of xs)`, unless a member or declaration starts at
       // it: `get in() {}`, `type as = A`
       if (t === keyword_id) {
-        if (KEYWORD_OPERATORS.has(word.word) || word.word === "let") continue;
+        if (KEYWORD_OPERATORS.has(word.word)) continue;
         if (!KEYWORD_OPERATORS.has(input.slice(s, tokens[j * 3 + 2]))) continue;
         if (at_member_start(input, tokens, ids, i)) continue;
+        if (declares_before(input, tokens, ids, word.word, i, j)) continue;
       } else {
         if (t !== punctuation_id && t !== operator_id) continue;
         const c = input.charAt(s);

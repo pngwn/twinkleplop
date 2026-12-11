@@ -442,6 +442,13 @@ export const member_access_entry = (state: string) => [
 // Inside the braces reading starts over in `statement`
 export const TOP_BRACE_OPEN = match("{", TOKENS.punctuation, enter("statement"));
 export const TOP_BRACE_CLOSE = match("}", TOKENS.punctuation, leave());
+// a `{` where an expression starts opens an object, and a class body is read
+// as one: what is inside starts as an expression does, and a `/` after the
+// `}` divides, or after a class declaration's `}` opens a regex
+export const OBJECT_BRACE_OPEN = on("{", goto("object_brace"));
+export const object_brace_state = (after: string) => ({
+  rules: [match("{", TOKENS.punctuation, enter("regex_allow")), fallback(goto(after))],
+});
 // a statement starts after `;`. After `=>` comes a block or an expression
 export const TOP_STATEMENT_END = match(";", TOKENS.punctuation, goto("statement"));
 export const TOP_ARROW = match("=>", TOKENS.operator, goto("arrow_body"));
@@ -454,21 +461,205 @@ export const START_STATE = { rules: [fallback(goto("statement"))] };
 export const statement_state = (
   regex_allow_rules: object[],
   lead_words: string[] = DECLARATION_LEAD_KEYWORDS,
+  declarations: object[] = DECLARATION_STARTS,
 ) => ({
   rules: [
     keyword(["export"], {}),
     keyword(["default"], goto("decl_default")),
     keyword(lead_words, goto("decl_word")),
-    ...DECLARATION_STARTS,
+    ...declarations,
     TOP_BRACE_OPEN,
     ...regex_allow_rules,
   ],
 });
 export const DECLARATION_LEAD_KEYWORDS = ["async"];
-const DECLARATION_STARTS = [
+export const DECLARATION_STARTS = [
   keyword(["function"], goto("decl_function")),
   keyword(["class"], goto("decl_class")),
 ];
+// after a word that may lead a declaration or be a name, as `async`
+export const decl_word_state = (declarations: object[] = DECLARATION_STARTS) => ({
+  rules: [...js_comments, ...js_whitespace, ...declarations, fallback(goto("division"))],
+});
+
+// a name follows `class`, `extends`, `implements`, a `.` or a `,`. A
+// declaration goes on in statement after its body, an expression in division
+export const class_head_states = (
+  head: string,
+  after: string,
+  body = `${head}_body`,
+  lead: object[] = [],
+) => ({
+  [head]: {
+    rules: [
+      ...js_comments,
+      ...js_whitespace,
+      keyword(["extends", "implements"], goto(head)),
+      ...lead,
+      on(NAME_START, goto(`${head}_name`)),
+      on("{", goto(body)),
+      fallback(goto("division")),
+    ],
+  },
+  // a name is read whole, so no keyword rule is tried partway through it
+  [`${head}_name`]: {
+    rules: [match(NAME_CHARS, TOKENS.identifier), fallback(goto(`${head}_tail`))],
+  },
+  [`${head}_tail`]: {
+    rules: [
+      ...js_comments,
+      ...js_whitespace,
+      keyword(["extends", "implements"], goto(head)),
+      match([".", ","], TOKENS.punctuation, goto(head)),
+      TYPE_PARAMS_OPEN,
+      on("{", goto(body)),
+      fallback(goto("division")),
+    ],
+  },
+  ...(body === `${head}_body` ? { [body]: object_brace_state(after) } : {}),
+});
+// the type parameters of a typescript declaration, as in `class A<T> {` and
+// `function f<T extends B<C>>() {`, read up to their closing `>`
+const TYPE_PARAMS_OPEN = match("<", TOKENS.operator, enter("type_params"));
+// a typescript type read whole up to the closer of its group: `<...>`, and
+// the `{...}` and `(...)` of a return type. Groups nest in their own kind
+export const type_group_states = (
+  group: string,
+  open: string,
+  close: string,
+  keywords: object[],
+  token: string = TOKENS.punctuation,
+) => ({
+  [group]: {
+    rules: [
+      ...js_comments,
+      ...js_whitespace,
+      ...js_strings,
+      ...js_numbers_arg,
+      match("=>", TOKENS.operator),
+      ...(open === "<" ? [] : [TYPE_PARAMS_OPEN]),
+      match(open, token, enter(group)),
+      match(close, token, leave()),
+      ...keywords,
+      on(NAME_START, goto(`${group}_name`)),
+      match(["=", "|", "&", "?", "<", ">"], TOKENS.operator),
+      match(["{", "}", "(", ")", "[", "]", ",", ";", ":", "."], TOKENS.punctuation),
+    ],
+  },
+  [`${group}_name`]: {
+    rules: [match(NAME_CHARS, TOKENS.identifier), fallback(goto(group))],
+  },
+});
+// the words that a type follows, as in `keyof T`
+const TYPE_PREFIX_WORDS = ["keyof", "typeof", "readonly", "unique", "infer", "asserts", "new"];
+// the return type of a typescript function declaration, after its `:`. A `{`
+// where a type starts opens a type literal, after a type it opens the body.
+// keywords stay in a group, type_keywords end a type, as `void`
+export const return_type_states = (keywords: object[], type_keywords: object[]) => ({
+  decl_return_type: {
+    rules: [
+      ...js_comments,
+      ...js_whitespace,
+      on("{", goto("return_type_literal")),
+      on("(", goto("return_type_paren")),
+      match("[", TOKENS.punctuation),
+      match("]", TOKENS.punctuation, goto("decl_return_type_after")),
+      match(["|", "&"], TOKENS.operator),
+      keyword(TYPE_PREFIX_WORDS),
+      ...type_keywords,
+      on(NAME_START, goto("decl_return_type_name")),
+      fallback(goto("division")),
+    ],
+  },
+  decl_return_type_name: {
+    rules: [match(NAME_CHARS, TOKENS.identifier), fallback(goto("decl_return_type_after"))],
+  },
+  decl_return_type_after: {
+    rules: [
+      ...js_comments,
+      ...js_whitespace,
+      on("{", goto("statement")),
+      TYPE_PARAMS_OPEN,
+      match("[", TOKENS.punctuation, goto("decl_return_type")),
+      match(["|", "&", "=>", "?"], TOKENS.operator, goto("decl_return_type")),
+      match([".", ":", ","], TOKENS.punctuation, goto("decl_return_type")),
+      keyword(["is", "extends"], goto("decl_return_type")),
+      fallback(goto("division")),
+    ],
+  },
+  return_type_literal: {
+    rules: [
+      match("{", TOKENS.punctuation, enter("type_braces")),
+      fallback(goto("decl_return_type_after")),
+    ],
+  },
+  return_type_paren: {
+    rules: [
+      match("(", TOKENS.punctuation, enter("type_parens")),
+      fallback(goto("decl_return_type_after")),
+    ],
+  },
+  ...type_group_states("type_braces", "{", "}", keywords),
+  ...type_group_states("type_parens", "(", ")", keywords),
+  // after the parameters of a declaration: its return type, then its body
+  decl_body: {
+    rules: [
+      ...js_comments,
+      ...js_whitespace,
+      match(":", TOKENS.punctuation, goto("decl_return_type")),
+      on("{", goto("statement")),
+      fallback(goto("division")),
+    ],
+  },
+});
+// `case 1:` and `default:` end where a statement starts. A case value other
+// than a literal, a name or a member reads on as an expression
+export const SWITCH_CLAUSES = [
+  keyword(["case"], goto("case_value")),
+  keyword(["default"], goto("decl_default")),
+];
+const case_value_states = (keywords: object[]) => ({
+  case_value: {
+    rules: [
+      ...js_comments,
+      ...js_whitespace,
+      ...js_strings,
+      ...js_numbers_arg,
+      ...keywords,
+      match(":", TOKENS.punctuation, goto("statement")),
+      match(["-", "+"], TOKENS.operator),
+      match(".", TOKENS.punctuation),
+      on(NAME_START, goto("case_value_name")),
+      fallback(goto("regex_allow")),
+    ],
+  },
+  case_value_name: {
+    rules: [match(NAME_CHARS, TOKENS.identifier), fallback(goto("case_value"))],
+  },
+});
+// a name where a statement starts is a label when a `:` follows it
+export const statement_probe_states = {
+  statement_probe: {
+    mode: "probe" as const,
+    fallback: TOKENS.identifier,
+    rules: [
+      on("(", goto("function_name")),
+      on(":", goto("label_name")),
+      on(
+        [...IDENTIFIER_TERMINATORS.filter((c) => c !== ":"), ...PROBE_OPERATORS],
+        goto(TOKENS.identifier),
+      ),
+    ],
+  },
+  label_name: {
+    rules: [
+      match(NAME_CHARS, TOKENS.identifier),
+      match(":", TOKENS.punctuation, goto("statement")),
+    ],
+  },
+};
+// a class where an expression starts
+export const EXPRESSION_CLASS = keyword(["class"], goto("expr_class"));
 
 // a declaration reads its head here. Anything these do not read, as a type
 // annotation or the call in `class A extends f() {`, hands over to division,
@@ -482,10 +673,7 @@ export const declaration_states = {
       fallback(goto("regex_allow")),
     ],
   },
-  // after a word that may lead a declaration or be a name, as `async`
-  decl_word: {
-    rules: [...js_comments, ...js_whitespace, ...DECLARATION_STARTS, fallback(goto("division"))],
-  },
+  decl_word: decl_word_state(),
   // `export default function () {}`, but `export default x` and `default:`
   decl_default: {
     rules: [
@@ -493,6 +681,7 @@ export const declaration_states = {
       ...js_whitespace,
       ...DECLARATION_STARTS,
       keyword(["async"], goto("decl_word")),
+      match(":", TOKENS.punctuation, goto("statement")),
       fallback(goto("regex_allow")),
     ],
   },
@@ -502,6 +691,7 @@ export const declaration_states = {
       ...js_comments,
       ...js_whitespace,
       match("*", TOKENS.operator),
+      TYPE_PARAMS_OPEN,
       on(NAME_START, goto("decl_function_probe")),
       match("(", TOKENS.punctuation, enter("head_regex_allow")),
       match(")", TOKENS.punctuation, goto("decl_body")),
@@ -514,36 +704,20 @@ export const declaration_states = {
     fallback: TOKENS.identifier,
     rules: [
       on("(", goto("decl_function_name")),
+      on("<", goto("decl_function_generic")),
       on([...IDENTIFIER_TERMINATORS, ...PROBE_OPERATORS], goto(TOKENS.identifier)),
     ],
   },
   decl_function_name: {
     rules: [match(NAME_CHARS, TOKENS.function), fallback(goto("decl_function"))],
   },
-  // a name follows `class`, `extends`, `implements`, a `.` or a `,`
-  decl_class: {
-    rules: [
-      ...js_comments,
-      ...js_whitespace,
-      on(NAME_START, goto("decl_class_name")),
-      on("{", goto("statement")),
-      fallback(goto("division")),
-    ],
+  // a name before type parameters stays a name, the typescript passes read it
+  decl_function_generic: {
+    rules: [match(NAME_CHARS, TOKENS.identifier), fallback(goto("decl_function"))],
   },
-  // a name is read whole, so no keyword rule is tried partway through it
-  decl_class_name: {
-    rules: [match(NAME_CHARS, TOKENS.identifier), fallback(goto("decl_class_tail"))],
-  },
-  decl_class_tail: {
-    rules: [
-      ...js_comments,
-      ...js_whitespace,
-      keyword(["extends", "implements"], goto("decl_class")),
-      match([".", ","], TOKENS.punctuation, goto("decl_class")),
-      on("{", goto("statement")),
-      fallback(goto("division")),
-    ],
-  },
+  ...class_head_states("decl_class", "statement"),
+  ...class_head_states("expr_class", "division"),
+  object_brace: object_brace_state("division"),
   decl_body: {
     rules: [
       ...js_comments,
@@ -583,9 +757,9 @@ export const function_body_state = (keywords: object[]) => ({
     regex_literal("regex_pattern_division"),
 
     // Other punctuation. `:` is a separator (named arg, ternary,
-    // type annotation), not an operator. A `{` opens an object or a function
-    // body, division pushes it so a slash after its `}` divides
-    on("{", goto("division")),
+    // type annotation), not an operator. A `{` opens an object, a function
+    // body's `{` follows a value and is read in division
+    OBJECT_BRACE_OPEN,
     match(["[", "]", "}"], TOKENS.punctuation),
     ...member_access_entry("member_access"),
     match([";", ":"], TOKENS.punctuation),
@@ -780,7 +954,7 @@ export const keywordsLiterals = (
 
 // dest is the state a statement starts in, no_head where a head keyword with
 // no paren after it goes
-export const control_head_state = (dest: string, no_head = "division") => ({
+export const control_head_state = (dest: string, no_head = "division", stray = no_head) => ({
   rules: [
     ...js_comments,
     ...js_whitespace,
@@ -789,8 +963,10 @@ export const control_head_state = (dest: string, no_head = "division") => ({
     match("(", TOKENS.punctuation, enter("head_regex_allow")),
     // the closing paren of the head, handed back by the pop
     match(")", TOKENS.punctuation, goto(dest)),
-    // no paren so not a head
-    fallback(goto(no_head)),
+    // no paren so not a head, as in `catch {`
+    on("{", goto(no_head)),
+    // the pop of a `}` the head never opened
+    fallback(goto(stray)),
   ],
 });
 
@@ -805,6 +981,19 @@ export const HEAD_OBJECT_OPEN = on("{", goto("head_division"));
 export const HEAD_BLOCK_OPEN = match("{", TOKENS.punctuation, enter("head_statement"));
 export const HEAD_BRACE_CLOSE = match("}", TOKENS.punctuation, leave());
 export const HEAD_ARROW = match("=>", TOKENS.operator, goto("head_statement"));
+
+// the name after `class` or `function` in a head is a name, even `of`
+export const HEAD_DECLARATION = keyword(["class", "function"], goto("head_declaration"));
+export const head_declaration_state = {
+  rules: [
+    ...js_comments,
+    ...js_whitespace,
+    match("*", TOKENS.operator),
+    keyword(["extends", "implements"], goto("head_regex_allow")),
+    on(NAME_START, goto("head_identifier_probe")),
+    fallback(goto("head_division")),
+  ],
+};
 
 // head_division reads these so the pop lands after a value and a slash divides,
 // the dot starts a number like .5
@@ -823,6 +1012,7 @@ export const head_regex_allow_state = (
     ...js_comments,
     ...js_whitespace,
     ...operator_rules,
+    HEAD_DECLARATION,
     ...keywords,
 
     regex_literal("head_regex_pattern"),
@@ -850,6 +1040,7 @@ export const head_division_state = (keywords: object[], lead: object[] = []) => 
     HEAD_ARROW,
     ...lead,
     ...operators_after_value("head_regex_allow", null),
+    HEAD_DECLARATION,
     ...keywords,
 
     on("(", goto("head_paren")),
@@ -870,9 +1061,13 @@ export const head_division_state = (keywords: object[], lead: object[] = []) => 
 export const head_paren_state = {
   rules: [
     match("(", TOKENS.punctuation, enter("head_regex_allow")),
-    match(")", TOKENS.punctuation, goto("head_division")),
+    match(")", TOKENS.punctuation, goto("head_paren_close")),
     fallback(goto("head_division")),
   ],
+};
+// in a head a `{` right after a `)` opens a function or method body, which is a block
+export const head_paren_close_state = {
+  rules: [...js_comments, ...js_whitespace, HEAD_BLOCK_OPEN, fallback(goto("head_division"))],
 };
 
 export const head_identifier_state = {
@@ -898,6 +1093,34 @@ export const head_identifier_state = {
 // Grammar
 // ---------------------------------------------------------------------------
 
+// the keywords of call arguments in `${…}`. A word that may be a name stays one
+const MAYBE_NAME_WORDS = [
+  "let",
+  "static",
+  "async",
+  "await",
+  "of",
+  "from",
+  "as",
+  "yield",
+  "get",
+  "set",
+];
+const TMPL_ARGUMENT_WORDS = KEYWORDS.filter(
+  (k) => !MAYBE_NAME_WORDS.includes(k) && k !== "undefined",
+);
+const TMPL_ARGUMENT_KEYWORDS = [
+  keyword(
+    TMPL_ARGUMENT_WORDS.filter((k) => REGEX_PRECEDING_KEYWORDS.includes(k)),
+    goto("tmpl_regex_allow"),
+  ),
+  keyword(
+    TMPL_ARGUMENT_WORDS.filter((k) => !REGEX_PRECEDING_KEYWORDS.includes(k)),
+    goto("tmpl_division"),
+  ),
+  keyword(BOOLEAN_LITERALS, goto("tmpl_division"), "boolean"),
+];
+
 // tmpl_division — after a value inside `${...}`; `/` is division
 export const js_tmpl_division_rules = [
   ...js_tmpl_common,
@@ -920,8 +1143,13 @@ export const js_tmpl_division_rules = [
 // regex_allow — where an expression starts; `/` starts a regex here. stay is
 // where reading goes on after an operator, an open bracket or a `,`: null in
 // regex_allow, and regex_allow from statement, where an expression starts after them
-export const js_regex_allow_rules = (stay: "regex_allow" | null) => [
+export const js_regex_allow_rules = (
+  stay: "regex_allow" | null,
+  probe: "identifier_probe" | "statement_probe" = "identifier_probe",
+) => [
   literal_value("division"),
+  EXPRESSION_CLASS,
+  ...SWITCH_CLAUSES,
   ...js_common,
   operators(stay),
   ...keywordsLiterals(stay, "division", "control_head", undefined, "statement"),
@@ -931,8 +1159,8 @@ export const js_regex_allow_rules = (stay: "regex_allow" | null) => [
 
   // Punctuation. `:` is a separator (object literal property,
   // type annotation, ternary, label) — not an operator. A `{` here opens
-  // an object, so division pushes it
-  on("{", goto("division")),
+  // an object
+  OBJECT_BRACE_OPEN,
   match(["(", "["], TOKENS.punctuation, to(stay)),
   match([")", "]"], TOKENS.punctuation, goto("division")),
   TOP_BRACE_CLOSE,
@@ -941,7 +1169,7 @@ export const js_regex_allow_rules = (stay: "regex_allow" | null) => [
   match([",", ":"], TOKENS.punctuation, to(stay)),
 
   // Identifiers
-  on(NAME_START, goto("identifier_probe")),
+  on(NAME_START, goto(probe)),
 ];
 
 /**
@@ -957,7 +1185,7 @@ export default define_grammar({
     // -------------------------------------------------------------------------
     // statement — where a statement starts; `/` starts a regex here
     // -------------------------------------------------------------------------
-    statement: statement_state(js_regex_allow_rules("regex_allow")),
+    statement: statement_state(js_regex_allow_rules("regex_allow", "statement_probe")),
 
     regex_allow: { rules: js_regex_allow_rules(null) },
 
@@ -1022,8 +1250,11 @@ export default define_grammar({
     // control statement heads
     // -------------------------------------------------------------------------
     // `catch {` has no paren, and a block follows it
-    control_head: control_head_state("statement", "statement"),
+    control_head: control_head_state("statement", "statement", "division"),
     ...declaration_states,
+    ...type_group_states("type_params", "<", ">", keywordsLiterals(null, null), TOKENS.operator),
+    ...case_value_states(keywordsLiterals(null, null)),
+    ...statement_probe_states,
     // a head inside a head, as in `if (() => { if (a) /re/ })`
     head_control_head: control_head_state("head_statement", "head_division"),
     head_regex_allow: head_regex_allow_state(
@@ -1039,6 +1270,8 @@ export default define_grammar({
       keywordsLiterals("head_regex_allow", null, "head_control_head", HEAD_AFTER_VALUE_WORDS),
     ),
     head_paren: head_paren_state,
+    head_paren_close: head_paren_close_state,
+    head_declaration: head_declaration_state,
     head_member_access: member_access("head_division", "head_identifier_probe"),
     head_identifier_probe: {
       mode: "probe",
@@ -1054,7 +1287,7 @@ export default define_grammar({
       rules: [
         match(NAME_CHARS, TOKENS.function),
         match("(", TOKENS.punctuation, enter("head_regex_allow")),
-        match(")", TOKENS.punctuation, goto("head_division")),
+        match(")", TOKENS.punctuation, goto("head_paren_close")),
         on(JS_SPACE),
       ],
     },
@@ -1161,6 +1394,10 @@ export default define_grammar({
         ...js_common,
         TOP_ARROW,
         ...operators_after_value("regex_allow", null),
+        ...SWITCH_CLAUSES,
+        // a class after a value starts a statement, as after a line break.
+        // `function` may follow `async`, which reads as a value
+        keyword(["class"], goto("decl_class")),
         ...keywordsLiterals("regex_allow", null, "control_head", undefined, "statement"),
 
         // Opening brackets — after these, `/` is regex
@@ -1418,6 +1655,7 @@ export default define_grammar({
       rules: [
         on(CALL_OPERAND_START, goto("call_operand_tmpl")),
         ...js_comments,
+        ...TMPL_ARGUMENT_KEYWORDS,
 
         match(")", TOKENS.punctuation, goto("tmpl_division")),
         match(",", TOKENS.punctuation),

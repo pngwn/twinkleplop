@@ -79,8 +79,15 @@ import {
   head_regex_allow_state,
   HEAD_BLOCK_OPEN,
   statement_state,
+  DECLARATION_STARTS,
+  decl_word_state,
+  type_group_states,
+  return_type_states,
   DECLARATION_LEAD_KEYWORDS,
   TOP_BRACE_CLOSE,
+  OBJECT_BRACE_OPEN,
+  EXPRESSION_CLASS,
+  SWITCH_CLAUSES,
   TOP_STATEMENT_END,
   js_body_common,
   js_common,
@@ -133,6 +140,12 @@ const ALL_KEYWORDS = [...KEYWORDS, ...TS_KEYWORDS];
 
 // words that may lead a declaration, or be names
 const TS_DECLARATION_LEAD_KEYWORDS = [...DECLARATION_LEAD_KEYWORDS, "declare", "abstract"];
+// an interface or enum body reads as a class body does, a namespace body as a block
+const TS_DECLARATION_STARTS = [
+  ...DECLARATION_STARTS,
+  keyword(["interface", "enum"], goto("decl_class")),
+  keyword(["namespace", "module"], goto("decl_namespace")),
+];
 
 // ---------------------------------------------------------------------------
 // operator handling for tsx
@@ -205,8 +218,13 @@ const LT_NON_JSX_CHARS = [
 
 // regex_allow (and statement, with the `{` of a block first): the typescript
 // rules with the jsx intercept. stay as in the javascript js_regex_allow_rules
-const tsx_regex_allow_rules = (stay: "regex_allow" | null) => [
+const tsx_regex_allow_rules = (
+  stay: "regex_allow" | null,
+  probe: "identifier_probe" | "statement_probe" = "identifier_probe",
+) => [
   literal_value("division"),
+  EXPRESSION_CLASS,
+  ...SWITCH_CLAUSES,
   ...js_common,
 
   // compound `<`-ops (`<=`, `<<`, `<<=`) must match BEFORE the `<`
@@ -223,15 +241,15 @@ const tsx_regex_allow_rules = (stay: "regex_allow" | null) => [
   match("@", TOKENS.decorator, enter("decorator")),
   regex_literal("regex_pattern_division"),
 
-  // a `{` here opens an object, so division pushes it
-  on("{", goto("division")),
+  // a `{` here opens an object
+  OBJECT_BRACE_OPEN,
   match(["(", "["], TOKENS.punctuation, to(stay)),
   match([")", "]"], TOKENS.punctuation, goto("division")),
   TOP_BRACE_CLOSE,
   TOP_STATEMENT_END,
   match([",", ".", ":"], TOKENS.punctuation, to(stay)),
 
-  on(NAME_START, goto("identifier_probe")),
+  on(NAME_START, goto(probe)),
 ];
 
 export default define_grammar({
@@ -241,11 +259,27 @@ export default define_grammar({
     // inherit every ts / js state unchanged; override the expression-allow
     // states below so `<` at expression start routes through the jsx probe.
     ...ts_grammar.states,
+    ...type_group_states(
+      "type_params",
+      "<",
+      ">",
+      tsx_keywords_literals(null, null),
+      TOKENS.operator,
+    ),
+    ...return_type_states(
+      tsx_keywords_literals(null, null),
+      tsx_keywords_literals("decl_return_type_after", "decl_return_type_after"),
+    ),
 
     // -------------------------------------------------------------------
     // statement (the initial state) and regex_allow; `<` may open jsx here
     // -------------------------------------------------------------------
-    statement: statement_state(tsx_regex_allow_rules("regex_allow"), TS_DECLARATION_LEAD_KEYWORDS),
+    statement: statement_state(
+      tsx_regex_allow_rules("regex_allow", "statement_probe"),
+      TS_DECLARATION_LEAD_KEYWORDS,
+      TS_DECLARATION_STARTS,
+    ),
+    decl_word: decl_word_state(TS_DECLARATION_STARTS),
     regex_allow: { rules: tsx_regex_allow_rules(null) },
 
     // call arguments stay here only at argument start, so a bare `<` may open jsx

@@ -241,6 +241,14 @@ export const promote_ts_type_only_bindings: Reclassifier = (input, result) => {
         ) {
           stmt_start = true;
         }
+        // the first statement in a block, as in a function body, but not an
+        // inline `import { type A }`: an alias name has its `=` or `<` next
+        if (pk === punctuation_id && pt[pt.length - 1] === "{") {
+          const name = view.next_non_trivia(i + 1);
+          const after = name >= 0 ? view.next_non_trivia(name + 1) : -1;
+          const at = after >= 0 ? view.text_of(after) : "";
+          stmt_start = at[0] === "=" || at[0] === "<";
+        }
         if (pk === keyword_id && (pt === "export" || pt === "declare")) {
           stmt_start = true;
         }
