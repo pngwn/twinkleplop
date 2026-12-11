@@ -276,22 +276,10 @@ export const test = [
 		"match": "H"
 	},
 	{
-		"type": "builtin",
-		"start": 235,
-		"end": 236,
-		"match": ":"
-	},
-	{
 		"type": "identifier",
 		"start": 237,
 		"end": 238,
 		"match": "M"
-	},
-	{
-		"type": "builtin",
-		"start": 238,
-		"end": 239,
-		"match": ":"
 	},
 	{
 		"type": "identifier",

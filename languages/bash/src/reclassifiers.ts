@@ -37,7 +37,7 @@ import {
   word_table_get,
 } from "@twinkleplop/core";
 import type { LanguagePipeline, Reclassifier, TokenizeResult } from "@twinkleplop/core";
-import { RESERVED_SET, BUILTIN_SET, BOOLEAN_SET } from "./grammar.js";
+import { RESERVED_SET, BUILTIN_SET, BOOLEAN_SET, WORD_ENDS } from "./grammar.js";
 
 const is_ident_char = (ch: string): boolean => {
   if (ch === "_") return true;
@@ -112,6 +112,35 @@ export const extend_variables: Reclassifier = (
 
 const BASH_WORDS = compile_word_table([RESERVED_SET, BUILTIN_SET, BOOLEAN_SET]);
 
+// a char at `i` ends a shell word, or `i` is past either end of the input
+const ends_word = (input: string, i: number): boolean =>
+  i < 0 || i >= input.length || WORD_ENDS.includes(input[i]);
+
+// the grammar reads `:` as the null builtin only when the char after it ends
+// a word. this drops one whose char before is part of the word, as in
+// `https://`, leaving it plain as a `:` with a word char after it is
+export const drop_colon_in_word: Reclassifier = (
+  input: string,
+  result: TokenizeResult,
+): TokenizeResult => {
+  const src = result.tokens;
+  const token_types = result.token_types;
+  const builtin_id = token_types.indexOf("builtin");
+  if (builtin_id < 0) return { tokens: src, token_types };
+  let out: number[] | null = null;
+  for (let i = 0; i < src.length; i += 3) {
+    const start = src[i + 1];
+    const drop =
+      src[i] === builtin_id &&
+      src[i + 2] === start + 1 &&
+      input[start] === ":" &&
+      !ends_word(input, start - 1);
+    if (drop && out === null) out = Array.from(src.subarray(0, i));
+    if (out !== null && !drop) out.push(src[i], start, src[i + 2]);
+  }
+  return { tokens: out === null ? src : new Uint32Array(out), token_types };
+};
+
 export const promote_keywords: Reclassifier = (
   input: string,
   result: TokenizeResult,
@@ -140,6 +169,7 @@ export const promote_keywords: Reclassifier = (
     if (tokens[i * 3] !== identifier_id) continue;
     const start = tokens[i * 3 + 1];
     const end = tokens[i * 3 + 2];
+    if (!ends_word(input, start - 1) || !ends_word(input, end)) continue;
     const word = word_table_get(BASH_WORDS, input, start, end);
     if (word === 1) tokens[i * 3] = keyword_id;
     else if (word === 2) tokens[i * 3] = builtin_id;
@@ -261,10 +291,12 @@ export const merge_numbers: Reclassifier = (
 //      miss it).
 //   2. merge_numbers — merges split hex / base-N number literals in
 //      arithmetic back into single number tokens.
-//   3. promote_keywords — rewrites plain identifier tokens that match
-//      reserved words / builtins / booleans to their proper types.
+//   3. drop_colon_in_word — drops a `:` builtin that is part of a word.
+//   4. promote_keywords — rewrites plain identifier tokens that are a whole
+//      shell word and match reserved words / builtins / booleans to their
+//      proper types.
 //
-// extend_variables and merge_numbers are token-boundary corrections — they
+// extend_variables, merge_numbers and drop_colon_in_word are token-boundary corrections — they
 // reshape the stream in ways that downstream consumers and grammars assume,
 // so they run at every fidelity. promote_keywords is the identifier-fidelity
 // pass and can be dropped via `fidelity: 'low'`.
@@ -283,6 +315,7 @@ export const promote_bash_function_calls: Reclassifier = promote_function_calls(
 export const reclassifiers: LanguagePipeline = [
   always(extend_variables, "shape"),
   always(merge_numbers, "shape"),
+  always(drop_colon_in_word, "shape"),
   tag(promote_keywords, ["keyword", "builtin", "boolean"]),
   tag(promote_bash_function_calls, ["function"]),
 ];

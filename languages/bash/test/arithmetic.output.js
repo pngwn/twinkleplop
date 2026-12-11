@@ -330,7 +330,7 @@ export const test = [
 		"match": "))"
 	},
 	{
-		"type": "builtin",
+		"type": "identifier",
 		"start": 199,
 		"end": 204,
 		"match": "shift"

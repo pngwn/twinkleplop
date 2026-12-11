@@ -79,6 +79,9 @@
 //     specially.
 //   - `true`/`false` as command-position words emit as `boolean` even when
 //     they're simply the /usr/bin/true /usr/bin/false commands.
+//   - `[[`, `]]` and `!` right after a word char (`x[[`, `a]]`, `hi!`) still
+//     match, the grammar checks only the char after them. a `:` there is
+//     dropped by the `drop_colon_in_word` reclassifier.
 
 import {
   ALNUM,
@@ -182,6 +185,14 @@ export const BUILTINS = [
 ];
 
 export const BOOLEAN_LITERALS = ["true", "false"];
+
+// a shell word runs to a blank or one of `| & ; ( ) < >`, so `[[`, `]]`, `:`,
+// `!` or a heredoc delimiter with any other char after it is part of a
+// longer word. states with those rules read every other char as a name char
+export const WORD_ENDS = " \t\n\r|&;()<>";
+const WORD_CHARS = Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i))
+  .filter((char) => !WORD_ENDS.includes(char))
+  .join("");
 
 // special parameters per Special-Parameters.html, plus $0-$9 positional.
 const SPECIAL_PARAMS = [
@@ -355,6 +366,7 @@ const heredoc_states = (d: string, raw: boolean) => {
       rules: [on("\n", goto(`heredoc_line_${d}${kind}`)), fallback(enter("heredoc_rest_probe"))],
     },
     [`heredoc_line_${d}${kind}`]: {
+      word_chars: WORD_CHARS,
       rules: [
         match(["\n", "\t"], TOKENS.string),
         keyword([d], leave()),
@@ -402,7 +414,7 @@ const cmd_context_rules = (rest: boolean) => [
   match(CONTROL_2, TOKENS.punctuation),
   match(CONTROL_1, TOKENS.punctuation),
   // compound assign.
-  match("+=", TOKENS.operator),
+  match(["+=", "!="], TOKENS.operator),
   match("=", TOKENS.operator),
   // `!` pipeline negation, boundary-checked. (keywords/builtins/booleans
   // are promoted by the reclassifier from plain identifier tokens —
@@ -411,7 +423,8 @@ const cmd_context_rules = (rest: boolean) => [
   keyword(["!"], {}, TOKENS.operator),
   // `:` null-command builtin — the 1-char match doesn't conflict with
   // identifiers because `:` is not an ident char, so unlike `in` / `if`
-  // etc. it can stay in the grammar as a direct builtin.
+  // etc. it can stay in the grammar as a direct builtin. one inside a word,
+  // as in `https:`, is dropped by a reclassifier.
   keyword([":"], {}, TOKENS.builtin),
   // brackets and punctuation.
   match(["{", "}", "[", "]"], TOKENS.punctuation),
@@ -438,6 +451,7 @@ export default define_grammar({
     // main — top-level entry.
     // ===================================================================
     main: {
+      word_chars: WORD_CHARS,
       rules: CMD_CONTEXT_RULES,
     },
 
@@ -446,6 +460,7 @@ export default define_grammar({
     // `)` leave.
     // ===================================================================
     cmd_sub: {
+      word_chars: WORD_CHARS,
       rules: [match(")", TOKENS.punctuation, leave()), ...CMD_CONTEXT_RULES],
     },
 
@@ -511,6 +526,7 @@ export default define_grammar({
     // conditional — [[ ... ]]. exits on `]]`.
     // ===================================================================
     conditional: {
+      word_chars: WORD_CHARS,
       rules: [
         keyword(["]]"], leave()),
         WS,
@@ -702,6 +718,7 @@ export default define_grammar({
     // heredocs, an unlisted delimiter pops back without consuming
     // ===================================================================
     heredoc_delim: {
+      word_chars: WORD_CHARS,
       rules: [
         on([" ", "\t"]),
         ...HEREDOC_DELIMITERS.flatMap((d) => [
@@ -717,7 +734,7 @@ export default define_grammar({
       ...HEREDOC_DELIMITERS.flatMap((d) => [heredoc_states(d, false), heredoc_states(d, true)]),
     ),
 
-    heredoc_rest: { rules: cmd_context_rules(true) },
+    heredoc_rest: { word_chars: WORD_CHARS, rules: cmd_context_rules(true) },
     heredoc_rest_comment: {
       rules: [on("\n", leave()), fallback({ token: TOKENS.comment })],
     },
