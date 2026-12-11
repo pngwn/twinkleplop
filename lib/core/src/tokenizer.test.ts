@@ -721,6 +721,161 @@ describe("probe mode - fallback chains that read no input", () => {
   });
 });
 
+describe("moves that read no input", () => {
+  test("a probe whose success leads back to its trigger at the same place stops", () => {
+    const grammar: Grammar = {
+      name: "success_cycle",
+      states: {
+        main: {
+          rules: [
+            { match: "a", state: "probing" },
+            { match: ";", token: "semi" },
+          ],
+        },
+        probing: { mode: "probe", rules: [{ match: "!", state: "found", exit: true }] },
+        found: { rules: [{ any: true, state: "main", exit: true }] },
+      },
+    };
+    const result = tokenize("a!;", compile(grammar), step_limited(200));
+    expect(get_tokens_with_values(result, "a!;")).toEqual([{ type: "semi", value: ";" }]);
+  });
+
+  test("a probe whose success pushes and leads back to its trigger stops", () => {
+    const grammar: Grammar = {
+      name: "success_push_cycle",
+      states: {
+        main: {
+          rules: [
+            { match: "a", state: "probing" },
+            { match: ";", token: "semi" },
+          ],
+        },
+        probing: { mode: "probe", rules: [{ match: "!", state: "inner" }] },
+        inner: { rules: [{ any: true, state: "main", exit: true }] },
+      },
+    };
+    const result = tokenize("a!;", compile(grammar), step_limited(200));
+    expect(get_tokens_with_values(result, "a!;")).toEqual([{ type: "semi", value: ";" }]);
+  });
+
+  test("two states that move sideways into each other on any character stop", () => {
+    const grammar: Grammar = {
+      name: "sideways_cycle",
+      states: {
+        main: {
+          rules: [
+            { match: ";", token: "semi" },
+            { any: true, state: "other", exit: true },
+          ],
+        },
+        other: { rules: [{ any: true, state: "main", exit: true }] },
+      },
+    };
+    const result = tokenize("x;", compile(grammar), step_limited(200));
+    expect(get_tokens_with_values(result, "x;")).toEqual([{ type: "semi", value: ";" }]);
+  });
+
+  test("two states that move sideways into each other on a non-ascii character stop", () => {
+    const grammar: Grammar = {
+      name: "sideways_cycle_non_ascii",
+      states: {
+        main: {
+          rules: [
+            { match: ";", token: "semi" },
+            { range: [0xe9, 0xe9], state: "other", exit: true },
+          ],
+        },
+        other: { rules: [{ range: [0xe9, 0xe9], state: "main", exit: true }] },
+      },
+    };
+    const result = tokenize("é;", compile(grammar), step_limited(200));
+    expect(get_tokens_with_values(result, "é;")).toEqual([{ type: "semi", value: ";" }]);
+  });
+
+  test("two states that move sideways into each other on any non-ascii character stop", () => {
+    const grammar: Grammar = {
+      name: "sideways_cycle_any_non_ascii",
+      states: {
+        main: {
+          rules: [
+            { match: ";", token: "semi" },
+            { any: true, state: "other", exit: true },
+          ],
+        },
+        other: { rules: [{ any: true, state: "main", exit: true }] },
+      },
+    };
+    const result = tokenize("é;", compile(grammar), step_limited(200));
+    expect(get_tokens_with_values(result, "é;")).toEqual([{ type: "semi", value: ";" }]);
+  });
+
+  test("an exit with no token and nothing to return to stops", () => {
+    const grammar: Grammar = {
+      name: "empty_pop",
+      states: {
+        main: {
+          rules: [
+            { match: ";", exit: true },
+            { match: "a", token: "a" },
+          ],
+        },
+      },
+    };
+    const result = tokenize(";a", compile(grammar), step_limited(200));
+    expect(get_tokens_with_values(result, ";a")).toEqual([{ type: "a", value: "a" }]);
+  });
+
+  test("two probe states that move sideways into each other while probing stop", () => {
+    const grammar: Grammar = {
+      name: "probe_inner_cycle",
+      states: {
+        main: {
+          rules: [
+            { match: "a", state: "p1" },
+            { match: ";", token: "semi" },
+          ],
+        },
+        p1: {
+          mode: "probe",
+          rules: [
+            { match: "x", state: "p2", exit: true },
+            { match: "!", state: "found", exit: true },
+          ],
+        },
+        p2: { mode: "probe", rules: [{ match: "x", state: "p1", exit: true }] },
+        found: { rules: [{ match: "a", token: "found_a" }] },
+      },
+    };
+    const result = tokenize("ax;", compile(grammar), step_limited(200));
+    expect(get_tokens_with_values(result, "ax;")).toEqual([{ type: "semi", value: ";" }]);
+  });
+
+  test("nested states that each exit on the same character without a token all exit", () => {
+    const grammar: Grammar = {
+      name: "pop_chain",
+      states: {
+        main: {
+          rules: [
+            { match: "(", token: "open", state: "expr" },
+            { match: ";", token: "semi" },
+          ],
+        },
+        expr: {
+          rules: [
+            { match: "(", token: "open", state: "expr" },
+            { match: ";", exit: true },
+          ],
+        },
+      },
+    };
+    const result = tokenize("((;", compile(grammar), step_limited(200));
+    expect(get_tokens_with_values(result, "((;")).toEqual([
+      { type: "open", value: "((" },
+      { type: "semi", value: ";" },
+    ]);
+  });
+});
+
 describe("probe mode - nested probes", () => {
   test("handles nested probe states", () => {
     const grammar: Grammar = {

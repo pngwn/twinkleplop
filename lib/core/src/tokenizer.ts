@@ -45,6 +45,75 @@ function delimited_length(input: string, pos: number, span: DelimitedMatch): num
   return 0;
 }
 
+// the moves made at one place that read no input. grammars make a few at one
+// place all the time (an exit, then a goto) and only a loop makes many, so the
+// first ones are only counted, and past those each is kept by state and rule
+// with the stack depth it was last made at. moves inside a probe are kept
+// apart, since a probe reads ahead and is rewound when it ends
+interface Stall {
+  pos: number;
+  probe: ProbeEntry | null;
+  moves: number;
+  depths: Map<number, number> | null;
+}
+
+interface Stalls {
+  outside: Stall;
+  inside: Stall;
+}
+
+const UNTRACKED_MOVES = 16;
+
+function new_stall(): Stall {
+  return { pos: -1, probe: null, moves: 0, depths: null };
+}
+
+// reused like the state stack, the tokenizer reads them through a constant
+// so the hot loop carries no extra variables
+const stall_pool: Stalls[] = [];
+
+// the depths kept here, or null while the moves here are only counted
+function stall_at(stall: Stall, pos: number, probe: ProbeEntry | null): Map<number, number> | null {
+  if (stall.pos !== pos || stall.probe !== probe) {
+    stall.pos = pos;
+    stall.probe = probe;
+    stall.moves = 0;
+    if (stall.depths !== null && stall.depths.size > 0) stall.depths.clear();
+  }
+  if (++stall.moves <= UNTRACKED_MOVES) return null;
+  return (stall.depths ??= new Map());
+}
+
+// a rule that moves again from the same state at the same place, with no
+// fewer states on the stack, gets back here again and again
+function moves_again(
+  stalls: Stalls,
+  pos: number,
+  probe: ProbeEntry | null,
+  key: number,
+  depth: number,
+): boolean {
+  const depths = stall_at(probe === null ? stalls.outside : stalls.inside, pos, probe);
+  if (depths === null) return false;
+  const last = depths.get(key);
+  if (last !== undefined && depth >= last) return true;
+  depths.set(key, depth);
+  return false;
+}
+
+// a probe opened again where it already succeeded succeeds the same way
+function succeeds_again(stalls: Stalls, pos: number, key: number, depth: number): boolean {
+  const stall = stalls.outside;
+  if (stall.depths === null || stall.pos !== pos) return false;
+  const last = stall.depths.get(key);
+  return last !== undefined && depth >= last;
+}
+
+function note_success(stalls: Stalls, entry: ProbeEntry): void {
+  const depths = stall_at(stalls.outside, entry.pos, null);
+  if (depths !== null) depths.set(entry.state * 256 + entry.rule_idx, entry.stack_ptr);
+}
+
 // helper function to check if a character is an identifier continuation character
 function is_identifier_char(char_code: number): boolean {
   return (
@@ -147,6 +216,10 @@ export function tokenize(
   let chain_pos = -1;
   let chain_first: ProbeEntry | null = null;
   let chain_seen: Set<number> | null = null;
+
+  const stalls = stall_pool.pop() ?? { outside: new_stall(), inside: new_stall() };
+  stalls.outside.pos = -1;
+  stalls.inside.pos = -1;
 
   // earliest probe decided close enough to the end of an open input to decide otherwise later
   const late_from = open ? len - reach_of(compiled_grammar) : len;
@@ -478,6 +551,13 @@ export function tokenize(
 
         // handle probe state entry
         if (!is_in_probe_state && is_target_probe_state) {
+          if (succeeds_again(stalls, pos, current_state * 256 + char_class, stack_ptr)) {
+            // a probe that succeeded here and led back here would do so forever
+            if (failed_probes === null) failed_probes = new Set<number>();
+            failed_probes.add((pos << 16) | (current_state << 8) | char_class);
+            has_failed_probes = true;
+            continue;
+          }
           // save the position where we'll be after consuming the matched text
           // this is where the probe state will be entered
           const probe_entry_pos = pos + (matched_length || 1);
@@ -570,6 +650,25 @@ export function tokenize(
           } else if (stack_op === 2 && transition !== 65535 && matched_length > 0) {
             // sideways transition with an explicit pattern match - advance by pattern length
             pos += matched_length;
+          } else if (
+            is_in_probe_state === is_target_probe_state &&
+            (transition !== 65535 || stack_ptr === 0) &&
+            moves_again(
+              stalls,
+              pos,
+              is_in_probe_state && probe_entry !== null ? probe_entry : null,
+              current_state * 256 + char_class,
+              stack_ptr,
+            )
+          ) {
+            // this move reads no input and was made here before, so it would
+            // never end: its rule is blocked here as a failed probe trigger is.
+            // an exit to a parent is left out, the stack only shrinks under it
+            // and getting back up at one place takes a probe that is tracked
+            if (failed_probes === null) failed_probes = new Set<number>();
+            failed_probes.add((pos << 16) | (current_state << 8) | char_class);
+            has_failed_probes = true;
+            continue;
           }
           // otherwise: exit without transition (pop), or sideways with no pattern match - don't advance
         }
@@ -679,6 +778,7 @@ export function tokenize(
         // check if exiting probe state
         if (is_in_probe_state && !is_target_probe_state && probe_entry) {
           // probe succeeded - reset to entry point and continue in new state
+          note_success(stalls, probe_entry);
           const probe_state_val = current_state; // save the probe state we're exiting from
           pos = probe_entry.pos;
           // the current state is now the target state we transitioned to
@@ -801,27 +901,46 @@ export function tokenize(
         }
         // INTROSPECTION_END
 
+        // a probe trigger that failed here would reopen forever, and a move that
+        // reads no input and was made here before never ends, so both are blocked
+        const rule_key = (pos << 16) | (current_state << 8) | matched_rule_idx;
+        if (
+          (has_failed_probes && failed_probes!.has(rule_key)) ||
+          ((stack_op === 2 || is_target_probe_state) &&
+            (is_in_probe_state !== is_target_probe_state
+              ? !is_in_probe_state &&
+                succeeds_again(stalls, pos, current_state * 256 + matched_rule_idx, stack_ptr)
+              : stack_op === 2 &&
+                (is_in_probe_state || token_type === 65535) &&
+                (transition !== 65535 || stack_ptr === 0) &&
+                moves_again(
+                  stalls,
+                  pos,
+                  is_in_probe_state && probe_entry !== null ? probe_entry : null,
+                  current_state * 256 + matched_rule_idx,
+                  stack_ptr,
+                )))
+        ) {
+          if (failed_probes === null) failed_probes = new Set<number>();
+          failed_probes.add(rule_key);
+          has_failed_probes = true;
+          // INTROSPECTION_START
+          if (INTROSPECTION && introspector) {
+            introspector.no_match({
+              char,
+              char_str: String.fromCharCode(char),
+              pos,
+              current_state: current_state,
+              is_non_ascii: true,
+            });
+          }
+          // INTROSPECTION_END
+          pos++;
+          continue;
+        }
+
         // handle probe state entry
         if (!is_in_probe_state && is_target_probe_state) {
-          // a probe that already failed here would reopen on its own trigger forever
-          if (
-            has_failed_probes &&
-            failed_probes!.has((pos << 16) | (current_state << 8) | matched_rule_idx)
-          ) {
-            // INTROSPECTION_START
-            if (INTROSPECTION && introspector) {
-              introspector.no_match({
-                char,
-                char_str: String.fromCharCode(char),
-                pos,
-                current_state: current_state,
-                is_non_ascii: true,
-              });
-            }
-            // INTROSPECTION_END
-            pos++;
-            continue;
-          }
           probe_entry = {
             pos: pos,
             entry_pos: pos + 1,
@@ -1003,6 +1122,7 @@ export function tokenize(
         // check if exiting probe state
         if (is_in_probe_state && !is_target_probe_state && probe_entry) {
           // rewind to where the probe opened and keep the state it resolved to
+          note_success(stalls, probe_entry);
           pos = probe_entry.pos;
           stack_ptr = probe_entry.stack_ptr;
           if (stack_op === 1) state_stack[stack_ptr++] = probe_entry.state;
@@ -1063,26 +1183,45 @@ export function tokenize(
         }
         // INTROSPECTION_END
 
-        if (!is_in_probe_state && is_target_probe_state) {
-          // a probe that already failed here would reopen on its own trigger forever
-          if (
-            has_failed_probes &&
-            failed_probes!.has((pos << 16) | (current_state << 8) | FALLBACK_RULE)
-          ) {
-            // INTROSPECTION_START
-            if (INTROSPECTION && introspector) {
-              introspector.no_match({
-                char,
-                char_str: String.fromCharCode(char),
-                pos,
-                current_state: current_state,
-                is_non_ascii: true,
-              });
-            }
-            // INTROSPECTION_END
-            pos++;
-            continue;
+        // a probe trigger that failed here would reopen forever, and a move that
+        // reads no input and was made here before never ends, so both are blocked
+        const rule_key = (pos << 16) | (current_state << 8) | FALLBACK_RULE;
+        if (
+          (has_failed_probes && failed_probes!.has(rule_key)) ||
+          ((stack_op === 2 || is_target_probe_state) &&
+            (is_in_probe_state !== is_target_probe_state
+              ? !is_in_probe_state &&
+                succeeds_again(stalls, pos, current_state * 256 + FALLBACK_RULE, stack_ptr)
+              : stack_op === 2 &&
+                (is_in_probe_state || token_type === 65535) &&
+                (transition !== 65535 || stack_ptr === 0) &&
+                moves_again(
+                  stalls,
+                  pos,
+                  is_in_probe_state && probe_entry !== null ? probe_entry : null,
+                  current_state * 256 + FALLBACK_RULE,
+                  stack_ptr,
+                )))
+        ) {
+          if (failed_probes === null) failed_probes = new Set<number>();
+          failed_probes.add(rule_key);
+          has_failed_probes = true;
+          // INTROSPECTION_START
+          if (INTROSPECTION && introspector) {
+            introspector.no_match({
+              char,
+              char_str: String.fromCharCode(char),
+              pos,
+              current_state: current_state,
+              is_non_ascii: true,
+            });
           }
+          // INTROSPECTION_END
+          pos++;
+          continue;
+        }
+
+        if (!is_in_probe_state && is_target_probe_state) {
           probe_entry = {
             pos: pos,
             entry_pos: pos + 1,
@@ -1258,6 +1397,7 @@ export function tokenize(
 
         if (is_in_probe_state && !is_target_probe_state && probe_entry) {
           // rewind to where the probe opened and keep the state it resolved to
+          note_success(stalls, probe_entry);
           pos = probe_entry.pos;
           stack_ptr = probe_entry.stack_ptr;
           if (stack_op === 1) state_stack[stack_ptr++] = probe_entry.state;
@@ -1328,6 +1468,9 @@ export function tokenize(
   // INTROSPECTION_END
 
   stack_pool.push(state_stack);
+  // no probe entry outlives a call
+  stalls.inside.probe = null;
+  stall_pool.push(stalls);
 
   // return token_types by reference. reclassifiers that mutate the array
   // (promote_by_text_set, interface_member_promoter, class_name_promoter,
