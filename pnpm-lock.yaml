@@ -199,6 +199,12 @@ importers:
         specifier: workspace:*
         version: link:../yaml
 
+  languages/nginx:
+    dependencies:
+      '@twinkleplop/core':
+        specifier: workspace:*
+        version: link:../../lib/core
+
   languages/powershell:
     dependencies:
       '@twinkleplop/core':
@@ -352,6 +358,9 @@ importers:
       '@twinkleplop/mdsvex':
         specifier: workspace:*
         version: link:../../languages/mdsvex
+      '@twinkleplop/nginx':
+        specifier: workspace:*
+        version: link:../../languages/nginx
       '@twinkleplop/powershell':
         specifier: workspace:*
         version: link:../../languages/powershell
