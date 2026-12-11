@@ -865,6 +865,12 @@ describe("words get the kind a parser gives them", () => {
     expect(span(input, "/a/")).toEqual(["regex"]);
   });
 
+  it("a misread regex in a head leaves the block after the head alone", () => {
+    const input = "if (/;/.test(/}/.test(a))) { x /= 2 }";
+    expect(word(input, "x")).toBe("identifier");
+    expect(word(input, "/=")).toBe("operator");
+  });
+
   it("a regex after a block in a function in a for head is a regex", () => {
     const input = "for (const a of function () { {}\n/a/.test(s); }) {}";
     expect(span(input, "/a/")).toEqual(["regex"]);
