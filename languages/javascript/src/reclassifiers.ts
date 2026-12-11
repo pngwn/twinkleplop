@@ -424,7 +424,13 @@ const prev_non_comment = (tokens: Uint32Array, comment_id: number, i: number): n
   while (p >= 0 && tokens[p * 3] === comment_id) p--;
   return p;
 };
-type LineIds = { keyword: number; punctuation: number; operator: number; comment: number };
+type LineIds = {
+  keyword: number;
+  punctuation: number;
+  operator: number;
+  comment: number;
+  decorator: number;
+};
 const ends_expression = (input: string, tokens: Uint32Array, ids: LineIds, p: number): boolean => {
   const t = tokens[p * 3];
   const start = tokens[p * 3 + 1];
@@ -457,6 +463,68 @@ const in_specifier_list = (
   return last === "{" || last === ",";
 };
 
+// the keywords that only follow a value. `of`, `as` and `satisfies` are
+// among them, so a keyword operator does not make one of them a name, nor
+// `let`, which the TypeScript parser reads as a declaration in `for (let in x)`
+const KEYWORD_OPERATORS: ReadonlySet<string> = new Set([
+  "in",
+  "of",
+  "instanceof",
+  "as",
+  "satisfies",
+]);
+// the words that may stand before the `[` of a computed member and are names
+// before any other `[`. `let [a]` and `readonly [a, b]` (a type) are left out
+const MEMBER_INDEX_WORDS: ReadonlySet<string> = new Set(
+  "async static get set public private protected override accessor declare abstract".split(" "),
+);
+// a member or a declaration may start after nothing, a `{`, `}`, `;` or `,`, a
+// line break, a decorator, or a word that leads one, as in `static get [k]()`
+const MEMBER_START_WORDS: ReadonlySet<string> = new Set(
+  "async static get set public private protected override accessor declare abstract readonly export default".split(
+    " ",
+  ),
+);
+const at_member_start = (input: string, tokens: Uint32Array, ids: LineIds, i: number): boolean => {
+  const p = prev_non_comment(tokens, ids.comment, i);
+  if (p < 0) return true;
+  const t = tokens[p * 3];
+  const start = tokens[p * 3 + 1];
+  const end = tokens[p * 3 + 2];
+  if (has_line_break(input, end, tokens[i * 3 + 1])) return true;
+  if (t === ids.punctuation) return "{};,".includes(input.charAt(end - 1));
+  if (t === ids.keyword) return MEMBER_START_WORDS.has(input.slice(start, end));
+  return t === ids.decorator;
+};
+
+// a word that declares the name after it, when that name is a keyword
+// operator: `enum as {}`, `type as = A`, `namespace as {}`, `let as = 1`,
+// `for (let in x)`. `enum` and `interface` are reserved, so never a name
+const declares_before = (
+  input: string,
+  tokens: Uint32Array,
+  ids: LineIds,
+  word: string,
+  i: number,
+  j: number,
+): boolean => {
+  if (word === "enum" || word === "interface") return true;
+  let k = j + 1;
+  while (k < tokens.length / 3 && tokens[k * 3] === ids.comment) k++;
+  const next = k < tokens.length / 3 ? input.charAt(tokens[k * 3 + 1]) : "";
+  if (word === "type") return next === "=" || next === "<";
+  if (word === "namespace" || word === "module") return next === "{" || next === ".";
+  if (word !== "let") return false;
+  if (next === "" || "=;,:".includes(next)) return true;
+  const p = prev_non_comment(tokens, ids.comment, i);
+  if (p < 0 || tokens[p * 3] !== ids.punctuation || input.charAt(tokens[p * 3 + 2] - 1) !== "(")
+    return false;
+  const q = prev_non_comment(tokens, ids.comment, p);
+  if (q < 0 || tokens[q * 3] !== ids.keyword) return false;
+  const kw = input.slice(tokens[q * 3 + 1], tokens[q * 3 + 2]);
+  return kw === "for" || kw === "await";
+};
+
 function contextual_names(input: string, result: TokenizeResult): TokenizeResult {
   const { tokens, token_types } = result;
   const keyword_id = token_types.indexOf("keyword");
@@ -469,6 +537,7 @@ function contextual_names(input: string, result: TokenizeResult): TokenizeResult
     punctuation: punctuation_id,
     operator: operator_id,
     comment: comment_id,
+    decorator: token_types.indexOf("decorator"),
   };
   const n = tokens.length / 3;
   let identifier_id = -1;
@@ -506,9 +575,31 @@ function contextual_names(input: string, result: TokenizeResult): TokenizeResult
     let call = false;
     if (j < n && !own_line) {
       const t = tokens[j * 3];
-      if (t !== punctuation_id && t !== operator_id) continue;
       const s = tokens[j * 3 + 1];
-      if (t === punctuation_id && word.punct.includes(input.charAt(s))) continue;
+      // before a keyword operator the word is a value, as in `x = get in o`
+      // or `for (const type of xs)`, unless a member or declaration starts at
+      // it: `get in() {}`, `type as = A`
+      if (t === keyword_id) {
+        if (KEYWORD_OPERATORS.has(word.word)) continue;
+        if (!KEYWORD_OPERATORS.has(input.slice(s, tokens[j * 3 + 2]))) continue;
+        if (at_member_start(input, tokens, ids, i)) continue;
+        if (declares_before(input, tokens, ids, word.word, i, j)) continue;
+      } else {
+        if (t !== punctuation_id && t !== operator_id) continue;
+        const c = input.charAt(s);
+        if (
+          t === punctuation_id &&
+          word.punct.includes(c) &&
+          // a modifier before `[` names a computed member, so it starts one:
+          // `async [k]() {}`, but `x = get[0]` indexes
+          !(
+            c === "[" &&
+            MEMBER_INDEX_WORDS.has(word.word) &&
+            !at_member_start(input, tokens, ids, i)
+          )
+        )
+          continue;
+      }
       if (t === operator_id && word.ops.includes(first_operator(input, s, tokens[j * 3 + 2])))
         continue;
       call = t === punctuation_id && input.charCodeAt(s) === 40;
@@ -669,7 +760,12 @@ export const js_frame_spec: FrameSpec = {
       },
       // a brace after a colon, even a coalesced one, is a type literal
       { prev_type: "punctuation", prev_last_char_in: ":", kind: "type_literal" },
-      { prev_type: "keyword", prev_texts: ["do", "try", "else", "finally"], kind: "block" },
+      // `catch` too, with no binding: `try {} catch { for (;;) {} }`
+      {
+        prev_type: "keyword",
+        prev_texts: ["do", "try", "else", "finally", "catch"],
+        kind: "block",
+      },
       // a static initialization block: `class C { static { if (a) b; } }`
       { prev_type: "keyword", prev_texts: ["static"], in_kinds: ["class"], kind: "block" },
       { prev_type: "punctuation", prev_last_char_in: ")", kind: "block" },

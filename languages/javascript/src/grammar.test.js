@@ -53,6 +53,40 @@ describe("JavaScript Grammar", () => {
   }
 });
 
+// the chars the tokenizer reads, a char read again after a probe counts again
+function reads(input) {
+  let count = 0;
+  const introspector = new Proxy(
+    {},
+    {
+      get: (_, name) =>
+        name === "before_char"
+          ? () => {
+              count++;
+            }
+          : () => {},
+    },
+  );
+  tokenize(input, grammar, introspector);
+  return count;
+}
+
+describe("declarations read linearly", () => {
+  it.each([
+    ["a long function name", (n) => `function ${"a".repeat(n)}() {}`],
+    ["function heads with no paren", (n) => "function a ".repeat(n)],
+    [
+      "function declarations",
+      (n) => "function f(a, b = {}) { return a / b; }\n/x/.test(s);\n".repeat(n),
+    ],
+    ["class heads", (n) => "class a extends b.c ".repeat(n)],
+    ["async heads", (n) => "async a ".repeat(n)],
+  ])("%s", (_, input) => {
+    const [r1, r2] = [400, 800].map((n) => reads(input(n)));
+    expect(r2 / r1).toBeLessThan(2.2);
+  });
+});
+
 describe("stack balance", () => {
   it("tokenizes the tail after 300 of every number form", () => {
     const unit =
@@ -85,6 +119,27 @@ describe("stack balance", () => {
       ["operator", "="],
       ["regex", "/re/"],
       ["punctuation", ";"],
+    ]);
+  });
+  it("tokenizes the tail after 300 blocks, objects and function bodies", () => {
+    const unit =
+      "if (a) { x = { b: {} } / 2; }\n" +
+      "x = function () { if (b) {} } / 2;\n" +
+      "f({ c: 1 }, () => { d(); });\n" +
+      "x = `${() => { if (a) { e(); } }}`;\n" +
+      "try {} catch {} finally {}\n";
+    const input = `${unit.repeat(300)}{}\n/re/.test(y);`;
+    const tail = get_tokens(input)
+      .slice(-7)
+      .map((t) => [t.type, input.slice(t.start, t.end)]);
+    expect(tail).toEqual([
+      ["punctuation", "{}"],
+      ["regex", "/re/"],
+      ["punctuation", "."],
+      ["function", "test"],
+      ["punctuation", "("],
+      ["identifier", "y"],
+      ["punctuation", ");"],
     ]);
   });
   it("tokenizes the tail after 300 control-statement heads", () => {
