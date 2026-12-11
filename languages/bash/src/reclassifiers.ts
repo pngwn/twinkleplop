@@ -31,12 +31,18 @@
 
 import {
   always,
+  as_claim_producer,
   compile_word_table,
   promote_function_calls,
   tag,
   word_table_get,
 } from "@twinkleplop/core";
-import type { LanguagePipeline, Reclassifier, TokenizeResult } from "@twinkleplop/core";
+import type {
+  ClaimingReclassifier,
+  LanguagePipeline,
+  Reclassifier,
+  TokenizeResult,
+} from "@twinkleplop/core";
 import { RESERVED_SET, BUILTIN_SET, BOOLEAN_SET, WORD_ENDS } from "./grammar.js";
 
 const is_ident_char = (ch: string): boolean => {
@@ -332,10 +338,41 @@ export const fix_shapes: Reclassifier = (input: string, result: TokenizeResult):
 // scope tracking, so this pass only catches the `(` form. runs AFTER
 // promote_keywords so reserved words (e.g. `if`) aren't promoted if they
 // ever appear in a parenthesized context.
-export const promote_bash_function_calls: Reclassifier = promote_function_calls(
-  "identifier",
-  "function",
-  { plain: true },
+//
+// the shared pattern skips chars that got no token, so on its own it would
+// read `a` in `a@(b)` or `git` in `git:(main)` as a name. a definition puts
+// only blanks between the name and `(`, so a claim stands only when the gap
+// after the name holds nothing but spaces and tabs
+const function_call_claims = (
+  promote_function_calls("identifier", "function", { plain: true }) as ClaimingReclassifier
+).__claim;
+
+const only_blanks_between = (input: string, from: number, to: number): boolean => {
+  for (let i = from; i < to; i++) {
+    const code = input.charCodeAt(i);
+    if (code !== 32 && code !== 9) return false;
+  }
+  return true;
+};
+
+export const promote_bash_function_calls: Reclassifier = as_claim_producer(
+  (input, tokens, token_types, sink, frames) => {
+    const n = tokens.length / 3;
+    function_call_claims(
+      input,
+      tokens,
+      token_types,
+      {
+        emit(i, type_id, precedence) {
+          const gap_end = i + 1 < n ? tokens[(i + 1) * 3 + 1] : input.length;
+          if (only_blanks_between(input, tokens[i * 3 + 2], gap_end)) {
+            sink.emit(i, type_id, precedence);
+          }
+        },
+      },
+      frames,
+    );
+  },
 );
 
 export const reclassifiers: LanguagePipeline = [
