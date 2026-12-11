@@ -155,6 +155,7 @@ export {
   js_paren_common,
   operators,
   operators_after_value,
+  tmpl_operators_after_value,
   division_keywords,
   keyword_routes,
   keywordsLiterals,

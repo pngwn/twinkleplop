@@ -69,6 +69,7 @@ import {
   js_common,
   member_access_entry,
   operators_after_value,
+  tmpl_operators_after_value,
   paren_group_state,
   paren_value_state,
   raw_grammar as js_grammar,
@@ -159,7 +160,7 @@ const ts_keywords_literals = (
 const ts_tmpl_division_rules = [
   ...js_tmpl_common,
   non_null_assertion(null),
-  ...operators_after_value("tmpl_regex_allow", null),
+  ...tmpl_operators_after_value,
   ...ts_keywords_literals("tmpl_regex_allow", null, "tmpl_control_head"),
 
   // decorator: `@` sigil enters a dedicated state that extends the
@@ -170,10 +171,11 @@ const ts_tmpl_division_rules = [
   match("}", TOKENS.punctuation, leave()),
   // `{` pushes tmpl_regex_allow to track brace depth.
   match("{", TOKENS.punctuation, enter("tmpl_regex_allow")),
-  match(["(", "["], TOKENS.punctuation, goto("tmpl_regex_allow")),
-  match("/", TOKENS.operator, goto("tmpl_regex_allow")),
+  match(["(", "["], TOKENS.punctuation, goto("tmpl_expression")),
+  match("/", TOKENS.operator, goto("tmpl_after_slash")),
   match([")", "]"], TOKENS.punctuation),
-  match([";", ",", ":"], TOKENS.punctuation, goto("tmpl_regex_allow")),
+  match([";", ":"], TOKENS.punctuation, goto("tmpl_regex_allow")),
+  match(",", TOKENS.punctuation, goto("tmpl_expression")),
   ...member_access_entry("member_access_tmpl"),
 
   on(NAME_START, goto("identifier_probe_tmpl")),
@@ -326,7 +328,7 @@ export default define_grammar({
         match(["(", "["], TOKENS.punctuation, goto("regex_allow")),
         TOP_BRACE_OPEN,
         // `/` is division
-        match("/", TOKENS.operator, goto("regex_allow")),
+        match("/", TOKENS.operator, goto("after_slash")),
 
         // punctuation. `:` separates a key/label/ternary alternate from
         // its value or a name from its type annotation.
@@ -361,7 +363,7 @@ export default define_grammar({
         regex_literal("regex_pattern_tmpl"),
         // `{` pushes tmpl_regex_allow recursively to track brace depth.
         match("{", TOKENS.punctuation, enter("tmpl_regex_allow")),
-        match(["(", "["], TOKENS.punctuation),
+        match(["(", "["], TOKENS.punctuation, goto("tmpl_expression")),
         match([")", "]"], TOKENS.punctuation, goto("tmpl_division")),
         ...member_access_entry("member_access_tmpl"),
         match([";", ",", ":"], TOKENS.punctuation),

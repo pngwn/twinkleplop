@@ -345,7 +345,7 @@ export default define_grammar({
         match("}", TOKENS.punctuation, leave()),
         regex_literal("regex_pattern_tmpl"),
         match("{", TOKENS.punctuation, enter("tmpl_regex_allow")),
-        match(["(", "["], TOKENS.punctuation),
+        match(["(", "["], TOKENS.punctuation, goto("tmpl_expression")),
         match([")", "]"], TOKENS.punctuation, goto("tmpl_division")),
         match([";", ",", ".", ":"], TOKENS.punctuation),
 
