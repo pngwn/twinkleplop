@@ -42,6 +42,7 @@
     "@twinkleplop/jsonc": "workspace:*",
     "@twinkleplop/markdown": "workspace:*",
     "@twinkleplop/mdsvex": "workspace:*",
+    "@twinkleplop/nginx": "workspace:*",
     "@twinkleplop/powershell": "workspace:*",
     "@twinkleplop/python": "workspace:*",
     "@twinkleplop/rust": "workspace:*",
