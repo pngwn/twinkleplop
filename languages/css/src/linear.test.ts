@@ -84,6 +84,13 @@ describe("linear time", () => {
     comments_before_a_close: ["x { ", "a /* c */ ", "}"],
     adjacent_comments: ["x { ", "a /* c *//* d */ ", "{ } }"],
     strings_in_attributes: ["x { ", "a &[b=\"c]\"] d &[e='f\\'g'] ", "{ } }"],
+    class_and_id_parts: ["x { ", ".a:b #c:d .e::f :g ", "{ } }"],
+    class_and_id_parts_before_a_semicolon: ["x { ", ".a #b :c ", "; }"],
+    class_and_id_parts_before_a_close: ["x { ", ".a #b ", "}"],
+    class_and_id_parts_to_the_end: ["x { ", ".a #b ", ""],
+    colons: ["x { ", ":a ", "{ } }"],
+    colons_before_a_semicolon: ["x { ", ":a ", "; }"],
+    colons_to_the_end: ["x { ", ":a ", ""],
   };
   for (const [name, [before, unit, after]] of Object.entries(runs)) {
     it(`grows linearly on ${name.replace(/_/g, " ")}`, () => {

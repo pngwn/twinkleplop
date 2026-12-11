@@ -95,12 +95,15 @@ const run_states = (kind: Kind) => {
     [gap]: {
       rules: [
         match("/*", TOKENS.comment, goto(`run_${kind}_comment`)),
-        on([...T_CHARS, "@", ":"], leave()),
+        on([...T_CHARS, "@"], leave()),
+        // a selector run has a `{` ahead, so a `:` in it is a pseudo-class
+        ...(kind === "sel"
+          ? [PSEUDO_ELEMENT, match(":", TOKENS.selector_pseudo, goto("run_sel_pseudo"))]
+          : [on(":", leave()), PSEUDO_ELEMENT]),
         match("--", TOKENS.css_variable, goto(`run_${kind}_custom`)),
         match("&", TOKENS.selector, goto(nested)),
         CLASS_SELECTOR,
         ID_SELECTOR,
-        PSEUDO_ELEMENT,
         on([LETTER, "-"], goto(`run_${kind}_word`)),
         fallback({}),
       ],
@@ -308,10 +311,6 @@ export default define_grammar({
         // Parent selector for nested CSS
         PARENT_SELECTOR,
 
-        // Class / ID selectors (could be nested selector)
-        CLASS_SELECTOR,
-        ID_SELECTOR,
-
         // Pseudo-element
         PSEUDO_ELEMENT,
 
@@ -319,13 +318,12 @@ export default define_grammar({
         // that go directly to value state.
         match("--", TOKENS.css_variable, enter("css_custom_property_declaration")),
 
-        // Colon could be property delimiter or pseudo-selector
-        match(":", TOKENS.punctuation, enter("value")),
-
-        // Identifiers — could be properties or nested selectors.
+        // Identifiers, class / ID selectors and colons — could start a
+        // property or a nested selector (`.b:hover {`, `:hover {`).
         // Use probe state to disambiguate.
         on("-", enter("probe_identifier")),
-        on(LETTER, enter("probe_identifier")),
+        on([LETTER, ".", "#"], enter("probe_identifier")),
+        on(":", enter("probe_colon")),
       ],
     },
 
@@ -379,6 +377,18 @@ export default define_grammar({
         // Closing brace or semicolon → property
         on([";", "}"], enter("run_prop_word")),
       ],
+    },
+
+    // a `:` in a block: a pseudo-class with a `{` ahead, else the start of a
+    // value
+    probe_colon: {
+      mode: "probe",
+      fallback: "colon_value",
+      rules: [on("{", enter("run_sel_word")), on([";", "}"], enter("colon_value"))],
+    },
+
+    colon_value: {
+      rules: [match(":", TOKENS.punctuation, goto("value"))],
     },
 
     ...run_states("sel"),
