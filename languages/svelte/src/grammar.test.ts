@@ -139,6 +139,42 @@ describe("Svelte grammar — HTML structure", () => {
     expect(raw).toHaveLength(1);
     expect(raw[0].value).toBe("p { color: red; }");
   });
+
+  it.each([
+    ['const s = "</div>"; let x = 1;'],
+    ["const s = `</div>`; let x = 1;"],
+    ["// </div>\nlet x = 1;"],
+    ["let ok = /</.test(s);"],
+    ["x </scripts> y"],
+  ])("keeps a `</` that is not `</script>` as script text in %j", (body) => {
+    const tokens = tokens_of(`<script>${body}</script><p>`);
+    expect(tokens.filter((t) => t.type === "raw_script").map((t) => t.value)).toEqual([body]);
+    const names = tokens.filter((t) => t.type === "tag_name").map((t) => t.value);
+    expect(names).toEqual(["script", "script", "p"]);
+  });
+
+  it.each([['a { content: "</div>"; color: red }'], ["/* </div> */ a {}"]])(
+    "keeps a `</` that is not `</style>` as style text in %j",
+    (body) => {
+      const tokens = tokens_of(`<style>${body}</style><p>`);
+      expect(tokens.filter((t) => t.type === "raw_style").map((t) => t.value)).toEqual([body]);
+      const names = tokens.filter((t) => t.type === "tag_name").map((t) => t.value);
+      expect(names).toEqual(["style", "style", "p"]);
+    },
+  );
+
+  // the main loop reads one char per step, so charCodeAt calls count the work.
+  // doubling the input adds about twice the work of the last doubling when
+  // linear, about four times when quadratic
+  it.each([["<script>"], ["<style>"]])(
+    "work grows linearly with many `</` after %j and no closer",
+    (open) => {
+      const [w400, w800, w1600] = [400, 800, 1600].map((n) =>
+        char_reads(() => tokens_of(open + "a </b ".repeat(n))),
+      );
+      expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
+    },
+  );
 });
 
 describe("Svelte grammar — `{expression}` interpolations", () => {
@@ -359,3 +395,18 @@ describe("Svelte grammar — fixtures", () => {
     });
   }
 });
+
+function char_reads(work: () => void): number {
+  const saved = String.prototype.charCodeAt;
+  let calls = 0;
+  String.prototype.charCodeAt = function (this: string, index: number) {
+    calls++;
+    return saved.call(this, index);
+  };
+  try {
+    work();
+  } finally {
+    String.prototype.charCodeAt = saved;
+  }
+  return calls;
+}

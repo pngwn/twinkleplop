@@ -12,8 +12,6 @@
 //   - Style data: same treatment for `<style>…</style>` → `raw_style`
 //
 // Known limitations (acceptable for MVP):
-//   - `</script ` (whitespace before `>`) is not recognized as the end of
-//     script data — we only match literal `</script>`.
 //   - `<script-*>` custom elements (rare) will be mis-tokenized as script
 //     tags because the boundary check can't exclude `-`.
 //   - CDATA sections are not handled.
@@ -50,8 +48,9 @@ const ascii_cases = (word: string): string[] => {
 
 const SCRIPT = ascii_cases("script");
 const STYLE = ascii_cases("style");
-const SCRIPT_CLOSE = SCRIPT.map((name) => name + ">");
-const STYLE_CLOSE = STYLE.map((name) => name + ">");
+// a browser ends script and style data only at `</script` or `</style`
+// followed by one of these; any other `</` is text
+const CLOSE_NAME_ENDS = [">", "/", " ", "\t", "\n", "\r", "\f"];
 
 const ASCII_ALPHA = range([
   ["a", "z"],
@@ -184,19 +183,21 @@ export default define_grammar({
     },
 
     // -------------------------------------------------------------------
-    // script_content — raw text until `</script>`
+    // script_content — raw text until `</script` (any case) then whitespace, `/` or `>`
     // -------------------------------------------------------------------
     //
     // We can't atomically match `</script>` and emit three tokens
     // (`</` tag-boundary · `script` tag-name · `>` tag-boundary) in a
     // single rule, so the closer is split via a probe chain:
-    //   1. on `</`, enter a probe that looks ahead for `script>`
-    //   2. if found, goto() the emitter chain (no stack push) — which
-    //      rewinds to `<` and emits the three tokens, then leave()s
+    //   1. on `</`, enter a probe that checks the very next chars for
+    //      `script`, then one more probe for a char that ends the name.
+    //   2. if both match, goto() the emitter chain (no stack push) —
+    //      which rewinds to `<` and emits the tokens, then leave()s
     //      all the way back to the content state.
-    //   3. if not found, fallback pushes script_content back on the
-    //      stack, emits `<` as raw_script, and leave()s — the `/` and
-    //      following chars continue to coalesce as raw_script.
+    //   3. on any other char (or EOF), the fail state pushes
+    //      script_content back on the stack, emits `<` as raw_script,
+    //      and leave()s — the `/` and following chars continue to
+    //      coalesce as raw_script.
     //
     // Adjacent same-type tokens are coalesced by the tokenizer so the
     // entire script body ends up as one raw_script token span.
@@ -207,7 +208,13 @@ export default define_grammar({
     script_close_probe: {
       mode: "probe",
       fallback: "script_close_fail",
-      rules: [on(SCRIPT_CLOSE, goto("script_close_emit"))],
+      rules: [on(SCRIPT, goto("script_close_end_probe")), fallback(enter("script_close_fail"))],
+    },
+
+    script_close_end_probe: {
+      mode: "probe",
+      fallback: "script_close_fail",
+      rules: [on(CLOSE_NAME_ENDS, goto("script_close_emit")), fallback(enter("script_close_fail"))],
     },
 
     script_close_fail: {
@@ -223,7 +230,12 @@ export default define_grammar({
     },
 
     script_close_gt: {
-      rules: [match(">", TOKENS.punctuation, leave())],
+      rules: [
+        match("/>", TOKENS.punctuation, leave()),
+        match(">", TOKENS.punctuation, leave()),
+        match("/", TOKENS.punctuation),
+        ...insideTagRules,
+      ],
     },
 
     // -------------------------------------------------------------------
@@ -238,7 +250,7 @@ export default define_grammar({
     },
 
     // -------------------------------------------------------------------
-    // style_content — raw text until `</style>` (same probe-chain shape
+    // style_content — raw text until `</style` (any case) then whitespace, `/` or `>` (same probe-chain shape
     // as script_content; see the comment on script_content above).
     // -------------------------------------------------------------------
     style_content: {
@@ -248,7 +260,13 @@ export default define_grammar({
     style_close_probe: {
       mode: "probe",
       fallback: "style_close_fail",
-      rules: [on(STYLE_CLOSE, goto("style_close_emit"))],
+      rules: [on(STYLE, goto("style_close_end_probe")), fallback(enter("style_close_fail"))],
+    },
+
+    style_close_end_probe: {
+      mode: "probe",
+      fallback: "style_close_fail",
+      rules: [on(CLOSE_NAME_ENDS, goto("style_close_emit")), fallback(enter("style_close_fail"))],
     },
 
     style_close_fail: {
@@ -264,7 +282,12 @@ export default define_grammar({
     },
 
     style_close_gt: {
-      rules: [match(">", TOKENS.punctuation, leave())],
+      rules: [
+        match("/>", TOKENS.punctuation, leave()),
+        match(">", TOKENS.punctuation, leave()),
+        match("/", TOKENS.punctuation),
+        ...insideTagRules,
+      ],
     },
   },
 });
