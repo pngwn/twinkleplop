@@ -148,3 +148,114 @@ describe("an escape in a selector name is a string_escape inside the name", () =
     ]);
   });
 });
+
+describe("a selector name takes non-ASCII chars and a leading escape", () => {
+  const pairs = (input: string) => get_tokens(input).map((t) => [t.type, t.match]);
+  const braces = [
+    ["punctuation", "{"],
+    ["punctuation", "}"],
+  ];
+
+  it.each([
+    [".café { }", [["selector_class", ".café"]]],
+    ["#über { }", [["selector_id", "#über"]]],
+    ["café { }", [["selector", "café"]]],
+    ["été { }", [["selector", "été"]]],
+    [".a😀b { }", [["selector_class", ".a😀b"]]],
+    [
+      "\\31 23 { }",
+      [
+        ["string_escape", "\\31 "],
+        ["selector", "23"],
+      ],
+    ],
+    [
+      "\\@b { }",
+      [
+        ["string_escape", "\\@"],
+        ["selector", "b"],
+      ],
+    ],
+  ])("%j", (input, name) => {
+    expect(pairs(input)).toEqual([...name, ...braces]);
+  });
+
+  it.each([
+    [
+      "a { \\@b { } }",
+      [
+        ["string_escape", "\\@"],
+        ["selector", "b"],
+      ],
+    ],
+    ["a { .café { } }", [["selector_class", ".café"]]],
+    ["a { été { } }", [["selector", "été"]]],
+  ])("nested: %j", (input, name) => {
+    expect(pairs(input)).toEqual([
+      ["selector", "a"],
+      ["punctuation", "{"],
+      ...name,
+      ...braces,
+      ["punctuation", "}"],
+    ]);
+  });
+
+  it("a property that starts with an escape or a non-ASCII char is read as a property", () => {
+    expect(pairs("a { \\@b: 1; été: 2; }")).toEqual([
+      ["selector", "a"],
+      ["punctuation", "{"],
+      ["string_escape", "\\@"],
+      ["property", "b"],
+      ["punctuation", ":"],
+      ["number", "1"],
+      ["punctuation", ";"],
+      ["property", "été"],
+      ["punctuation", ":"],
+      ["number", "2"],
+      ["punctuation", ";"],
+      ["punctuation", "}"],
+    ]);
+  });
+});
+
+describe("a leading escape reads in linear time", () => {
+  // each character read by the tokenizer, through a stand-in for the input
+  const reads = (input: string) => {
+    let count = 0;
+    const counted = new Proxy(Object(input), {
+      get(target, key) {
+        if (key === "length") return input.length;
+        if (key === "charCodeAt" || key === "codePointAt" || key === "charAt") {
+          return (i: number) => {
+            count++;
+            return input[key](i);
+          };
+        }
+        if (key === "startsWith") {
+          return (search: string, from?: number) => {
+            count += search.length;
+            return input.startsWith(search, from);
+          };
+        }
+        if (key === "substring" || key === "slice") return input[key].bind(input);
+        if (typeof key === "string" && /^\d+$/.test(key)) {
+          count++;
+          return input[Number(key)];
+        }
+        const value = Reflect.get(target, key);
+        if (typeof value === "function") throw new Error(`uncounted read through ${String(key)}`);
+        return value;
+      },
+    });
+    tokenize(counted as unknown as string, grammar);
+    return count;
+  };
+
+  it.each([
+    ["names", "\\31 a ", "{ }"],
+    ["names to the end", "\\@b ", ""],
+  ])("grows linearly on %s", (_, unit, after) => {
+    const run = (n: number) => reads(unit.repeat(n) + after);
+    expect(run(1024) / run(64)).toBeLessThan(16.5);
+  });
+});
