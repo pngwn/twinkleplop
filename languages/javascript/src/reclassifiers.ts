@@ -1421,12 +1421,23 @@ function is_ascii_word_char(code: number): boolean {
 export function may_embed_groups(input: string): boolean {
   if (input.includes("/**")) return true;
   let tick = input.indexOf("`");
+  let last_tick = -1;
+  let last_end = 0;
   while (tick !== -1) {
     // the grammar drops some characters without a token, so skipping every
     // non word character keeps this a superset
     let end = tick;
-    while (end > 0 && !is_ascii_word_char(input.charCodeAt(end - 1))) end--;
+    while (end > 0 && !is_ascii_word_char(input.charCodeAt(end - 1))) {
+      end--;
+      // the walk back from the last backtick already went on from here
+      if (end === last_tick) {
+        end = last_end;
+        break;
+      }
+    }
     if (input.startsWith("css", end - 3) || input.startsWith("html", end - 4)) return true;
+    last_tick = tick;
+    last_end = end;
     tick = input.indexOf("`", tick + 1);
   }
   return false;
