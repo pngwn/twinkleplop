@@ -47,7 +47,7 @@
 //     rule plus coalescing. hex literals (`0xff`) and base-N literals
 //     (`2#1010`, `16#ff`) split across 2-3 tokens because hex-digit
 //     letters overlap with identifiers and the `#` base separator is
-//     punctuation; the `merge_numbers` reclassifier stitches them back
+//     punctuation; the `fix_shapes` reclassifier stitches them back
 //     into single `number` tokens.
 //
 // known limitations:
@@ -81,7 +81,7 @@
 //     they're simply the /usr/bin/true /usr/bin/false commands.
 //   - `[[`, `]]` and `!` right after a word char (`x[[`, `a]]`, `hi!`) still
 //     match, the grammar checks only the char after them. a `:` there is
-//     dropped by the `drop_colon_in_word` reclassifier.
+//     dropped by the `fix_shapes` reclassifier.
 
 import {
   ALNUM,

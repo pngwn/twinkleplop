@@ -113,32 +113,12 @@ export const extend_variables: Reclassifier = (
 const BASH_WORDS = compile_word_table([RESERVED_SET, BUILTIN_SET, BOOLEAN_SET]);
 
 // a char at `i` ends a shell word, or `i` is past either end of the input
-const ends_word = (input: string, i: number): boolean =>
-  i < 0 || i >= input.length || WORD_ENDS.includes(input[i]);
-
-// the grammar reads `:` as the null builtin only when the char after it ends
-// a word. this drops one whose char before is part of the word, as in
-// `https://`, leaving it plain as a `:` with a word char after it is
-export const drop_colon_in_word: Reclassifier = (
-  input: string,
-  result: TokenizeResult,
-): TokenizeResult => {
-  const src = result.tokens;
-  const token_types = result.token_types;
-  const builtin_id = token_types.indexOf("builtin");
-  if (builtin_id < 0) return { tokens: src, token_types };
-  let out: number[] | null = null;
-  for (let i = 0; i < src.length; i += 3) {
-    const start = src[i + 1];
-    const drop =
-      src[i] === builtin_id &&
-      src[i + 2] === start + 1 &&
-      input[start] === ":" &&
-      !ends_word(input, start - 1);
-    if (drop && out === null) out = Array.from(src.subarray(0, i));
-    if (out !== null && !drop) out.push(src[i], start, src[i + 2]);
-  }
-  return { tokens: out === null ? src : new Uint32Array(out), token_types };
+const WORD_END_CODES = new Uint8Array(128);
+for (const char of WORD_ENDS) WORD_END_CODES[char.charCodeAt(0)] = 1;
+const ends_word = (input: string, i: number): boolean => {
+  if (i < 0 || i >= input.length) return true;
+  const code = input.charCodeAt(i);
+  return code < 128 && WORD_END_CODES[code] === 1;
 };
 
 export const promote_keywords: Reclassifier = (
@@ -169,8 +149,8 @@ export const promote_keywords: Reclassifier = (
     if (tokens[i * 3] !== identifier_id) continue;
     const start = tokens[i * 3 + 1];
     const end = tokens[i * 3 + 2];
-    if (!ends_word(input, start - 1) || !ends_word(input, end)) continue;
     const word = word_table_get(BASH_WORDS, input, start, end);
+    if (word === 0 || !ends_word(input, start - 1) || !ends_word(input, end)) continue;
     if (word === 1) tokens[i * 3] = keyword_id;
     else if (word === 2) tokens[i * 3] = builtin_id;
     else if (word === 3) tokens[i * 3] = boolean_id;
@@ -179,7 +159,7 @@ export const promote_keywords: Reclassifier = (
   return { tokens, token_types };
 };
 
-// merge_numbers — fix hex and base-N numeric literals in arithmetic.
+// fix_shapes — fix hex and base-N numeric literals in arithmetic, and a `:` inside a word.
 //
 // bash arithmetic accepts `0xff`, `0xDEADBEEF`, and `N#digits` (base-N)
 // as numeric literals. the grammar can't tokenize these as one token
@@ -196,30 +176,45 @@ export const promote_keywords: Reclassifier = (
 //   - number, followed by immediately adjacent `#` punctuation, followed
 //     by an immediately adjacent number or identifier, becomes one
 //     number token. this handles `2#1010`, `16#ff`, `64#Az` etc.
-export const merge_numbers: Reclassifier = (
-  input: string,
-  result: TokenizeResult,
-): TokenizeResult => {
+//
+// the same pass drops a `:` builtin that is part of a word. the grammar
+// reads `:` as the null builtin only when the char after it ends a word, so
+// this drops one whose char before is part of the word, as in `https://`,
+// leaving it plain as a `:` with a word char after it is. one pass over the
+// tokens does both, and it copies them only when it changes one
+export const fix_shapes: Reclassifier = (input: string, result: TokenizeResult): TokenizeResult => {
   const src_tokens = result.tokens;
   const token_types = result.token_types.slice();
   const n = src_tokens.length / 3;
   if (n === 0) return { tokens: src_tokens, token_types };
 
   const number_id = token_types.indexOf("number");
-  if (number_id < 0) return { tokens: src_tokens, token_types };
+  const builtin_id = token_types.indexOf("builtin");
+  if (number_id < 0 && builtin_id < 0) return { tokens: src_tokens, token_types };
 
   const identifier_id = token_types.indexOf("identifier");
   const punctuation_id = token_types.indexOf("punctuation");
 
-  const out: number[] = [];
+  let out: number[] | null = null;
   let i = 0;
   while (i < n) {
     const type = src_tokens[i * 3];
     const start = src_tokens[i * 3 + 1];
     const end = src_tokens[i * 3 + 2];
 
+    if (
+      type === builtin_id &&
+      end === start + 1 &&
+      input.charCodeAt(start) === 58 &&
+      !ends_word(input, start - 1)
+    ) {
+      out ??= Array.from(src_tokens.subarray(0, i * 3));
+      i++;
+      continue;
+    }
+
     if (type !== number_id) {
-      out.push(type, start, end);
+      if (out !== null) out.push(type, start, end);
       i++;
       continue;
     }
@@ -246,6 +241,7 @@ export const merge_numbers: Reclassifier = (
           j++;
         }
         if (merged_end > end) {
+          out ??= Array.from(src_tokens.subarray(0, i * 3));
           out.push(number_id, start, merged_end);
           i = j;
           continue;
@@ -270,6 +266,7 @@ export const merge_numbers: Reclassifier = (
         const tail_ok =
           tail_type === number_id || (identifier_id >= 0 && tail_type === identifier_id);
         if (tail_ok && tail_start === punct_end) {
+          out ??= Array.from(src_tokens.subarray(0, i * 3));
           out.push(number_id, start, tail_end);
           i += 3;
           continue;
@@ -277,11 +274,11 @@ export const merge_numbers: Reclassifier = (
       }
     }
 
-    out.push(type, start, end);
+    if (out !== null) out.push(type, start, end);
     i++;
   }
 
-  return { tokens: new Uint32Array(out), token_types };
+  return { tokens: out === null ? src_tokens : new Uint32Array(out), token_types };
 };
 
 // reclassifier ordering:
@@ -289,14 +286,14 @@ export const merge_numbers: Reclassifier = (
 //      must run BEFORE promote_keywords so `$for` stays a variable
 //      (keyword promotion would rewrite `for` first, then extend would
 //      miss it).
-//   2. merge_numbers — merges split hex / base-N number literals in
-//      arithmetic back into single number tokens.
-//   3. drop_colon_in_word — drops a `:` builtin that is part of a word.
-//   4. promote_keywords — rewrites plain identifier tokens that are a whole
+//   2. fix_shapes — merges split hex / base-N number literals in
+//      arithmetic back into single number tokens, and drops a `:` builtin
+//      that is part of a word.
+//   3. promote_keywords — rewrites plain identifier tokens that are a whole
 //      shell word and match reserved words / builtins / booleans to their
 //      proper types.
 //
-// extend_variables, merge_numbers and drop_colon_in_word are token-boundary corrections — they
+// extend_variables and fix_shapes are token-boundary corrections — they
 // reshape the stream in ways that downstream consumers and grammars assume,
 // so they run at every fidelity. promote_keywords is the identifier-fidelity
 // pass and can be dropped via `fidelity: 'low'`.
@@ -314,8 +311,7 @@ export const promote_bash_function_calls: Reclassifier = promote_function_calls(
 
 export const reclassifiers: LanguagePipeline = [
   always(extend_variables, "shape"),
-  always(merge_numbers, "shape"),
-  always(drop_colon_in_word, "shape"),
+  always(fix_shapes, "shape"),
   tag(promote_keywords, ["keyword", "builtin", "boolean"]),
   tag(promote_bash_function_calls, ["function"]),
 ];

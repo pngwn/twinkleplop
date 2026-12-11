@@ -584,7 +584,7 @@ export type ClaimingReclassifier = Reclassifier & {
 //                 tokens, otherwise changes token count / positions). must
 //                 run sequentially and before type_claim passes because
 //                 downstream passes' token indices depend on the final stream
-//                 shape. examples: bash/extend_variables, bash/merge_numbers,
+//                 shape. examples: bash/extend_variables, bash/fix_shapes,
 //                 rust/extend_lifetime_over_type.
 //   type_claim  — rewrites only token TYPES (no shape changes). the vast
 //                 majority of passes. in the current architecture these still
