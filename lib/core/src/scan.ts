@@ -124,14 +124,12 @@ export class TokenView {
 // where each bracket closes, found in one pass so a finder can step over a
 // bracketed group instead of walking it. every bracket char (`(`, `[`, `{`
 // and their closers) in a token of the punctuation type counts toward one
-// depth, so `(` closes at `]` as readily as at `)`. brackets are numbered
-// in input order.
+// depth, so `(` closes at `]` as readily as at `)`. both tables are indexed
+// by the opener's char position, so a find reads no chars at all.
 interface BracketCloses {
-  // number of the first bracket in token i (length = token count + 1)
-  first: Int32Array;
-  // token index of bracket b's closer, or -1 when b is a closer or never closes
+  // token index of the closer + 1, or 0 when the char is no opener or never closes
   close_token: Int32Array;
-  // char offset of bracket b's closer within its token
+  // char offset of that closer within its token
   close_offset: Int32Array;
 }
 
@@ -145,53 +143,37 @@ function is_close_bracket(ch: number): boolean {
 
 function bracket_closes(input: string, tokens: Uint32Array, punct_id: number): BracketCloses {
   const count = tokens.length / 3;
-  const first = new Int32Array(count + 1);
-  let total = 0;
-  for (let k = 0; k < count; k++) {
-    first[k] = total;
-    if (tokens[k * 3] !== punct_id) continue;
-    const e = tokens[k * 3 + 2];
-    for (let p = tokens[k * 3 + 1]; p < e; p++) {
-      const ch = input.charCodeAt(p);
-      if (is_open_bracket(ch) || is_close_bracket(ch)) total++;
-    }
-  }
-  first[count] = total;
-  const close_token = new Int32Array(total).fill(-1);
-  const close_offset = new Int32Array(total);
-  const open = new Int32Array(total);
-  let depth = 0;
+  const close_token = new Int32Array(input.length);
+  const close_offset = new Int32Array(input.length);
+  const open: number[] = [];
   for (let k = 0; k < count; k++) {
     if (tokens[k * 3] !== punct_id) continue;
     const s = tokens[k * 3 + 1];
     const e = tokens[k * 3 + 2];
-    let b = first[k];
     for (let p = s; p < e; p++) {
       const ch = input.charCodeAt(p);
       if (is_open_bracket(ch)) {
-        open[depth++] = b++;
-      } else if (is_close_bracket(ch)) {
-        if (depth > 0) {
-          const o = open[--depth];
-          close_token[o] = k;
-          close_offset[o] = p - s;
-        }
-        b++;
+        open.push(p);
+      } else if (is_close_bracket(ch) && open.length > 0) {
+        const o = open.pop()!;
+        close_token[o] = k + 1;
+        close_offset[o] = p - s;
       }
     }
   }
-  return { first, close_token, close_offset };
+  return { close_token, close_offset };
 }
 
 /**
  * finds where a bracket closes. every bracket char (`(`, `[`, `{` and their
  * closers) in a token of the punctuation type counts toward one depth, so
  * `(` closes at `]` as readily as at `)`. a find walks from the bracket to
- * its closer. once the finds have walked twice as many tokens as the input
- * holds, the finder builds a table of every close in one pass and answers
- * from it. so finds from many unclosed brackets cost linear work, not a walk
- * to the end of the input from each one, and a pass whose groups close
- * nearby never builds the table.
+ * its closer, paying one step for each token it passes and one for each
+ * char it reads. once the finds have paid twice the input's length, the
+ * finder builds a table of every close in one pass and answers from it
+ * without reading the input. so finds from many unclosed brackets cost
+ * linear work, even when the brackets share one long token, and a pass
+ * whose groups close nearby never builds the table.
  */
 export class BracketFinder {
   /** token index of the closer the last successful `find` found */
@@ -202,14 +184,14 @@ export class BracketFinder {
   private readonly tokens: Uint32Array;
   private readonly punct_id: number;
   private closes: BracketCloses | null = null;
-  // tokens finds may still walk before the table is built
+  // steps finds may still take before the table is built
   private budget: number;
 
   constructor(input: string, tokens: Uint32Array, punct_id: number) {
     this.input = input;
     this.tokens = tokens;
     this.punct_id = punct_id;
-    this.budget = (tokens.length / 3) * 2;
+    this.budget = input.length * 2;
   }
 
   /**
@@ -220,40 +202,36 @@ export class BracketFinder {
     const { input, tokens } = this;
     if (this.closes === null) {
       const count = tokens.length / 3;
-      const end = Math.min(count, idx + this.budget);
+      let budget = this.budget;
       let depth = 0;
       let p = tokens[idx * 3 + 1] + offset;
-      for (let k = idx; k < end; k++) {
+      walk: for (let k = idx; k < count; k++) {
+        if (--budget < 0) break walk;
         if (tokens[k * 3] !== this.punct_id) continue;
         const s = tokens[k * 3 + 1];
         const e = tokens[k * 3 + 2];
         if (k > idx) p = s;
         for (; p < e; p++) {
+          if (--budget < 0) break walk;
           const ch = input.charCodeAt(p);
           if (is_open_bracket(ch)) depth++;
           else if (is_close_bracket(ch) && --depth === 0) {
-            this.budget -= k - idx;
+            this.budget = budget;
             this.close_token = k;
             this.close_offset = p - s;
             return true;
           }
         }
       }
-      this.budget -= end - idx;
-      if (end === count) return false;
+      this.budget = budget;
+      if (budget >= 0) return false;
       this.closes = bracket_closes(input, tokens, this.punct_id);
     }
-    const closes = this.closes;
-    let b = closes.first[idx];
-    const s = tokens[idx * 3 + 1];
-    for (let p = s; p < s + offset; p++) {
-      const ch = input.charCodeAt(p);
-      if (is_open_bracket(ch) || is_close_bracket(ch)) b++;
-    }
-    const close = closes.close_token[b];
-    if (close < 0) return false;
-    this.close_token = close;
-    this.close_offset = closes.close_offset[b];
+    const o = tokens[idx * 3 + 1] + offset;
+    const close = this.closes.close_token[o];
+    if (close === 0) return false;
+    this.close_token = close - 1;
+    this.close_offset = this.closes.close_offset[o];
     return true;
   }
 }

@@ -1149,8 +1149,10 @@ function statement_ends_before(
   }
   const p = view.prev_non_trivia(k - 1);
   if (p < 0) return false;
-  if (!ends_expression(view, p, keyword_id, operator_id, punctuation_id)) return false;
-  return has_line_break(view, view.tokens[p * 3 + 2], view.tokens[k * 3 + 1]);
+  // the line break test goes first: ends_expression reads back over a run
+  // of postfix operators, and only a token after a line break may do so
+  if (!has_line_break(view, view.tokens[p * 3 + 2], view.tokens[k * 3 + 1])) return false;
+  return ends_expression(view, p, keyword_id, operator_id, punctuation_id);
 }
 
 const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink) => {
