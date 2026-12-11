@@ -57,30 +57,37 @@ const promote_go_functions_fn: ClaimFn = (input, tokens, token_types, sink) => {
   const view = make_token_view(input, tokens, token_types);
   const n = view.count;
 
-  const matching_close = (
-    start_idx: number,
-    open: string,
-    close: string,
-  ): { idx: number; offset: number } | null => {
+  // where each `[` that starts a token closes, or null when it never does.
+  // a scan records every `[` inside it too, so no token is scanned twice
+  const closes = new Map<number, { idx: number; offset: number } | null>();
+
+  const matching_close = (start_idx: number): { idx: number; offset: number } | null => {
     if (start_idx < 0 || view.kind_of(start_idx) !== punctuation_id) {
       return null;
     }
     const first = view.text_of(start_idx);
-    if (first[0] !== open) return null;
-    let depth = 0;
+    if (first[0] !== "[") return null;
+    const known = closes.get(start_idx);
+    if (known !== undefined) return known;
+    // each open `[` as its token index, or -1 when it does not start one
+    const open: number[] = [];
     for (let k = start_idx; k < n; k++) {
       if (view.is_trivia(k)) continue;
       if (view.kind_of(k) !== punctuation_id) continue;
       const text = view.text_of(k);
       for (let offset = 0; offset < text.length; offset++) {
         const ch = text[offset];
-        if (ch === open) depth++;
-        else if (ch === close) {
-          depth--;
-          if (depth === 0) return { idx: k, offset: offset + 1 };
+        if (ch === "[") open.push(offset === 0 ? k : -1);
+        else if (ch === "]") {
+          const from = open.pop()!;
+          if (from < 0) continue;
+          const close = { idx: k, offset: offset + 1 };
+          closes.set(from, close);
+          if (open.length === 0) return close;
         }
       }
     }
+    for (const from of open) if (from >= 0) closes.set(from, null);
     return null;
   };
 
@@ -97,7 +104,7 @@ const promote_go_functions_fn: ClaimFn = (input, tokens, token_types, sink) => {
     const text = view.text_of(next);
     if (text.startsWith("(")) return true;
     if (!text.startsWith("[")) return false;
-    const close = matching_close(next, "[", "]");
+    const close = matching_close(next);
     return close != null && has_open_paren_after(close);
   };
 
