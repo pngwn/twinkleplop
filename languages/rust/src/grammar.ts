@@ -479,6 +479,8 @@ export default define_grammar({
         match("\\", TOKENS.string_escape, enter("esc_simple")),
         // closing quote (empty char literal)
         match("'", TOKENS.string, leave()),
+        // an emoji is two UTF-16 units: take both before the closing quote
+        match(range([[0xd800, 0xdbff]]), TOKENS.string, goto("char_literal_low")),
         // body character then expect closing quote
         fallback({ token: TOKENS.string, ...goto("char_literal_close") }),
       ],
@@ -518,6 +520,14 @@ export default define_grammar({
       rules: [match("'", TOKENS.string, leave()), fallback(leave())],
     },
 
+    // second half of an emoji, then expect the closing `'`
+    char_literal_low: {
+      rules: [
+        match(range([[0xdc00, 0xdfff]]), TOKENS.string, goto("char_literal_close")),
+        fallback(goto("char_literal_close")),
+      ],
+    },
+
     // -------------------------------------------------------------------
     // lifetime_token — entered after probe rewinds to the `'`.
     // the leading `'` is punctuation, the identifier body is tagged
@@ -542,6 +552,7 @@ export default define_grammar({
         match("\\x", TOKENS.string_escape, enter("esc_hex")),
         match("\\", TOKENS.string_escape, enter("esc_simple")),
         match("'", TOKENS.string, leave()),
+        match(range([[0xd800, 0xdbff]]), TOKENS.string, goto("char_literal_low")),
         fallback({ token: TOKENS.string, ...goto("char_literal_close") }),
       ],
     },
