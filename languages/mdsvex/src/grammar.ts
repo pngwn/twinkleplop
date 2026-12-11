@@ -17,6 +17,8 @@
 //   `pre` and `textarea` content is read as markdown
 //   a fence in a block quote keeps the `>` markers in its code
 //   an unclosed `{` or tag runs on where pfm makes it text
+//   a comment in emphasis or link text must close before the closing delimiter
+//   a comment in a paragraph must close before a line that could start another block
 
 import {
   ALNUM,
@@ -76,6 +78,7 @@ for (const name of SVELTE_STATES) {
 const WS = [" ", "\t"];
 const WS_EOL = [" ", "\t", "\n", "\r"];
 const NAME_CHARS = [ALNUM, "_", "-"];
+const HASHES = [6, 5, 4, 3, 2, 1].map((count) => "#".repeat(count));
 
 const WORD_CHARS = [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"];
 
@@ -126,7 +129,65 @@ const PARAGRAPH_ENDS = [
   "\n{/",
 ];
 
-const COMMENT = within("<!--", "-->", TOKENS.comment);
+// `<!-->` and `<!--->` are whole comments (commonmark 0.31)
+const SHORT_COMMENTS = ["<!--->", "<!-->"];
+const SHORT_COMMENT = match(SHORT_COMMENTS, TOKENS.comment);
+
+// every line start block_start reads as something other than paragraph text
+const LINE_STOPS = [
+  "\n",
+  "\r",
+  "```",
+  ...HASHES.flatMap((hashes) => [`${hashes} `, `${hashes}\t`, `${hashes}\n`]),
+  "---",
+  "***",
+  "___",
+  ">",
+  "- ",
+  "* ",
+  "+ ",
+  DIGIT,
+  "::",
+  "|",
+  "[",
+  "<!--",
+];
+
+interface CommentContext {
+  name: string;
+  token: string | undefined;
+  word: (back: string) => GrammarState;
+  // where the comment probe gives up, it turns the state into its copy named by the argument
+  probe: (plain: string) => GrammarRule[];
+  // `plain` is the copy where `<!--` is text
+  rules: (comment: GrammarRule[], word: string, plain: boolean) => GrammarRule[];
+}
+
+// an inline comment is one only if a probe finds its `-->` first. a rejected one turns the
+// state into a copy that reads `<!--` as text, its word state too, so a later `<!--` before
+// the same stop is not probed again and the read stays linear
+function comment_states(context: CommentContext): Record<string, GrammarState> {
+  const { name, token } = context;
+  const plain = `${name}_no_comment`;
+  const probe = `${name}_comment_probe`;
+  const text = token === undefined ? on("<!--") : match("<!--", token);
+  return {
+    [name]: {
+      rules: context.rules([SHORT_COMMENT, on("<!--", enter(probe))], `${name}_word`, false),
+    },
+    [`${name}_word`]: context.word(name),
+    [plain]: { rules: context.rules([SHORT_COMMENT, text], `${plain}_word`, true) },
+    [`${plain}_word`]: context.word(plain),
+    [probe]: {
+      mode: "probe",
+      fallback: plain,
+      rules: [on("-->", enter("comment_start")), ...context.probe(plain)],
+    },
+  };
+}
+
+const stop_at = (stops: string[]) => (plain: string) => [on(stops, goto(plain))];
+
 const CLOSE_TAG = match("</", TOKENS.punctuation, enter("close_tag"));
 const EXPRESSION = match("{", TOKENS.expression, enter("brace_start"));
 
@@ -146,10 +207,10 @@ const INTRAWORD = [
   match("|~~", TOKENS.strike_open, enter("strike_body")),
 ];
 
-function line_openers(context: string, word: string): GrammarRule[] {
+function line_openers(context: string, word: string, comment: GrammarRule[]): GrammarRule[] {
   return [
     on(ALNUM, goto(word)),
-    COMMENT,
+    ...comment,
     CLOSE_TAG,
     on("<", enter(`${context}lt_probe`)),
     EXPRESSION,
@@ -341,6 +402,7 @@ function nested_states(kind: string, char: string, token: string): Record<string
 }
 
 interface BodyOptions {
+  comment: GrammarRule[];
   own?: "_" | "*" | "~~";
   links?: boolean;
   images?: boolean;
@@ -362,7 +424,7 @@ function body_rules(token: string, options: BodyOptions): GrammarRule[] {
         ]
       : [on("\n", leave()), HARD_BREAK_UNWIND]),
     ESCAPE_RULE,
-    COMMENT,
+    ...options.comment,
     CLOSE_TAG,
     on("<", enter("p_lt_probe")),
     EXPRESSION,
@@ -445,7 +507,6 @@ function code_states(count: number): Record<string, GrammarState> {
 const FENCE_COUNTS = [6, 5, 4, 3];
 const LONGER_TICKS: Record<number, string[]> = { 1: ["```", "``"], 2: ["```"] };
 const COLONS = [8, 7, 6, 5, 4, 3, 2].map((count) => ":".repeat(count));
-const HASHES = [6, 5, 4, 3, 2, 1].map((count) => "#".repeat(count));
 
 export default define_grammar({
   name: "mdsvex",
@@ -524,6 +585,9 @@ export default define_grammar({
           TOKENS.heading_marker,
         ),
         on(["---", "***", "___"], enter("thematic_break_probe")),
+        // an html block (commonmark type 2) runs to its `-->` over blank lines
+        match(SHORT_COMMENTS, TOKENS.comment, goto("inline_content")),
+        match("<!--", TOKENS.comment, goto("block_comment")),
         match(">", TOKENS.blockquote_marker),
         match(["- ", "* ", "+ "], TOKENS.list_marker, goto("list_item_start")),
         on(DIGIT, enter("ordered_probe")),
@@ -535,36 +599,79 @@ export default define_grammar({
       ],
     },
 
-    heading_body: {
-      rules: [
+    ...comment_states({
+      name: "heading_body",
+      token: TOKENS.heading,
+      word: (back) => word_state(back, TOKENS.heading, ["_", "*"]),
+      probe: stop_at(["\n"]),
+      rules: (comment, word) => [
         on("\n", goto("block_start")),
         HARD_BREAK,
         ESCAPE_RULE,
         ...INTRAWORD,
-        ...line_openers("h_", "heading_word"),
+        ...line_openers("h_", word, comment),
         fallback({ token: TOKENS.heading }),
       ],
-    },
+    }),
 
-    inline_content: {
-      rules: [
-        on("\n", goto("block_start")),
-        HARD_BREAK,
+    ...comment_states({
+      name: "inline_content",
+      token: undefined,
+      word: (back) => word_state(back, undefined, ["_", "*"]),
+      probe: () => [on("\n", enter("paragraph_comment_line"))],
+      rules: (comment, word, plain) => [
+        ...(plain
+          ? [
+              on("\n", enter("paragraph_line")),
+              match("\\\n", TOKENS.hard_break, goto("paragraph_break")),
+            ]
+          : [on("\n", goto("block_start")), HARD_BREAK]),
         ESCAPE_RULE,
         ...INTRAWORD,
-        ...line_openers("p_", "inline_word"),
+        ...line_openers("p_", word, comment),
         fallback({}),
       ],
+    }),
+
+    // a paragraph comment may run over lines until a line that block_start reads as a new block
+    paragraph_comment_line: {
+      mode: "probe",
+      fallback: "inline_content_no_comment",
+      rules: [on(LINE_STOPS, goto("inline_content_no_comment")), on(WS), fallback(leave())],
     },
 
-    inline_word: word_state("inline_content", undefined, ["_", "*"]),
-    heading_word: word_state("heading_body", TOKENS.heading, ["_", "*"]),
-    table_word: word_state("table_row", undefined, ["_", "*"]),
-    under_word: word_state("under_body", TOKENS.italic, ["*"], "_"),
-    star_word: word_state("star_body", TOKENS.bold, ["_"], "*"),
-    strike_word: word_state("strike_body", TOKENS.strike, ["_", "*"]),
-    link_word: word_state("link_text", TOKENS.link_text, ["_", "*"]),
-    label_word: word_state("directive_label", TOKENS.link_text, ["_", "*"]),
+    // the same line stops as paragraph_comment_line, so the paragraph ends where the probe stopped
+    paragraph_line: {
+      mode: "probe",
+      fallback: "block_start",
+      rules: [on(LINE_STOPS, goto("block_start")), on(WS), fallback(goto("paragraph_next"))],
+    },
+
+    // after a hard break the probe starts at the line start itself
+    paragraph_break: {
+      rules: [fallback(goto("paragraph_line"))],
+    },
+
+    // the probe found a paragraph line, the line end before it is all that is left to read
+    paragraph_next: {
+      rules: [on("\n"), fallback(goto("inline_content_no_comment"))],
+    },
+
+    // a comment's `<!--` is read again here once a probe has found its `-->`
+    comment_start: {
+      rules: [match("<!--", TOKENS.comment, goto("comment_body"))],
+    },
+
+    comment_body: {
+      rules: [match("-->", TOKENS.comment, leave()), fallback({ token: TOKENS.comment })],
+    },
+
+    block_comment: {
+      rules: [
+        match("-->", TOKENS.comment, goto("inline_content")),
+        fallback({ token: TOKENS.comment }),
+      ],
+    },
 
     ...line_states("p_", undefined),
     ...colon_states("i_", TOKENS.italic),
@@ -640,16 +747,20 @@ export default define_grammar({
       ],
     },
 
-    table_row: {
-      rules: [
+    ...comment_states({
+      name: "table_row",
+      token: undefined,
+      word: (back) => word_state(back, undefined, ["_", "*"]),
+      probe: stop_at(["\n"]),
+      rules: (comment, word) => [
         on("\n", goto("block_start")),
         HARD_BREAK,
         ESCAPE_RULE,
         match("|", TOKENS.punctuation),
-        ...line_openers("p_", "table_word"),
+        ...line_openers("p_", word, comment),
         fallback({}),
       ],
-    },
+    }),
 
     definition_probe: {
       mode: "probe",
@@ -710,19 +821,18 @@ export default define_grammar({
       rules: [match("_", TOKENS.italic_open, goto("under_body"))],
     },
 
-    under_body: {
-      rules: [
+    ...comment_states({
+      name: "under_body",
+      token: TOKENS.italic,
+      word: (back) => word_state(back, TOKENS.italic, ["*"], "_"),
+      probe: stop_at([...PARAGRAPH_ENDS, "_"]),
+      rules: (comment, word) => [
         match("_|", TOKENS.italic_close, leave()),
         on([...before_word("_"), ...before_word("__")], enter("under_nested")),
         match("_", TOKENS.italic_close, leave()),
-        ...body_rules(TOKENS.italic, {
-          own: "_",
-          word: "under_word",
-          colon: "i_",
-          multiline: true,
-        }),
+        ...body_rules(TOKENS.italic, { comment, own: "_", word, colon: "i_", multiline: true }),
       ],
-    },
+    }),
 
     ...nested_states("under", "_", TOKENS.italic),
 
@@ -730,15 +840,19 @@ export default define_grammar({
       rules: [match("*", TOKENS.bold_open, goto("star_body"))],
     },
 
-    star_body: {
-      rules: [
+    ...comment_states({
+      name: "star_body",
+      token: TOKENS.bold,
+      word: (back) => word_state(back, TOKENS.bold, ["_"], "*"),
+      probe: stop_at([...PARAGRAPH_ENDS, "*"]),
+      rules: (comment, word) => [
         match("*|", TOKENS.bold_close, leave()),
         on("*_", enter("star_before_under")),
         on([...before_word("*"), ...before_word("**")], enter("star_nested")),
         match("*", TOKENS.bold_close, leave()),
-        ...body_rules(TOKENS.bold, { own: "*", word: "star_word", colon: "b_", multiline: true }),
+        ...body_rules(TOKENS.bold, { comment, own: "*", word, colon: "b_", multiline: true }),
       ],
-    },
+    }),
 
     ...nested_states("star", "*", TOKENS.bold),
 
@@ -756,17 +870,16 @@ export default define_grammar({
       rules: [match("~~", TOKENS.strike_open, goto("strike_body"))],
     },
 
-    strike_body: {
-      rules: [
+    ...comment_states({
+      name: "strike_body",
+      token: TOKENS.strike,
+      word: (back) => word_state(back, TOKENS.strike, ["_", "*"]),
+      probe: stop_at([...PARAGRAPH_ENDS, "~~"]),
+      rules: (comment, word) => [
         match(["~~|", "~~"], TOKENS.strike_close, leave()),
-        ...body_rules(TOKENS.strike, {
-          own: "~~",
-          word: "strike_word",
-          colon: "s_",
-          multiline: true,
-        }),
+        ...body_rules(TOKENS.strike, { comment, own: "~~", word, colon: "s_", multiline: true }),
       ],
-    },
+    }),
 
     sub_open: {
       rules: [match("~", TOKENS.italic_open, goto("sub_body"))],
@@ -809,12 +922,16 @@ export default define_grammar({
       rules: [match("[", TOKENS.link_text_open, goto("link_text"))],
     },
 
-    link_text: {
-      rules: [
+    ...comment_states({
+      name: "link_text",
+      token: TOKENS.link_text,
+      word: (back) => word_state(back, TOKENS.link_text, ["_", "*"]),
+      probe: stop_at(["\n", "]"]),
+      rules: (comment, word) => [
         match("]", TOKENS.link_text_close, goto("link_after_close")),
-        ...body_rules(TOKENS.link_text, { links: false, word: "link_word", colon: "l_" }),
+        ...body_rules(TOKENS.link_text, { comment, links: false, word, colon: "l_" }),
       ],
-    },
+    }),
 
     link_after_close: {
       rules: [
@@ -942,18 +1059,23 @@ export default define_grammar({
       ],
     },
 
-    directive_label: {
-      rules: [
+    ...comment_states({
+      name: "directive_label",
+      token: TOKENS.link_text,
+      word: (back) => word_state(back, TOKENS.link_text, ["_", "*"]),
+      probe: stop_at(["\n", "]"]),
+      rules: (comment, word) => [
         match("]", TOKENS.link_text_close, goto("directive_after_label")),
         match("[", TOKENS.link_text, enter("directive_label_bracket")),
         ...body_rules(TOKENS.link_text, {
+          comment,
           links: false,
           images: false,
-          word: "label_word",
+          word,
           colon: "l_",
         }),
       ],
-    },
+    }),
 
     directive_label_bracket: {
       rules: [
