@@ -15,6 +15,71 @@ import type {
   StateSession,
 } from "./types";
 
+// one level of the state stack a watcher saw, over the levels below it, so the
+// stacks of two characters share the levels they have in common
+interface StackLevel {
+  state: number;
+  below: StackLevel | null;
+  // the states from the bottom of the stack up to this level, once read
+  states: number[] | null;
+}
+
+function states_of(top: StackLevel | null): number[] {
+  if (top === null) return [];
+  if (top.states !== null) return top.states;
+  const above: number[] = [];
+  let level: StackLevel | null = top;
+  while (level !== null && level.states === null) {
+    above.push(level.state);
+    level = level.below;
+  }
+  const states = level === null ? [] : level.states!.slice();
+  for (let i = above.length - 1; i >= 0; i--) states.push(above[i]);
+  top.states = states;
+  return states;
+}
+
+// a field worked out the first time it is read, then kept on the object read
+function lazy(target: object, key: string, value: () => unknown): void {
+  Object.defineProperty(target, key, {
+    enumerable: true,
+    configurable: true,
+    get() {
+      const got = value();
+      Object.defineProperty(this, key, {
+        value: got,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+      return got;
+    },
+    set(got: unknown) {
+      Object.defineProperty(this, key, {
+        value: got,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    },
+  });
+}
+
+// state names by index, built once for each grammar's state table
+const names_by_table = new WeakMap<Map<string, number>, string[]>();
+
+function names_of(states: Map<string, number>): string[] {
+  let names = names_by_table.get(states);
+  if (names === undefined) {
+    names = [];
+    for (const [name, index] of states.entries()) {
+      if (names[index] === undefined) names[index] = name;
+    }
+    names_by_table.set(states, names);
+  }
+  return names;
+}
+
 export class TokenizerIntrospector {
   options: IntrospectorOptions;
   history: IntrospectorEvent[] = [];
@@ -32,6 +97,9 @@ export class TokenizerIntrospector {
   state_sessions: StateSession[] = [];
   current_state_session: StateSession | null = null;
   state_session_stack: StateSession[] = [];
+
+  // the stack the last character saw, a level for each entry
+  private stack_levels: StackLevel[] = [];
 
   constructor(options: IntrospectorOptions = {}) {
     this.options = {
@@ -56,6 +124,7 @@ export class TokenizerIntrospector {
     this.current_state_session = null;
     this.state_session_stack = [];
     this.state_name_lookup = null;
+    this.stack_levels = [];
   }
 
   init({
@@ -71,6 +140,7 @@ export class TokenizerIntrospector {
     this.compiled_grammar = compiled_grammar;
     this.initial_state = initial_state;
     this.state_name_lookup = null;
+    this.stack_levels = [];
 
     // initialize first state session
     this.current_state_session = {
@@ -113,12 +183,21 @@ export class TokenizerIntrospector {
       this.current_state_session.characters_processed++;
     }
 
-    // build the full state path (stack + current)
-    const full_state_stack = [];
-    for (let i = 0; i < stack_ptr; i++) {
-      full_state_stack.push(state_stack[i]);
+    // between two characters the tokenizer writes at most the top entry of
+    // the stack it ends with, so the levels below it are the ones the last
+    // character saw, and a character costs a few levels however deep the stack
+    const levels = this.stack_levels;
+    const depth = Math.min(stack_ptr, state_stack.length);
+    for (let i = Math.max(0, Math.min(levels.length, depth) - 1); i < depth; i++) {
+      const state = state_stack[i];
+      const below = i === 0 ? null : levels[i - 1];
+      const level = levels[i];
+      if (level === undefined || level.state !== state || level.below !== below) {
+        levels[i] = { state, below, states: null };
+      }
     }
-    full_state_stack.push(current_state);
+    levels.length = depth;
+    const top = depth === 0 ? null : levels[depth - 1];
 
     const event: IntrospectorEvent = {
       type: "BEFORE_CHAR",
@@ -128,13 +207,19 @@ export class TokenizerIntrospector {
       current_state: this._get_state_name(current_state),
       current_state_index: current_state,
       stack_depth: stack_ptr,
-      state_stack: Array.from(state_stack.slice(0, stack_ptr)).map((s) => this._get_state_name(s)),
-      state_stack_indices: Array.from(state_stack.slice(0, stack_ptr)),
-      full_state_path: full_state_stack.map((s) => this._get_state_name(s)),
-      full_state_indices: full_state_stack,
+      state_stack: undefined,
+      state_stack_indices: undefined,
+      full_state_path: undefined,
+      full_state_indices: undefined,
       probe_mode,
       input_context: this._get_input_context(pos),
     };
+    // the stack's states are worked out when read, from the levels it saw
+    const names = (states: number[]) => states.map((s) => this._get_state_name(s));
+    lazy(event, "state_stack", () => names(states_of(top)));
+    lazy(event, "state_stack_indices", () => states_of(top).slice());
+    lazy(event, "full_state_path", () => names([...states_of(top), current_state]));
+    lazy(event, "full_state_indices", () => [...states_of(top), current_state]);
 
     this._add_to_history(event);
     this._log("BEFORE_CHAR", event);
@@ -1222,7 +1307,12 @@ export class TokenizerIntrospector {
         const remove_count = Math.floor(this.options.max_history_size * 0.1);
         this.history.splice(0, remove_count);
       }
-      this.history.push({ ...event, timestamp: Date.now() });
+      // a copy that keeps the fields worked out when read
+      const copy = Object.defineProperties(
+        {} as IntrospectorEvent,
+        Object.getOwnPropertyDescriptors(event),
+      );
+      this.history.push(Object.assign(copy, { timestamp: Date.now() }));
     }
   }
 
@@ -1293,11 +1383,8 @@ export class TokenizerIntrospector {
       return state_names[state_index];
     }
     if (this.compiled_grammar?.states) {
-      for (const [name, index] of this.compiled_grammar.states.entries()) {
-        if (index === state_index) {
-          return name;
-        }
-      }
+      const name = names_of(this.compiled_grammar.states)[state_index];
+      if (name !== undefined) return name;
     }
 
     return `state_${state_index}`;
