@@ -605,10 +605,17 @@ export function compile(grammar: Grammar): CompiledGrammar {
   }
 
   let word_chars: (Uint8Array | undefined)[] | undefined;
+  const word_char_tables = new Map<string, Uint8Array>();
   for (const name of state_names) {
     const extra = processed_grammar.states[name].word_chars;
     if (extra === undefined) continue;
-    const table = new Uint8Array(128);
+    word_chars ??= new Array<Uint8Array | undefined>(state_names.length).fill(undefined);
+    let table = word_char_tables.get(extra);
+    if (table !== undefined) {
+      word_chars[state_map.get(name)!] = table;
+      continue;
+    }
+    table = new Uint8Array(128);
     for (let code = 0; code < 128; code++) if (is_identifier_char(code)) table[code] = 1;
     for (const char of extra) {
       const code = char.charCodeAt(0);
@@ -619,7 +626,7 @@ export function compile(grammar: Grammar): CompiledGrammar {
       }
       table[code] = 1;
     }
-    word_chars ??= new Array<Uint8Array | undefined>(state_names.length).fill(undefined);
+    word_char_tables.set(extra, table);
     word_chars[state_map.get(name)!] = table;
   }
 
