@@ -159,6 +159,13 @@ export const promote_keywords: Reclassifier = (
   return { tokens, token_types };
 };
 
+// a token array as long as `src` that starts with its first `len` slots
+const copy_prefix = (src: Uint32Array, len: number): Uint32Array => {
+  const out = new Uint32Array(src.length);
+  out.set(src.subarray(0, len));
+  return out;
+};
+
 // fix_shapes — fix hex and base-N numeric literals in arithmetic, and a `:` inside a word.
 //
 // bash arithmetic accepts `0xff`, `0xDEADBEEF`, and `N#digits` (base-N)
@@ -195,7 +202,8 @@ export const fix_shapes: Reclassifier = (input: string, result: TokenizeResult):
   const identifier_id = token_types.indexOf("identifier");
   const punctuation_id = token_types.indexOf("punctuation");
 
-  let out: number[] | null = null;
+  let out: Uint32Array | null = null;
+  let w = 0;
   let i = 0;
   while (i < n) {
     const type = src_tokens[i * 3];
@@ -208,13 +216,20 @@ export const fix_shapes: Reclassifier = (input: string, result: TokenizeResult):
       input.charCodeAt(start) === 58 &&
       !ends_word(input, start - 1)
     ) {
-      out ??= Array.from(src_tokens.subarray(0, i * 3));
+      if (out === null) {
+        out = copy_prefix(src_tokens, i * 3);
+        w = i * 3;
+      }
       i++;
       continue;
     }
 
     if (type !== number_id) {
-      if (out !== null) out.push(type, start, end);
+      if (out !== null) {
+        out[w++] = type;
+        out[w++] = start;
+        out[w++] = end;
+      }
       i++;
       continue;
     }
@@ -241,8 +256,13 @@ export const fix_shapes: Reclassifier = (input: string, result: TokenizeResult):
           j++;
         }
         if (merged_end > end) {
-          out ??= Array.from(src_tokens.subarray(0, i * 3));
-          out.push(number_id, start, merged_end);
+          if (out === null) {
+            out = copy_prefix(src_tokens, i * 3);
+            w = i * 3;
+          }
+          out[w++] = number_id;
+          out[w++] = start;
+          out[w++] = merged_end;
           i = j;
           continue;
         }
@@ -266,19 +286,28 @@ export const fix_shapes: Reclassifier = (input: string, result: TokenizeResult):
         const tail_ok =
           tail_type === number_id || (identifier_id >= 0 && tail_type === identifier_id);
         if (tail_ok && tail_start === punct_end) {
-          out ??= Array.from(src_tokens.subarray(0, i * 3));
-          out.push(number_id, start, tail_end);
+          if (out === null) {
+            out = copy_prefix(src_tokens, i * 3);
+            w = i * 3;
+          }
+          out[w++] = number_id;
+          out[w++] = start;
+          out[w++] = tail_end;
           i += 3;
           continue;
         }
       }
     }
 
-    if (out !== null) out.push(type, start, end);
+    if (out !== null) {
+      out[w++] = type;
+      out[w++] = start;
+      out[w++] = end;
+    }
     i++;
   }
 
-  return { tokens: out === null ? src_tokens : new Uint32Array(out), token_types };
+  return { tokens: out === null ? src_tokens : out.slice(0, w), token_types };
 };
 
 // reclassifier ordering:
