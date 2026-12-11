@@ -454,8 +454,9 @@ export const function_body_state = (keywords: object[]) => ({
     regex_literal("regex_pattern_division"),
 
     // Other punctuation. `:` is a separator (named arg, ternary,
-    // type annotation), not an operator.
-    match(["[", "]", "{", "}"], TOKENS.punctuation),
+    // type annotation), not an operator. A closing bracket ends a value.
+    match(["[", "{"], TOKENS.punctuation),
+    match(["]", "}"], TOKENS.punctuation, goto("division")),
     ...member_access_entry("member_access"),
     match([";", ":"], TOKENS.punctuation),
 
@@ -1292,7 +1293,8 @@ export default define_grammar({
         // Brace-depth tracking inside interpolation: `{` pushes, `}` pops.
         match("{", TOKENS.punctuation, enter("tmpl_regex_allow")),
         match("}", TOKENS.punctuation, leave()),
-        match(["[", "]"], TOKENS.punctuation),
+        match("[", TOKENS.punctuation),
+        match("]", TOKENS.punctuation, goto("tmpl_division")),
         match([";", ".", ":"], TOKENS.punctuation),
 
         on(NAME_START, goto("identifier_probe_tmpl")),

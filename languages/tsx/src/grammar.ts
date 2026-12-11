@@ -30,7 +30,6 @@
 //     tokenized as jsx (since there is no disambiguator after the name).
 //     typescript marks this as an error at parse time; the highlighter
 //     does not. authors should use `value as T`.
-//   - jsx inside nested parens in call arguments, `foo((<div />))`, lexes as less-than
 //   - A tag literally named `<extends …>` is misclassified as a generic
 //     because the `extends` keyword rule in the disambiguation probe
 //     matches the tag name. vanishingly rare in real code.
@@ -251,6 +250,15 @@ export default define_grammar({
         tsx_compound_lt,
         on("<", enter("jsx_or_lt_probe")),
         ...ts_grammar.states.function_body.rules,
+      ],
+    },
+
+    // where an expression starts in a group, as in call arguments `f((<p />))`
+    paren_group: {
+      rules: [
+        tsx_compound_lt,
+        on("<", enter("jsx_or_lt_probe")),
+        ...ts_grammar.states.paren_group.rules,
       ],
     },
 
