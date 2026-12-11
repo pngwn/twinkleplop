@@ -69,6 +69,7 @@ import {
   literal_value,
   regex_literal,
   NAME_START,
+  private_name,
 } from "@twinkleplop/javascript";
 
 // ---------------------------------------------------------------------------
@@ -164,6 +165,7 @@ const ts_tmpl_division_rules = [
   ...member_access_entry("member_access_tmpl"),
 
   on(NAME_START, goto("identifier_probe_tmpl")),
+  private_name("private_name_tmpl"),
 ];
 
 export default define_grammar({
@@ -253,6 +255,7 @@ export default define_grammar({
 
         // identifiers
         on(NAME_START, goto("identifier_probe")),
+        private_name("private_name"),
       ],
     },
 
@@ -285,6 +288,7 @@ export default define_grammar({
 
         // identifiers
         on(NAME_START, goto("identifier_probe")),
+        private_name("private_name"),
       ],
     },
 
@@ -315,6 +319,7 @@ export default define_grammar({
         match([";", ",", ":"], TOKENS.punctuation),
 
         on(NAME_START, goto("identifier_probe_tmpl")),
+        private_name("private_name_tmpl"),
       ],
     },
 

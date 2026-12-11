@@ -245,3 +245,22 @@ describe("Svelte language — as after a line break in a typescript script", () 
     );
   });
 });
+
+describe("Svelte private names", () => {
+  it("a private name in a script or an expression is one name, and a slash after it divides", () => {
+    const srcs = [
+      "<script>class A { #return = 1; f() { return this.#return / 2 } }</script>",
+      '<script lang="ts">class A { #return = 1; f() { return this.#return / 2 } }</script>',
+      "{a.b(this.#return / 2 / c)}",
+    ];
+    const read = (src: string) =>
+      enrich(src)
+        .filter((t) => t.value.includes("#") || t.type === "regex")
+        .map((t) => `${t.type} ${t.value}`);
+    expect(srcs.map(read)).toEqual([
+      ["property #return", "property #return"],
+      ["property #return", "property #return"],
+      ["property #return"],
+    ]);
+  });
+});
