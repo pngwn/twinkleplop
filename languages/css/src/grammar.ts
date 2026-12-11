@@ -19,6 +19,7 @@ import {
 
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
+import type { GrammarRule, GrammarState } from "@twinkleplop/core";
 
 // ---------------------------------------------------------------------------
 // Shared rule fragments
@@ -44,6 +45,192 @@ const CSS_VARIABLE = match("--", TOKENS.css_variable, enter("css_custom_property
 
 const ATTRIBUTE_OPERATORS = match(["~=", "|=", "^=", "$=", "*=", "="], TOKENS.operator);
 const COMBINATORS = match([">", "+", "~"], TOKENS.operator);
+
+// ---------------------------------------------------------------------------
+// Runs inside a block
+//
+// `probe_identifier` decides whether a word in a block is a property or a
+// selector by reading on to the first `{`, `;` or `}`. every word before that
+// character gets the same answer, so once it is decided the words that follow
+// are read with it ("a run") instead of reading on to the same character again
+// for each word, which made a run of words quadratic.
+//
+// a run reads exactly what `declaration` would, with the look-ahead's answer in
+// place of each new look-ahead, and ends where the answer could change: on
+// that `{`, `;` or `}`, and on anything the run does not read itself, which it
+// hands back to `declaration` or to the state that reads it there. a comment
+// can hold that character, so one that does hands the run back where it ends.
+// a pseudo-class argument or attribute selector can hold it too, so a small
+// look-ahead reads one first, and the run goes on past it only when it holds
+// none.
+// ---------------------------------------------------------------------------
+
+type Kind = "sel" | "prop";
+
+const T_CHARS = ["{", ";", "}"];
+
+// what a comment reads, as `within` reads it
+const ANY = range([[0, 0xffff]]);
+
+// one gap, word, custom name, `&` and `&:x` state per answer
+const run_states = (kind: Kind) => {
+  const gap = `run_${kind}_gap`;
+  const nested = `run_${kind}_nested`;
+  const word =
+    kind === "sel"
+      ? [
+          match(ALNUM, TOKENS.selector),
+          match(["-", "_"], TOKENS.selector),
+          match(":", TOKENS.selector_pseudo, goto("run_sel_pseudo")),
+          on("{", goto("selector")),
+          fallback(goto(gap)),
+        ]
+      : [
+          match(ALNUM, TOKENS.property),
+          match(["-", "_"], TOKENS.property),
+          on(":", goto("property")),
+          fallback(goto(gap)),
+        ];
+  return {
+    [gap]: {
+      rules: [
+        match("/*", TOKENS.comment, goto(`run_${kind}_comment`)),
+        on([...T_CHARS, "@", ":"], leave()),
+        match("--", TOKENS.css_variable, goto(`run_${kind}_custom`)),
+        match("&", TOKENS.selector, goto(nested)),
+        CLASS_SELECTOR,
+        ID_SELECTOR,
+        PSEUDO_ELEMENT,
+        on([LETTER, "-"], goto(`run_${kind}_word`)),
+        fallback({}),
+      ],
+    },
+    [`run_${kind}_word`]: { rules: word },
+    // a comment as `COMMENT` reads it, which hands the run back after it if it
+    // holds a `{`, `;` or `}`
+    [`run_${kind}_comment`]: {
+      rules: [
+        match("*/", TOKENS.comment, goto(gap)),
+        on(T_CHARS, goto("comment_in_handed_back_run")),
+        match(ANY, TOKENS.comment),
+      ],
+    },
+    [`run_${kind}_custom`]: {
+      rules: [
+        match(ALNUM, TOKENS.css_variable),
+        match(["-", "_"], TOKENS.css_variable),
+        on(":", goto("css_custom_property_declaration")),
+        fallback(goto(gap)),
+      ],
+    },
+    [nested]: {
+      rules: [
+        match(":", TOKENS.selector_pseudo, goto(`run_${kind}_nested_pseudo`)),
+        PSEUDO_ELEMENT,
+        CLASS_SELECTOR,
+        ID_SELECTOR,
+        on("[", enter("bracket_check")),
+        on("{", goto("nested_selector")),
+        COMBINATORS,
+        fallback(goto(gap)),
+      ],
+    },
+    [`run_${kind}_nested_pseudo`]: {
+      rules: [
+        match(LETTER, TOKENS.selector_pseudo),
+        match("-", TOKENS.selector_pseudo),
+        on("(", enter("paren_check_nested_1")),
+        fallback(goto(nested)),
+      ],
+    },
+  };
+};
+
+// a look-ahead never pops: a pop reads its character again in the state below.
+// it moves on with a sideways move, which reads the character again in the
+// state it goes to, or past one character in a state that reads it in a loop,
+// so its stack stays as deep as where it started
+const probe = (fallback_state: string, rules: GrammarRule[]): GrammarState => ({
+  mode: "probe",
+  fallback: fallback_state,
+  rules,
+});
+
+// a look-ahead state that reads one `c` and goes on in `next`. two `c` in a
+// row go to `twice`, as a loop on `c` would read both as one
+const then = (fallback_state: string, c: string, next: string, twice: Partial<GrammarRule>) =>
+  probe(fallback_state, [on(c + c, twice), on(c), fallback(goto(next))]);
+
+// pseudo-class arguments read as deep as this, deeper ones go to `unsafe`
+const MAX_PAREN_DEPTH = 8;
+
+// reads pseudo-class arguments as `parentheses` does, to their `)`, one state
+// per depth. with no `{`, `;` or `}` in them the run reads them, else `unsafe`
+// does, which reads them and what follows as `declaration` would
+const paren_check = (name: string, unsafe: string) => {
+  const depth = (d: number): Partial<GrammarRule> =>
+    d === 0 ? enter("run_paren_open") : d > MAX_PAREN_DEPTH ? goto(unsafe) : goto(`${name}_${d}`);
+  const states: Record<string, GrammarState> = {};
+  for (let d = 1; d <= MAX_PAREN_DEPTH; d++) {
+    states[`${name}_${d}`] = probe("run_paren_open", [
+      on("(", d === MAX_PAREN_DEPTH ? goto(unsafe) : goto(`${name}_open_${d + 1}`)),
+      on(")", d === 1 ? depth(0) : goto(`${name}_close_${d}`)),
+      on(T_CHARS, goto(unsafe)),
+    ]);
+    if (d === 1) continue;
+    states[`${name}_open_${d}`] = then("run_paren_open", "(", `${name}_${d}`, depth(d + 1));
+    states[`${name}_close_${d}`] = then("run_paren_open", ")", `${name}_${d - 1}`, depth(d - 2));
+  }
+  return states;
+};
+
+// a `pseudo` state as it is under `owner`, so the arguments of a pseudo-class
+// the run hands back end where they end there
+const pseudo_under = (owner: string): GrammarState => ({
+  rules: [
+    match(LETTER, TOKENS.selector_pseudo),
+    match("-", TOKENS.selector_pseudo),
+    match("(", TOKENS.punctuation, enter("parentheses")),
+    fallback(goto(owner)),
+  ],
+});
+
+// reads an attribute selector after `&` as `brackets` does, to its `]`, with
+// its strings as `string_double` and `string_single` read them
+const bracket_check = (): Record<string, GrammarState> => {
+  const states: Record<string, GrammarState> = {
+    bracket_check: probe("run_bracket_open", [
+      on("]", enter("run_bracket_open")),
+      on('"', goto("bracket_check_open_double")),
+      on("'", goto("bracket_check_open_single")),
+      on(T_CHARS, goto("nested_selector")),
+    ]),
+  };
+  for (const [quote, kind] of [
+    ['"', "double"],
+    ["'", "single"],
+  ]) {
+    const body = `bracket_check_${kind}`;
+    states[`bracket_check_open_${kind}`] = then(
+      "run_bracket_open",
+      quote,
+      body,
+      goto("bracket_check"),
+    );
+    states[body] = probe("run_bracket_open", [
+      on(["\\\\", `\\${quote}`]),
+      on(quote, goto(`bracket_check_close_${kind}`)),
+      on(T_CHARS, goto("nested_selector")),
+    ]);
+    states[`bracket_check_close_${kind}`] = then(
+      "run_bracket_open",
+      quote,
+      "bracket_check",
+      goto(body),
+    );
+  }
+  return states;
+};
 
 /**
  * Simplified CSS Grammar — no nested block tracking.
@@ -185,13 +372,43 @@ export default define_grammar({
     // Probe state to disambiguate property vs selector
     probe_identifier: {
       mode: "probe",
-      fallback: "property",
+      fallback: "run_prop_word",
       rules: [
         // Opening brace → definitely a selector
-        on("{", enter("selector")),
+        on("{", enter("run_sel_word")),
         // Closing brace or semicolon → property
-        on([";", "}"], enter("property")),
+        on([";", "}"], enter("run_prop_word")),
       ],
+    },
+
+    ...run_states("sel"),
+    ...run_states("prop"),
+
+    run_sel_pseudo: {
+      rules: [
+        match(LETTER, TOKENS.selector_pseudo),
+        match("-", TOKENS.selector_pseudo),
+        on("(", enter("paren_check_sel_1")),
+        fallback(goto("run_sel_word")),
+      ],
+    },
+
+    ...paren_check("paren_check_sel", "selector_pseudo_after"),
+    ...paren_check("paren_check_nested", "nested_pseudo_after"),
+    selector_pseudo_after: pseudo_under("selector"),
+    nested_pseudo_after: pseudo_under("nested_selector"),
+
+    run_paren_open: {
+      rules: [match("(", TOKENS.punctuation, goto("parentheses"))],
+    },
+
+    comment_in_handed_back_run: {
+      rules: [match("*/", TOKENS.comment, leave()), match(ANY, TOKENS.comment)],
+    },
+
+    ...bracket_check(),
+    run_bracket_open: {
+      rules: [match("[", TOKENS.punctuation, goto("brackets"))],
     },
 
     // Nested selector continuation
