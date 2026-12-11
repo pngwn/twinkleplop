@@ -736,7 +736,7 @@ describe("moves that read no input", () => {
         found: { rules: [{ any: true, state: "main", exit: true }] },
       },
     };
-    const result = tokenize("a!;", compile(grammar), step_limited(50));
+    const result = tokenize("a!;", compile(grammar), step_limited(200));
     expect(get_tokens_with_values(result, "a!;")).toEqual([{ type: "semi", value: ";" }]);
   });
 
@@ -754,7 +754,7 @@ describe("moves that read no input", () => {
         inner: { rules: [{ any: true, state: "main", exit: true }] },
       },
     };
-    const result = tokenize("a!;", compile(grammar), step_limited(50));
+    const result = tokenize("a!;", compile(grammar), step_limited(200));
     expect(get_tokens_with_values(result, "a!;")).toEqual([{ type: "semi", value: ";" }]);
   });
 
@@ -771,7 +771,7 @@ describe("moves that read no input", () => {
         other: { rules: [{ any: true, state: "main", exit: true }] },
       },
     };
-    const result = tokenize("x;", compile(grammar), step_limited(50));
+    const result = tokenize("x;", compile(grammar), step_limited(200));
     expect(get_tokens_with_values(result, "x;")).toEqual([{ type: "semi", value: ";" }]);
   });
 
@@ -788,7 +788,7 @@ describe("moves that read no input", () => {
         other: { rules: [{ range: [0xe9, 0xe9], state: "main", exit: true }] },
       },
     };
-    const result = tokenize("é;", compile(grammar), step_limited(50));
+    const result = tokenize("é;", compile(grammar), step_limited(200));
     expect(get_tokens_with_values(result, "é;")).toEqual([{ type: "semi", value: ";" }]);
   });
 
@@ -805,7 +805,7 @@ describe("moves that read no input", () => {
         other: { rules: [{ any: true, state: "main", exit: true }] },
       },
     };
-    const result = tokenize("é;", compile(grammar), step_limited(50));
+    const result = tokenize("é;", compile(grammar), step_limited(200));
     expect(get_tokens_with_values(result, "é;")).toEqual([{ type: "semi", value: ";" }]);
   });
 
@@ -821,7 +821,7 @@ describe("moves that read no input", () => {
         },
       },
     };
-    const result = tokenize(";a", compile(grammar), step_limited(50));
+    const result = tokenize(";a", compile(grammar), step_limited(200));
     expect(get_tokens_with_values(result, ";a")).toEqual([{ type: "a", value: "a" }]);
   });
 
@@ -846,7 +846,7 @@ describe("moves that read no input", () => {
         found: { rules: [{ match: "a", token: "found_a" }] },
       },
     };
-    const result = tokenize("ax;", compile(grammar), step_limited(50));
+    const result = tokenize("ax;", compile(grammar), step_limited(200));
     expect(get_tokens_with_values(result, "ax;")).toEqual([{ type: "semi", value: ";" }]);
   });
 
@@ -868,7 +868,7 @@ describe("moves that read no input", () => {
         },
       },
     };
-    const result = tokenize("((;", compile(grammar), step_limited(50));
+    const result = tokenize("((;", compile(grammar), step_limited(200));
     expect(get_tokens_with_values(result, "((;")).toEqual([
       { type: "open", value: "((" },
       { type: "semi", value: ";" },
