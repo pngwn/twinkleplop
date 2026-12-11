@@ -60,8 +60,15 @@ describe("a marker inside a // comment", () => {
     expect(js("a(); // keep [!add] this")).toContain('<span class="l diff-add">');
   });
 
-  test("CRLF lines collapse the same way", () => {
-    expect(shown("a(); // keep [!add] this\r\nb();\r\n")).toBe("a(); // keep this\nb();\n");
+  test("CRLF lines collapse the same way and keep their carriage returns", () => {
+    expect(shown("a(); // keep [!add] this\r\nb();\r\n")).toBe("a(); // keep this\r\nb();\r\n");
+    expect(shown("a(); // [!add]\r\nb();\r\n")).toBe("a();\r\nb();\r\n");
+  });
+
+  test("trailing spaces on other lines are kept", () => {
+    expect(shown("a();  \nb(); // keep [!add] this\nc(); ")).toBe(
+      "a();  \nb(); // keep this\nc(); ",
+    );
   });
 
   test("a marker on a later line leaves earlier lines alone", () => {
@@ -340,8 +347,8 @@ describe("a carriage return next to a marker", () => {
     ["a(); // x\r [!hl] y", "a(); // x\r y"],
     ["a(); // x [!hl]\r[!add] y", "a(); // x \r y"],
     ["a(); // x [!hl]\r", "a(); // x"],
-    ["a(); // x [!hl] \r\nb();", "a(); // x\nb();"],
-    ["a(); // x [!hl] y\r\nb();", "a(); // x y\nb();"],
+    ["a(); // x [!hl] \r\nb();", "a(); // x\r\nb();"],
+    ["a(); // x [!hl] y\r\nb();", "a(); // x y\r\nb();"],
   ])("%j shows %j", (input, expected) => {
     expect(both(input)).toBe(expected);
   });
@@ -358,6 +365,12 @@ describe("other render paths", () => {
   test("a range of lines keeps the collapse", () => {
     const html = js(input, { range: { from: 5, to: 30 } });
     expect(text_of(html)).toBe("b(); // keep this");
+  });
+
+  test("a range of CRLF lines keeps the carriage returns", () => {
+    const crlf = "a();\r\nb(); // [!add]  \r\nc(); // keep [!add] this \r\nd();\r\n";
+    const html = js(crlf, { range: { from: 6, to: 51 } });
+    expect(text_of(html)).toBe("b();\r\nc(); // keep this \r");
   });
 
   test("visible text matches the render", () => {
