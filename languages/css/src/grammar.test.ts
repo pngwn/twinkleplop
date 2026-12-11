@@ -217,3 +217,45 @@ describe("a selector name takes non-ASCII chars and a leading escape", () => {
     ]);
   });
 });
+
+describe("a leading escape reads in linear time", () => {
+  // each character read by the tokenizer, through a stand-in for the input
+  const reads = (input: string) => {
+    let count = 0;
+    const counted = new Proxy(Object(input), {
+      get(target, key) {
+        if (key === "length") return input.length;
+        if (key === "charCodeAt" || key === "codePointAt" || key === "charAt") {
+          return (i: number) => {
+            count++;
+            return input[key](i);
+          };
+        }
+        if (key === "startsWith") {
+          return (search: string, from?: number) => {
+            count += search.length;
+            return input.startsWith(search, from);
+          };
+        }
+        if (key === "substring" || key === "slice") return input[key].bind(input);
+        if (typeof key === "string" && /^\d+$/.test(key)) {
+          count++;
+          return input[Number(key)];
+        }
+        const value = Reflect.get(target, key);
+        if (typeof value === "function") throw new Error(`uncounted read through ${String(key)}`);
+        return value;
+      },
+    });
+    tokenize(counted as unknown as string, grammar);
+    return count;
+  };
+
+  it.each([
+    ["names", "\\31 a ", "{ }"],
+    ["names to the end", "\\@b ", ""],
+  ])("grows linearly on %s", (_, unit, after) => {
+    const run = (n: number) => reads(unit.repeat(n) + after);
+    expect(run(1024) / run(64)).toBeLessThan(16.5);
+  });
+});
