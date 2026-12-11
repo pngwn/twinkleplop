@@ -465,6 +465,10 @@ describe("linear time", () => {
     hashes: "#",
     ats: "@",
     at_braces: "@{",
+    double_at_braces: "@@{a:",
+    double_at_braces_in_values: "a:@@{",
+    double_at_braces_in_variable_values: "@x:@@{",
+    double_at_braces_in_brackets: "a:b(@@{",
     dots: ".",
     bangs: "!",
     stars: "*",
@@ -520,6 +524,7 @@ describe("linear time", () => {
     closing_braces_in_brackets: [".m({", "}", ");"],
     interpolations_in_names: ["x { a", "@{b}c", ": d }"],
     interpolations_in_values: ["x { a: b ", "@{c} ", "}"],
+    double_at_braces_in_a_block: ["x {", "a:@@{", "}"],
     strings_in_brackets: ["x { a: (", "'b' ", ") }"],
     urls_in_brackets: ["x { a: (", "url(b) ", ") }"],
     long_custom_value: ["x { --a: ", "{ b ", "}"],
@@ -552,7 +557,7 @@ describe("linear time", () => {
 describe("linear time on random units", () => {
   // what opens, closes or ends something, and a word and a name
   const signs = [
-    ...["a", "b-c", ".m", "#n", "@x", "@{", "url(", "...", ":", ";", ",", "!", "&", "~"],
+    ...["a", "b-c", ".m", "#n", "@x", "@{", "@@{", "url(", "...", ":", ";", ",", "!", "&", "~"],
     ...["(", ")", "[", "]", "{", "}", '"', "'", "`", "\\", "//", "/*", "*/", "\n", " "],
   ];
   it("grows linearly on 1500 seeded units", () => {
@@ -604,7 +609,7 @@ const statement_spans = (input: string) => {
 const STATEMENT_PIECES = [
   ...["a:", ".m", "#ns", ".m(", "@x:", "...", ".5", ".a.5", "5-", "-url(", "url(", ")-", "]-"],
   ...["x[", "#abc-5", "1px-", "U+5-", "#ns .m(", "a", "(", ")", "//", "/*", "{", "}", ";", " "],
-  ...["`", "U+5-b-c", "! ", "progid:", "[", "]", "\\@{", '"'],
+  ...["`", "U+5-b-c", "! ", "progid:", "[", "]", "\\@{", '"', "@@{"],
 ];
 
 describe("the statement look-ahead", () => {
