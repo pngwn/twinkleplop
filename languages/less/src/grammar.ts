@@ -322,6 +322,9 @@ const scan_states = (): Record<string, GrammarState> => {
       on("\\", goto(`${at}_word`)),
       on("/*", goto(`${at}_comment`)),
       on("//", goto(`${at}_line`)),
+      // `@@` starts a variable as the states read it, so `{` after it is
+      // no interpolation's
+      on("@@", goto(`${at}_word`)),
       on(INTERPOLATIONS, goto(`${at}_interpolation`)),
       on("url(", goto(`${inner}_url`)),
       on("...", goto(at)),
@@ -336,6 +339,7 @@ const scan_states = (): Record<string, GrammarState> => {
     Object.assign(
       states,
       escaping(`${at}_word`, "plain_statement", [
+        on("@@"),
         on(INTERPOLATIONS, goto(`${at}_interpolation`)),
         on("...", goto(at)),
         on(MINUS_URL, goto(`${inner}_url`)),
