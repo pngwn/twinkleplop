@@ -1,7 +1,7 @@
 <!-- block heads are read as `{expression}` is: strings, template literals, -->
 <!-- regex literals and comments are skipped, so a `}` in a regex does not -->
-<!-- close the head. this holds only for a head with no nested `{`, no `${` -->
-<!-- hole and no `/` after a `}`, a `)`, a `>` after a value, or `of`. -->
+<!-- close the head, and `{ }` and `${ }` nest. from a `/` after a `)`, a -->
+<!-- `>` after a value, or `of`, the rest of its `{ }` is read as before. -->
 
 <!-- 1. regex literal containing `}` inside an `#if` head. -->
 {#if /}/.test(s)}

@@ -152,7 +152,7 @@ const TITLES = [
 
 const COMMENT = within("<!--", "-->", TOKENS.comment);
 const CLOSE_TAG = match("</", TOKENS.punctuation, enter("close_tag"));
-const EXPRESSION = match("{", TOKENS.expression, enter("brace_start"));
+const EXPRESSION = match("{", TOKENS.expression, { seal: true, ...enter("brace_start") });
 
 const lookahead_openers = (context: string): GrammarRule[] => [
   match("$`", TOKENS.code_open, enter("math_body")),

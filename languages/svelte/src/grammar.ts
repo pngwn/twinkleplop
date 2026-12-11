@@ -35,13 +35,16 @@
 // Known limitations:
 //   - Inside a `raw_svelte_expression` body, strings (`"` / `'`), template
 //     literals, regex literals and comments (`//…\n`, `/*…*/`) are skipped,
-//     so a `}` in them does not close the expression. This holds only for
-//     an expression with no nested `{`, no `${…}` hole, and no `/` after a
-//     `}`, a `)`, a `>` that follows a value, or `of`, where it may start a
-//     regex or divide. Any other expression is read as before: braces nest,
+//     so a `}` in them does not close the expression, and `{ }` and `${ }`
+//     nest. From a `/` after a `)`, a `>` that follows a value, or `of`,
+//     where it may start a regex or divide, to the `}` that closes its
+//     `{ }` or `${ }`, the expression is read as before: braces nest,
 //     strings are skipped (across lines too), and a backtick or a regex is
 //     plain text, so a `}` or a quote in it can close the expression early
 //     or hold it open. See expression_body.
+//   - A `{` where an expression may start opens an object, and one after a
+//     value a block, so a `/` after `else {}` or a bare `{}` block divides,
+//     and one after `function () {}` in an expression starts a regex.
 //   - A regex whose first `/` sits immediately after `{` is read as the
 //     close-block sigil shared with `{/if}` / `{/each}`.
 //   - Dangling sigils (e.g. `{#notARealBlock}`) emit `#` as punctuation
@@ -139,7 +142,7 @@ const DIRECTIVE_PREFIXES = [
 const insideTagRules = [
   on([" ", "\t", "\n", "\r"]),
   match("=", TOKENS.operator),
-  match("{", TOKENS.expression, enter("expression_body")),
+  match("{", TOKENS.expression, { seal: true, ...enter("expression_body") }),
   match('"', TOKENS.string, enter("attr_string_double")),
   match("'", TOKENS.string, enter("attr_string_single")),
   match(DIRECTIVE_PREFIXES, TOKENS.svelte_directive),
@@ -183,26 +186,25 @@ const TEMPLATE_ESCAPES = ["\\\\", "\\`", "\\$"];
 // The expression states.
 //
 // expression_body holds the `{` of an expression and emits its closing `}`.
-// Before an expression is read, a probe (the `expression_probe` states)
-// reads it ahead the way the `expression_*` states would. When it reaches the
-// closing `}` with every `/` known to be a regex or a division, the
-// expression is read by the `expression_*` states: `'` and `"` strings end
-// at their line, and template literals, regex literals and comments are
+// An expression is a run of text, broken by `{ }` objects and blocks and by
+// template literals, whose `${ }` holes are expressions too. Before each run
+// is read, a probe (the `expression_probe` states) reads it ahead the way
+// the `expression_*` states would. When it reaches the `}` that ends the run,
+// or a `{` or `${` that breaks it, with every `/` known to be a regex or a
+// division, the run is read by the `expression_*` states: `'` and `"` strings
+// end at their line, and template literals, regex literals and comments are
 // skipped, so a `}`, quote or backtick in them does not close the
-// expression. Otherwise the expression is read by expression_plain, as it was
-// before regexes and template literals were told apart: braces nest, `'` and
-// `"` strings may cross lines, and a backtick or a `/` opens nothing. That
-// happens when the probe meets:
-//
-//   - a `/` after a `}`, a `)`, a `>` that follows a value, or `of`, which
-//     may start a regex (`if (a) /re/`, `a > /re/`) or divide (`(a) / 2`,
-//     `f<T> / 2`),
-//   - a nested `{`, or a `${` hole in a template literal.
+// expression. Otherwise, at a `/` after a `)`, a `>` that follows a value, or
+// `of`, which may start a regex (`if (a) /re/`, `a > /re/`) or divide
+// (`(a) / 2`, `f<T> / 2`), and at the end of the input, the rest of the `{ }`
+// or `${ }` the run is in is read by expression_plain, as it was before
+// regexes and template literals were told apart: braces nest, `'` and `"`
+// strings may cross lines, and a backtick or a `/` opens nothing.
 //
 // The probe cannot count nested braces, since a probe state cannot take one
-// char and move on. So an expression either reads in full the new way or in
-// full the old way, and the new way never reads an expression the old way
-// read right in a different place.
+// char and move on, so the states that read a run hold the nesting:
+// expression_level, expression_block and expression_hole take a `{ }` or
+// `${ }` and its closing `}`, and the next run after it is read ahead again.
 //
 // A `/` is a regex where an expression may start (`name`, as the javascript
 // grammar's regex_allow), and a division after a value (`value`). A regex is
@@ -256,7 +258,8 @@ export default define_grammar({
         on("<", enter("lt_probe")),
         // `{` always emits `expression`; brace_start dispatches on
         // the sigil that follows.
-        match("{", TOKENS.expression, enter("brace_start")),
+        // sealed, so a `}` right before it stays its own token
+        match("{", TOKENS.expression, { seal: true, ...enter("brace_start") }),
         fallback({}),
       ],
     },
@@ -514,7 +517,7 @@ export default define_grammar({
     attr_string_double: {
       rules: [
         match('"', TOKENS.string, leave()),
-        match("{", TOKENS.expression, enter("expression_body")),
+        match("{", TOKENS.expression, { seal: true, ...enter("expression_body") }),
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -522,7 +525,7 @@ export default define_grammar({
     attr_string_single: {
       rules: [
         match("'", TOKENS.string, leave()),
-        match("{", TOKENS.expression, enter("expression_body")),
+        match("{", TOKENS.expression, { seal: true, ...enter("expression_body") }),
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -539,15 +542,15 @@ export default define_grammar({
       rules: [match("}", TOKENS.expression, leave()), fallback(goto("expression_probe_quick"))],
     },
 
-    // an expression with no `/` or backtick, whose strings close on their
-    // line, reads the same both ways, and the old reading is the cheap one.
-    // Anything else starts the probe below over from the `{`
+    // an expression with no `/`, backtick or nested `{`, whose strings close
+    // on their line, reads the same both ways, and the old reading is the
+    // cheap one. Anything else starts the probe below over from the `{`
     ...probe_states({
       expression_probe_quick: [
-        on(["}", "{"], enter("expression_plain")),
+        on("}", enter("expression_plain")),
         on('"', enter("expression_probe_quick_double")),
         on("'", enter("expression_probe_quick_single")),
-        on(["/", "`"], goto("expression_body_full")),
+        on(["/", "`", "{"], goto("expression_body_full")),
         fallback({}),
       ],
       expression_probe_quick_double: [
@@ -586,6 +589,7 @@ export default define_grammar({
         on("}", leave()),
         ...COMMENTS,
         match("/", RAW, goto("expression_regex")),
+        match("{", RAW, goto("expression_level")),
         keyword(KEYWORDS_BEFORE_REGEX, {}, RAW),
         match(IDENTIFIER_CHARS, RAW, goto("expression_word")),
         match("#", RAW, goto("expression_member")),
@@ -601,13 +605,14 @@ export default define_grammar({
         on("}", leave()),
         ...COMMENTS,
         match("/", RAW, goto("expression_name")),
+        match("{", RAW, goto("expression_block")),
         keyword(KEYWORDS_BEFORE_REGEX, goto("expression_name"), RAW),
         match("...", RAW, goto("expression_name")),
         match(IDENTIFIER_CHARS, RAW, goto("expression_word")),
         match([".", "#"], RAW, goto("expression_member")),
         match(["++", "--"], RAW),
         match(BEFORE_REGEX_AFTER_VALUE, RAW, goto("expression_name")),
-        match("`", RAW, enter("expression_template")),
+        match("`", RAW, goto("expression_template")),
         match('"', RAW, enter("expression_string_double")),
         match("'", RAW, enter("expression_string_single")),
         fallback({ token: RAW }),
@@ -648,10 +653,51 @@ export default define_grammar({
       ],
     },
 
-    // a template literal may cross lines. one with a `${` hole is read the
-    // old way
+    // a template literal may cross lines. After it the rest of its level is
+    // read ahead again
     expression_template: {
-      rules: [match(TEMPLATE_ESCAPES, RAW), match("`", RAW, leave()), fallback({ token: RAW })],
+      rules: [
+        match(TEMPLATE_ESCAPES, RAW),
+        match("`", RAW, goto("expression_after_value")),
+        match("${", RAW, goto("expression_hole")),
+        fallback({ token: RAW }),
+      ],
+    },
+
+    // a `{ }` or `${ }` inside an expression. It holds the frame its body
+    // pops back to, takes the closing `}`, and goes on after it. Its body is
+    // read ahead like a whole expression. A `{` where an expression may start
+    // opens an object, so a `/` after it divides. One after a value (`if (a)
+    // {`, `try {`) opens a block, so a `/` after it starts a regex
+    expression_level: {
+      rules: [match("}", RAW, goto("expression_after_value")), fallback(goto("expression_probe"))],
+    },
+
+    expression_block: {
+      rules: [match("}", RAW, goto("expression_after_name")), fallback(goto("expression_probe"))],
+    },
+
+    expression_hole: {
+      rules: [match("}", RAW, goto("expression_template")), fallback(goto("expression_probe"))],
+    },
+
+    // after an object, a block or a template literal, the rest of the
+    // enclosing level is read ahead again, and the reading it picks pops back
+    // here at the enclosing `}`. After a value a `/` divides. The read ahead
+    // after another char starts as after a value, and a reading from a name
+    // reads that char the same way
+    expression_after_value: {
+      rules: [
+        on("}", leave()),
+        ...COMMENTS,
+        match(WHITESPACE, RAW),
+        match("/", RAW, goto("expression_after_name")),
+        fallback(goto("expression_probe_value")),
+      ],
+    },
+
+    expression_after_name: {
+      rules: [on("}", leave()), fallback(goto("expression_probe"))],
     },
 
     // a `"` or `'` string ends at its quote or before a raw line break, and a
@@ -682,13 +728,12 @@ export default define_grammar({
     // move to another state, so a char that ends one is taken by the next:
     // expression_probe_slash takes the `/` of a division,
     // expression_probe_end the closing backtick or `]`, and
-    // expression_probe_end_string the closing quote. The closing `}` picks
-    // the new reading, and a `{`, a `${` or a `/` in expression_probe_maybe
-    // the old one, and so does the end of the input.
+    // expression_probe_end_string the closing quote. A `}`, `{` or `${`
+    // picks the new reading, and a `/` in expression_probe_maybe the old
+    // one, and so does the end of the input.
     ...probe_states({
       expression_probe: [
-        on("}", enter("expression_name")),
-        on("{", enter("expression_plain")),
+        on(["}", "{"], enter("expression_name")),
         ...PROBE_COMMENTS,
         on("/", goto("expression_probe_regex_open")),
         keyword(KEYWORDS_BEFORE_REGEX, {}, RAW),
@@ -697,8 +742,7 @@ export default define_grammar({
         fallback(goto("expression_probe_value")),
       ],
       expression_probe_value: [
-        on("}", enter("expression_name")),
-        on("{", enter("expression_plain")),
+        on(["}", "{"], enter("expression_name")),
         ...PROBE_COMMENTS,
         on("/", goto("expression_probe_slash")),
         keyword(KEYWORDS_BEFORE_REGEX, goto("expression_probe"), RAW),
@@ -717,8 +761,7 @@ export default define_grammar({
       // after a `}`, a `)`, a `>` that follows a value, or `of`, a `/` may
       // start a regex or divide
       expression_probe_maybe: [
-        on("}", enter("expression_name")),
-        on("{", enter("expression_plain")),
+        on(["}", "{"], enter("expression_name")),
         ...PROBE_COMMENTS,
         on("/", enter("expression_plain")),
         on([">", ")", ...WHITESPACE]),
@@ -758,7 +801,7 @@ export default define_grammar({
       expression_probe_template: [
         on(TEMPLATE_ESCAPES),
         on("``"),
-        on("${", enter("expression_plain")),
+        on("${", enter("expression_name")),
         on("`", goto("expression_probe_end")),
         fallback({}),
       ],

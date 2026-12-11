@@ -242,8 +242,14 @@ export const test = [
 	{
 		"type": "raw_svelte_expression",
 		"start": 112,
+		"end": 116,
+		"match": "`hi "
+	},
+	{
+		"type": "raw_svelte_expression",
+		"start": 116,
 		"end": 121,
-		"match": "`hi ${x}`"
+		"match": "${x}`"
 	},
 	{
 		"type": "expression",
@@ -566,8 +572,14 @@ export const test = [
 	{
 		"type": "raw_svelte_expression",
 		"start": 297,
+		"end": 305,
+		"match": "html`<b>"
+	},
+	{
+		"type": "raw_svelte_expression",
+		"start": 305,
 		"end": 314,
-		"match": "html`<b>${x}</b>`"
+		"match": "${x}</b>`"
 	},
 	{
 		"type": "expression",
