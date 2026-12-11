@@ -119,6 +119,8 @@ export {
   member_access,
   member_access_entry,
   member_access_paren,
+  private_name,
+  private_name_state,
   paren_group_state,
   paren_value_state,
   paren_open_state,

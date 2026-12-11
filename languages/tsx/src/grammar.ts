@@ -90,6 +90,7 @@ import {
   regex_literal,
   NAME_CHARS,
   NAME_START,
+  private_name,
 } from "@twinkleplop/javascript";
 
 import { raw_grammar as ts_grammar } from "@twinkleplop/typescript";
@@ -239,6 +240,7 @@ export default define_grammar({
         match([";", ",", ".", ":"], TOKENS.punctuation),
 
         on(NAME_START, goto("identifier_probe")),
+        private_name("private_name"),
       ],
     },
 
@@ -311,6 +313,7 @@ export default define_grammar({
         match([";", ",", ".", ":"], TOKENS.punctuation),
 
         on(NAME_START, goto("identifier_probe_tmpl")),
+        private_name("private_name_tmpl"),
       ],
     },
 

@@ -367,19 +367,30 @@ export const tmpl_block_brace_state = (division_rules: object[]) => ({
   rules: [on("{", goto("tmpl_regex_allow")), ...division_rules],
 });
 
+// A private name, as in `this.#x` or `#x in o`, is one name even when it is
+// spelled like a keyword (`#return`), and a value, so a slash after it
+// divides. `state` reads the rest of the name and goes on in the state after
+// a value of the context the `#` was read in
+export const private_name = (state: string) => match("#", TOKENS.property, goto(state));
+export const private_name_state = (dest: string) => ({
+  rules: [match(NAME_CHARS, TOKENS.property), fallback(goto(dest))],
+});
+
 // Member access. After a `.` or `?.` only a name can follow, so the
 // keyword rules must not apply — `obj.default` is a property, not a
 // statement. A dot used to leave the machine in `division`, where those
 // rules live.
 //
 // `dest` resumes when the next character is not a name (`.5`, a stray
-// dot); `probe` decides identifier vs call site.
-export const member_access = (dest: string, probe: string) => ({
+// dot); `probe` decides identifier vs call site; `private_state` reads a
+// private name after the dot, see private_name.
+export const member_access = (dest: string, probe: string, private_state?: string) => ({
   rules: [
     ...js_comments,
     // `a\n  .b`, `a . b`, `a./* note */b`
     on(JS_SPACE),
     on(NAME_START, goto(probe)),
+    ...(private_state === undefined ? [] : [private_name(private_state)]),
     fallback(goto(dest)),
   ],
 });
@@ -393,6 +404,7 @@ export const member_access_paren = {
     ...js_comments,
     on(JS_SPACE),
     match(NAME_CHARS, TOKENS.identifier),
+    private_name("paren_private_name"),
     fallback(goto("paren_value")),
   ],
 };
@@ -440,6 +452,7 @@ export const function_body_state = (keywords: object[]) => ({
 
     // Identifiers (recursive probe for nested function calls)
     on(NAME_START, goto("identifier_probe")),
+    private_name("private_name"),
   ],
 });
 
@@ -493,6 +506,7 @@ export const paren_group_state = (keywords: object[]) => ({
     match(PAREN_OPERATORS, TOKENS.operator),
     regex_literal("paren_regex_pattern"),
     on(NAME_START, goto("paren_name")),
+    private_name("paren_private_name"),
     on("(", goto("paren_open")),
   ],
 });
@@ -512,6 +526,7 @@ export const paren_value_state = (keywords: object[], lead: object[] = []) => ({
     match(["--", "++"], TOKENS.operator),
     match([...PAREN_OPERATORS, "/=", "/"], TOKENS.operator, goto("paren_group")),
     on(NAME_START, goto("paren_name")),
+    private_name("paren_private_name"),
     on("(", goto("paren_open")),
   ],
 });
@@ -673,6 +688,7 @@ export const head_regex_allow_state = (
     match([";", ",", ":"], TOKENS.punctuation),
 
     on(NAME_START, goto("head_identifier_probe")),
+    private_name("head_private_name"),
   ],
 });
 
@@ -700,6 +716,7 @@ export const head_division_state = (keywords: object[], lead: object[] = []) => 
     ...member_access_entry("head_member_access"),
 
     on(NAME_START, goto("head_identifier_probe")),
+    private_name("head_private_name"),
   ],
 });
 
@@ -752,6 +769,7 @@ export const js_tmpl_division_rules = [
   ...member_access_entry("member_access_tmpl"),
 
   on(NAME_START, goto("identifier_probe_tmpl")),
+  private_name("private_name_tmpl"),
 ];
 
 /**
@@ -783,6 +801,7 @@ export default define_grammar({
 
         // Identifiers
         on(NAME_START, goto("identifier_probe")),
+        private_name("private_name"),
       ],
     },
 
@@ -795,8 +814,14 @@ export default define_grammar({
     },
     block_comment: comment_body_state("*/"),
 
-    member_access: member_access("division", "identifier_probe"),
-    member_access_tmpl: member_access("tmpl_division", "identifier_probe_tmpl"),
+    member_access: member_access("division", "identifier_probe", "private_name"),
+    member_access_tmpl: member_access(
+      "tmpl_division",
+      "identifier_probe_tmpl",
+      "private_name_tmpl",
+    ),
+    private_name: private_name_state("division"),
+    private_name_tmpl: private_name_state("tmpl_division"),
 
     identifier_probe: {
       mode: "probe",
@@ -834,6 +859,7 @@ export default define_grammar({
     paren_control_head: control_head_state("paren_group", "paren_value"),
     paren_open: paren_open_state,
     paren_name: paren_name_state,
+    paren_private_name: private_name_state("paren_value"),
     ...regex_literal_states("paren_regex_pattern", "paren_regex_flags", "paren_value", ["\n"]),
 
     call_operand: call_operand_state("division"),
@@ -861,7 +887,12 @@ export default define_grammar({
       keywordsLiterals("head_regex_allow", null, "head_control_head", REGEX_PRECEDING_KEYWORDS),
     ),
     head_paren: head_paren_state,
-    head_member_access: member_access("head_division", "head_identifier_probe"),
+    head_member_access: member_access(
+      "head_division",
+      "head_identifier_probe",
+      "head_private_name",
+    ),
+    head_private_name: private_name_state("head_division"),
     head_identifier_probe: {
       mode: "probe",
       fallback: "head_identifier",
@@ -994,6 +1025,7 @@ export default define_grammar({
 
         // Identifiers
         on(NAME_START, goto("identifier_probe")),
+        private_name("private_name"),
       ],
     },
 
@@ -1183,6 +1215,7 @@ export default define_grammar({
         match([";", ",", ":"], TOKENS.punctuation),
 
         on(NAME_START, goto("identifier_probe_tmpl")),
+        private_name("private_name_tmpl"),
       ],
     },
 
@@ -1249,6 +1282,7 @@ export default define_grammar({
         match([";", ".", ":"], TOKENS.punctuation),
 
         on(NAME_START, goto("identifier_probe_tmpl")),
+        private_name("private_name_tmpl"),
       ],
     },
 

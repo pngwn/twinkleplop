@@ -510,8 +510,8 @@ export default [
 		"end": 498
 	},
 	{
-		"type": "identifier",
-		"start": 502,
+		"type": "property",
+		"start": 501,
 		"end": 514
 	},
 	{
@@ -520,8 +520,8 @@ export default [
 		"end": 515
 	},
 	{
-		"type": "function",
-		"start": 519,
+		"type": "property",
+		"start": 518,
 		"end": 532
 	},
 	{
@@ -570,8 +570,8 @@ export default [
 		"end": 570
 	},
 	{
-		"type": "identifier",
-		"start": 571,
+		"type": "property",
+		"start": 570,
 		"end": 583
 	},
 	{
@@ -630,8 +630,8 @@ export default [
 		"end": 628
 	},
 	{
-		"type": "identifier",
-		"start": 629,
+		"type": "property",
+		"start": 628,
 		"end": 641
 	},
 	{
@@ -805,8 +805,8 @@ export default [
 		"end": 855
 	},
 	{
-		"type": "identifier",
-		"start": 859,
+		"type": "property",
+		"start": 858,
 		"end": 866
 	},
 	{
@@ -850,8 +850,8 @@ export default [
 		"end": 903
 	},
 	{
-		"type": "identifier",
-		"start": 904,
+		"type": "property",
+		"start": 903,
 		"end": 911
 	},
 	{
@@ -905,8 +905,8 @@ export default [
 		"end": 950
 	},
 	{
-		"type": "identifier",
-		"start": 951,
+		"type": "property",
+		"start": 950,
 		"end": 958
 	},
 	{
@@ -965,8 +965,8 @@ export default [
 		"end": 1010
 	},
 	{
-		"type": "identifier",
-		"start": 1011,
+		"type": "property",
+		"start": 1010,
 		"end": 1018
 	},
 	{
@@ -1050,8 +1050,8 @@ export default [
 		"end": 1071
 	},
 	{
-		"type": "identifier",
-		"start": 1072,
+		"type": "property",
+		"start": 1071,
 		"end": 1079
 	},
 	{
