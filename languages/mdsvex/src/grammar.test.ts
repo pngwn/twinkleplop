@@ -188,6 +188,27 @@ describe("code spans", () => {
     expect(pairs("a `b\n\nc` d")).toEqual([]);
   });
 
+  it.each([
+    ["a blank line of spaces", "a `b\n  \nc` d"],
+    ["a crlf blank line", "a `b\r\n\r\nc` d"],
+    ["a heading", "a `b\n# c` d"],
+    ["a comment that starts a line", "a `b\n<!-- c` -->"],
+  ])("does not run over %s", (_, input) => {
+    expect(pairs(input).filter(([type]) => type.startsWith("code"))).toEqual([]);
+  });
+
+  it("does not run into the next list item", () => {
+    expect(pairs("- a `b\n- c `d`").filter(([type]) => type.startsWith("code"))).toEqual([
+      ["code_open", "`"],
+      ["code", "d"],
+      ["code_close", "`"],
+    ]);
+  });
+
+  it("runs over an empty list item line", () => {
+    expect(pairs("a `b\n- \nc` d").filter(([type]) => type.startsWith("code"))).toHaveLength(3);
+  });
+
   it("closes on a run of the same length", () => {
     const tokens = pairs("` `` ` b");
     expect(tokens.map(([type]) => type).join(" ")).toMatch(/^code_open (code )+code_close$/);
