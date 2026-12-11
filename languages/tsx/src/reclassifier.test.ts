@@ -768,3 +768,40 @@ describe("TSX slash after an element", () => {
     expect(cases.map(([src]) => [src, slashes(src)])).toEqual(cases);
   });
 });
+
+describe("TSX element in a group in call arguments", () => {
+  // the tokens that read a tag, an angle bracket or a slash, as `type value`,
+  // punctuation cut to its angle brackets and slashes
+  const tags = (src: string) => {
+    const result = language(src);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      const type = result.token_types[result.tokens[i]];
+      const text = src.slice(result.tokens[i + 1], result.tokens[i + 2]);
+      const value = type === "punctuation" ? text.replace(/[^</>]/g, "") : text;
+      if (type === "tag_name" || type === "regex" || /[</]/.test(value))
+        out.push(`${type} ${value}`);
+    }
+    return out;
+  };
+  const el = ["punctuation <", "tag_name p", "punctuation />"];
+  const cases: [string, string[]][] = [
+    ["f((<c></c>, 's'));", ["punctuation <", "tag_name c", "punctuation </", "tag_name c"]],
+    ["f([(<></>), 1]);", ["punctuation <>", "punctuation </>"]],
+    ["f(a, (<p />));", el],
+    ["f((a, <p />));", el],
+    ["f((c ? <p /> : <p />));", [...el, ...el]],
+    ["f((a = <p />));", el],
+    ["f(((x) => <p />));", el],
+    ["f((a && <p />));", el],
+    ["f((<p /> / 2 / b));", [...el, "operator /", "operator /"]],
+    ["f((<p />), /c/);", [...el, "regex /c/"]],
+    ["x = `${f((<p />))}`;", el],
+    ["f((a < b), (c));", ["operator <"]],
+    ["f((<T,>(x: T) => x));", ["operator <"]],
+  ];
+
+  it("a < where an expression starts in a group opens an element", () => {
+    expect(cases.map(([src]) => [src, tags(src)])).toEqual(cases);
+  });
+});
