@@ -805,3 +805,33 @@ describe("TSX element in a group in call arguments", () => {
     expect(cases.map(([src]) => [src, tags(src)])).toEqual(cases);
   });
 });
+
+describe("TSX slash after a bracket in call arguments", () => {
+  // the tokens that read a slash, as `type value`
+  const slashes = (src: string) => {
+    const result = language(src);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      const type = result.token_types[result.tokens[i]];
+      const value = src.slice(result.tokens[i + 1], result.tokens[i + 2]);
+      if (type === "regex" || (type === "operator" && value.startsWith("/")))
+        out.push(`${type} ${value}`);
+    }
+    return out;
+  };
+  const cases: [string, string[]][] = [
+    ["f([] / 2 / b);", ["operator /", "operator /"]],
+    ["f({} / 2 / b);", ["operator /", "operator /"]],
+    ["f(a, [] / 2 / b);", ["operator /", "operator /"]],
+    ["x = `${f([] / 2 / b)}`;", ["operator /", "operator /"]],
+    ["f([], /c/);", ["regex /c/"]],
+    ["f([<p />] / 2 / b);", ["operator /", "operator /"]],
+    ["f([a, <p />]\n/ 2 / b);", ["operator /", "operator /"]],
+    ["x = `${f([<p />] / 2 / b)}`;", ["operator /", "operator /"]],
+    ["f({ a: <p /> } / 2 / b);", ["operator /", "operator /"]],
+  ];
+
+  it("a slash after an array or object closed in call arguments divides", () => {
+    expect(cases.map(([src]) => [src, slashes(src)])).toEqual(cases);
+  });
+});

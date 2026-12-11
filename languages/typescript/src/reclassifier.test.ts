@@ -1587,3 +1587,29 @@ describe("TypeScript private names", () => {
     expect(srcs.map(hashes)).toEqual(srcs.map(() => ["property #x"]));
   });
 });
+
+describe("TS slash after a bracket in call arguments", () => {
+  // the tokens that read a slash, as `type value`
+  const slashes = (src: string) => {
+    const result = language(src);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      const type = result.token_types[result.tokens[i]];
+      const value = src.slice(result.tokens[i + 1], result.tokens[i + 2]);
+      if (type === "regex" || (type === "operator" && value.startsWith("/")))
+        out.push(`${type} ${value}`);
+    }
+    return out;
+  };
+  const cases: [string, string[]][] = [
+    ["f([] / 2 / b);", ["operator /", "operator /"]],
+    ["f({} / 2 / b);", ["operator /", "operator /"]],
+    ["f(a, [] / 2 / b);", ["operator /", "operator /"]],
+    ["x = `${f([] / 2 / b)}`;", ["operator /", "operator /"]],
+    ["f([], /c/);", ["regex /c/"]],
+  ];
+
+  it("a slash after an array or object closed in call arguments divides", () => {
+    expect(cases.map(([src]) => [src, slashes(src)])).toEqual(cases);
+  });
+});
