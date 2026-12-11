@@ -101,6 +101,13 @@ export class TokenizerIntrospector {
   // the stack the last character saw, a level for each entry
   private stack_levels: StackLevel[] = [];
 
+  private state_namer: {
+    mapper: GrammarMapper | undefined;
+    state_names: Record<number, string> | undefined;
+    states: Map<string, number> | undefined;
+    name_of: (state_index: number) => string;
+  } | null = null;
+
   constructor(options: IntrospectorOptions = {}) {
     this.options = {
       log: null,
@@ -215,7 +222,8 @@ export class TokenizerIntrospector {
       input_context: this._get_input_context(pos),
     };
     // the stack's states are worked out when read, from the levels it saw
-    const names = (states: number[]) => states.map((s) => this._get_state_name(s));
+    const name_of = this._state_namer();
+    const names = (states: number[]) => states.map(name_of);
     lazy(event, "state_stack", () => names(states_of(top)));
     lazy(event, "state_stack_indices", () => states_of(top).slice());
     lazy(event, "full_state_path", () => names([...states_of(top), current_state]));
@@ -1372,22 +1380,38 @@ export class TokenizerIntrospector {
   }
 
   private _get_state_name(state_index: number): string {
-    // check if we have a grammar mapper
+    return this._state_namer()(state_index);
+  }
+
+  // the state names in use now, kept as one function while the mapper, the
+  // names option and the grammar stay the same, so an event built from it
+  // keeps the names of its own run however the watcher is reused later
+  private _state_namer(): (state_index: number) => string {
     const mapper = (this.options as any).grammar_mapper as GrammarMapper | undefined;
-    if (mapper) {
-      return mapper.get_state_name(state_index);
-    }
-
     const state_names = this.options.state_names;
-    if (state_names && state_names[state_index] !== undefined) {
-      return state_names[state_index];
+    const states = this.compiled_grammar?.states;
+    const namer = this.state_namer;
+    if (
+      namer !== null &&
+      namer.mapper === mapper &&
+      namer.state_names === state_names &&
+      namer.states === states
+    ) {
+      return namer.name_of;
     }
-    if (this.compiled_grammar?.states) {
-      const name = names_of(this.compiled_grammar.states)[state_index];
-      if (name !== undefined) return name;
-    }
-
-    return `state_${state_index}`;
+    const name_of = (state_index: number): string => {
+      if (mapper) return mapper.get_state_name(state_index);
+      if (state_names && state_names[state_index] !== undefined) {
+        return state_names[state_index];
+      }
+      if (states) {
+        const name = names_of(states)[state_index];
+        if (name !== undefined) return name;
+      }
+      return `state_${state_index}`;
+    };
+    this.state_namer = { mapper, state_names, states, name_of };
+    return name_of;
   }
 
   private _get_rule_name(state_index: number, rule_index: number): string {
