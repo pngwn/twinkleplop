@@ -16,13 +16,16 @@ ESCAPE_TABLE[39] = "&#39;";
 
 // every byte the renderer has to react to is below 63, so `code > 62` rejects
 // every letter and every non-ascii code unit in one compare and the table
-// load below never needs a bounds check. 1 = line break, 2 = needs escaping.
+// load below never needs a bounds check. 1 = line break, 2 = needs escaping,
+// 3 = a \r, which goes out with the line break when one follows it.
 // an escape map gets its own copy sized to its highest key, so only its calls
 // lose the early exit
 const SCAN_NEWLINE = 1;
 const SCAN_ESCAPE = 2;
+const SCAN_CR = 3;
 const SCAN_TABLE = new Uint8Array(63);
 SCAN_TABLE[10] = SCAN_NEWLINE;
+SCAN_TABLE[13] = SCAN_CR;
 SCAN_TABLE[34] = SCAN_ESCAPE;
 SCAN_TABLE[38] = SCAN_ESCAPE;
 SCAN_TABLE[39] = SCAN_ESCAPE;
@@ -123,7 +126,7 @@ function escape_tables(escape: RenderOptions["escape"]): EscapeTables {
   for (let i = table.length; i <= max; i++) table.push("");
   for (const key of keys) {
     const code = key.charCodeAt(0);
-    scan[code] = SCAN_ESCAPE;
+    if (code !== 13) scan[code] = SCAN_ESCAPE;
     table[code] = escape[key];
   }
   const tables: EscapeTables = {
@@ -243,7 +246,11 @@ function draw(prepared: Prepared, esc: EscapeTables, open: string, close: string
   const { input, result, overlays, options } = prepared;
   let lines = render(input, result, overlays, options, esc, "", "");
   // a range that ends in a line removed by a directive would end in its line break
-  if (lines.charCodeAt(lines.length - 1) === 10) lines = lines.slice(0, -1);
+  if (lines.charCodeAt(lines.length - 1) === 10) {
+    lines = lines.slice(0, -1);
+    const cr = esc.table[13];
+    if (cr.length > 0 && lines.endsWith("</span>" + cr)) lines = lines.slice(0, -cr.length);
+  }
   return open + lines + close;
 }
 
@@ -278,6 +285,10 @@ function render(
   const fused_break = !inline && line_hook === undefined && !line_numbers;
   const line_break = inline ? "<br>" : fused_break ? LINE_BREAK_OPEN : "</span>\n";
   const close_break = inline ? "</span><br>" : fused_break ? CLOSE_BREAK_OPEN : "</span></span>\n";
+  // the \r of a CRLF goes out after every closing tag, right before the break
+  const cr_break = (inline ? "" : "</span>") + esc.table[13] + (inline ? "<br>" : "\n");
+  const line_break_cr = cr_break + (fused_break ? LINE_OPEN : "");
+  const close_break_cr = "</span>" + line_break_cr;
   const ws_mode = whitespace_mode(options.whitespace);
   const indent_size = indent_guide_size(options.indent_guides);
   const ws_active = ws_mode !== 0 || indent_size !== 0;
@@ -359,7 +370,7 @@ function render(
       if (code > scan_max) continue;
       const kind = scan_table[code];
       if (kind === 0) continue;
-      if (kind === SCAN_ESCAPE) {
+      if (kind === SCAN_ESCAPE || (kind === SCAN_CR && input.charCodeAt(i + 1) !== 10)) {
         ensure_span(cls);
         if (i > chunk_start) out += input.substring(chunk_start, i);
         out += escape_table[code];
@@ -370,13 +381,15 @@ function render(
         ensure_span(cls);
         out += input.substring(chunk_start, i);
       }
+      chunk_start = i + 1;
+      if (kind === SCAN_CR) continue;
+      const crlf = i > 0 && input.charCodeAt(i - 1) === 13;
       if (open_class !== null) {
-        out += close_break;
+        out += crlf ? close_break_cr : close_break;
         open_class = null;
-      } else out += line_break;
+      } else out += crlf ? line_break_cr : line_break;
       line_no++;
       begin_line();
-      chunk_start = i + 1;
     }
     if (end > chunk_start) {
       ensure_span(cls);
@@ -408,7 +421,7 @@ function render(
       }
       if (code === 10) {
         if (i > chunk_start) emit_range(chunk_start, i, null);
-        out += line_break;
+        out += i > 0 && input.charCodeAt(i - 1) === 13 ? line_break_cr : line_break;
         line_no++;
         begin_line();
         i++;
@@ -423,6 +436,7 @@ function render(
   // the gap after a line break, a short all space or all tab indent goes out
   // with the break in one append
   function emit_indent_break(from: number, to: number): boolean {
+    if (from > 1 && input.charCodeAt(from - 2) === 13) return false;
     const n = to - from;
     if (n === 0) {
       out += CLOSE_BREAK_OPEN;
@@ -491,7 +505,7 @@ function render(
     }
     if (end - start === 1 && type < CHAR_TYPES) {
       const c = input.charCodeAt(start);
-      if (c < 128 && c !== 10) {
+      if (c < 128 && c !== 10 && c !== 13) {
         if (cls === open_class) out += escape_table[c];
         else {
           const k = (type << 7) | c;
@@ -786,7 +800,7 @@ function escape_range(input: string, start: number, end: number, esc: EscapeTabl
   let first = start;
   while (first < end) {
     const code = input.charCodeAt(first);
-    if (code <= max && scan[code] === SCAN_ESCAPE) break;
+    if (code <= max && scan[code] >= SCAN_ESCAPE) break;
     first++;
   }
   if (first === end) return input.substring(start, end);
@@ -796,7 +810,7 @@ function escape_range(input: string, start: number, end: number, esc: EscapeTabl
   let chunk_start = first + 1;
   for (let i = chunk_start; i < end; i++) {
     const code = input.charCodeAt(i);
-    if (code > max || scan[code] !== SCAN_ESCAPE) continue;
+    if (code > max || scan[code] < SCAN_ESCAPE) continue;
     if (i > chunk_start) result += input.substring(chunk_start, i);
     result += table[code];
     chunk_start = i + 1;
@@ -834,6 +848,8 @@ function to_html_overlay(
   const line_hook = inline ? undefined : options.line;
   const token_hook = options.token;
   const line_break = inline ? "<br>" : "</span>\n";
+  // the \r of a CRLF goes out after every closing tag, right before the break
+  const line_break_cr = (inline ? "" : "</span>") + esc.table[13] + (inline ? "<br>" : "\n");
   const ws_mode = whitespace_mode(options.whitespace);
   const indent_size = indent_guide_size(options.indent_guides);
   const ws_active = ws_mode !== 0 || indent_size !== 0;
@@ -962,17 +978,6 @@ function to_html_overlay(
     return emit_end;
   }
 
-  // the kept \r goes out raw, after the clamped text of the chunk holding it
-  function emit_kept_cr(from: number, to: number, max_end: number) {
-    const ls = get_line_starts();
-    const line_end = line_no < ls.length ? ls[line_no] - 1 : input.length;
-    const cr = kept_cr(input, max_end, line_end);
-    if (cr < from || cr >= to) return;
-    if (wrapper_open !== null) close_wrapper();
-    else close_span();
-    out.push("\r");
-  }
-
   // per-line wrappers, computed lazily as we cross line boundaries. each
   // entry is sorted by start, non-overlapping, and trimmed to non-WS bytes.
   type LineWrapper = { start: number; end: number; cls: string };
@@ -1073,10 +1078,10 @@ function to_html_overlay(
     }
   }
 
-  function close_line_at_newline() {
+  function close_line_at_newline(newline: number) {
     close_wrapper();
     if (line_open) {
-      out.push(line_break);
+      out.push(newline > 0 && input.charCodeAt(newline - 1) === 13 ? line_break_cr : line_break);
       line_open = false;
     }
     line_no++;
@@ -1228,9 +1233,8 @@ function to_html_overlay(
         const max_end = last_emit_byte_in_line(line_no);
         const clamped = i < max_end ? i : max_end;
         if (clamped > chunk_start) emit_chunk(chunk_start, clamped, base_cls);
-        emit_kept_cr(chunk_start, i, max_end);
       }
-      close_line_at_newline();
+      close_line_at_newline(i);
       maybe_open_line();
       chunk_start = i + 1;
     }
@@ -1239,7 +1243,6 @@ function to_html_overlay(
       const max_end = last_emit_byte_in_line(line_no);
       const clamped = end < max_end ? end : max_end;
       if (clamped > chunk_start) emit_chunk(chunk_start, clamped, base_cls);
-      emit_kept_cr(chunk_start, end, max_end);
     }
   }
 
@@ -1266,10 +1269,7 @@ function to_html_overlay(
     if (line_no <= elided_lines.length && elided_lines[line_no - 1] === 1) return;
     const max_end = last_emit_byte_in_line(line_no);
     const end = v.end < max_end ? v.end : max_end;
-    if (end <= v.start) {
-      emit_kept_cr(v.start, v.end, max_end);
-      return;
-    }
+    if (end <= v.start) return;
     close_span();
     if (wrapper_open !== null && v.start >= wrapper_open.end) close_wrapper();
     let cls = v.type.length === 0 ? "tok" : "tok " + v.type;
@@ -1335,17 +1335,19 @@ function to_html_overlay(
 const EMPTY_WRAPPERS: { start: number; end: number; cls: string }[] = [];
 
 // one past the last byte of the line's text. the whole line is kept, trailing
-// whitespace and the \r of a CRLF too, unless its tail holds a hidden range:
-// then that range and the whitespace around it go (kept_cr brings back the \r)
+// whitespace too, unless its tail holds a hidden range: then that range and
+// the whitespace around it go. the \r of a CRLF is never part of the text, it
+// goes out with the line break (kept_cr)
 export function line_emit_end(
   input: string,
   skip_ranges: Uint32Array,
   line_start: number,
   line_end: number,
 ): number {
+  const text_end = kept_cr(input, line_end) === -1 ? line_end : line_end - 1;
   const skip_count = skip_ranges.length / 2;
-  if (skip_count === 0) return line_end;
-  let p = line_end - 1;
+  if (skip_count === 0) return text_end;
+  let p = text_end - 1;
   let tail_has_skip = false;
   while (p >= line_start) {
     const k = skip_index_containing(skip_ranges, skip_count, p);
@@ -1358,13 +1360,13 @@ export function line_emit_end(
     if (c !== 32 && c !== 9 && c !== 13) break;
     p--;
   }
-  return tail_has_skip ? p + 1 : line_end;
+  return tail_has_skip ? p + 1 : text_end;
 }
 
-// the \r of a CRLF is part of the line break, so a trimmed tail keeps it. -1 when there is none
-export function kept_cr(input: string, emit_end: number, line_end: number): number {
+// the \r of a CRLF is part of the line break and goes out with it. -1 when there is none
+export function kept_cr(input: string, line_end: number): number {
   const cr = line_end - 1;
-  if (emit_end > cr || line_end >= input.length || input.charCodeAt(cr) !== 13) return -1;
+  if (line_end >= input.length || cr < 0 || input.charCodeAt(cr) !== 13) return -1;
   return cr;
 }
 

@@ -321,8 +321,9 @@ function read_inline_suffix(text: string): { name: string; code: string } | null
 }
 
 // the toolchains hand over a body with the fence's closing newline still on
-// it; everything else about the body is passed through untouched.
+// it, a \r\n one included; everything else about the body is passed through untouched.
 function strip_trailing_newline(code: string): string {
+  if (code.endsWith("\r\n")) return code.slice(0, code.length - 2);
   if (code.endsWith("\n")) return code.slice(0, code.length - 1);
   return code;
 }

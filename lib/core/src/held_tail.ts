@@ -44,8 +44,10 @@ export function hold_tail(input: string, result: TokenizeResult, mode: "plain" |
   if (mode === "plain") {
     return { input, result: { ...result, tokens: result.tokens.subarray(0, count * 3) } };
   }
-  // stable_end sits after a line break which would leave an empty last line
-  const end = stable_end === 0 ? 0 : stable_end - 1;
+  // stable_end sits after a line break which would leave an empty last line,
+  // the \r of a CRLF goes with it
+  let end = stable_end === 0 ? 0 : stable_end - 1;
+  if (end > 0 && input.charCodeAt(end - 1) === 13) end--;
   const tokens = result.tokens.slice(0, count * 3);
   let used = tokens.length;
   while (used > 0 && tokens[used - 2] >= end) used -= 3;
@@ -114,7 +116,9 @@ export function render_range(
   if (stops_at_line && from >= to) {
     return { input: "", result, overlays: undefined, options: rest, empty: true };
   }
-  const end = stops_at_line ? to - 1 : to;
+  // the line break that ends the range is not drawn, nor the \r of a CRLF that goes with it
+  let end = stops_at_line ? to - 1 : to;
+  if (stops_at_line && end > from && input.charCodeAt(end - 1) === 13) end--;
 
   const source = result.tokens;
   let first = 0;

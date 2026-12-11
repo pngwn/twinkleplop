@@ -427,8 +427,9 @@ describe("CRLF line ends in the browser", () => {
         const html = to_html(input, result, options);
         const text = visible_text(input, result, options);
         expect(html).not.toMatch(/\r(?!\n)/);
-        expect(text_of(html.replace(/<span class="ln">\d+<\/span>/g, ""))).toBe(text);
-        expect(dom_text(html)).toBe(as_browser(text));
+        const body = html.replace(/<span class="ln">\d+<\/span>/g, "");
+        expect(text_of(body)).toBe(text);
+        expect(dom_text(body)).toBe(as_browser(text));
       });
     }
   }

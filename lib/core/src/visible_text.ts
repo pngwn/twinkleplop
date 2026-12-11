@@ -56,7 +56,7 @@ function walk(
     return { text: input, segments };
   }
 
-  // mirrors last_emit_byte_in_line, emit_kept_cr and push_substituted in to_html_overlay
+  // mirrors last_emit_byte_in_line, close_line_at_newline and push_substituted in to_html_overlay
   const { skip_ranges, elided_lines } = overlays;
   const removed = overlays.removed_ranges ?? NO_REMOVED;
   const blanked = removed.length === 0 ? skip_ranges : union_pairs(skip_ranges, removed);
@@ -107,7 +107,7 @@ function walk(
       k++;
     }
     copy(pos, emit_end);
-    const cr = kept_cr(input, emit_end, line_end);
+    const cr = kept_cr(input, line_end);
     if (cr !== -1) copy(cr, cr + 1);
     if (line < line_count) copy(line_end, line_end + 1);
   }
