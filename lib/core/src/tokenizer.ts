@@ -142,6 +142,12 @@ export function tokenize(
   let failed_probes: Set<number> | null = null;
   let has_failed_probes = false;
 
+  // probe fallbacks taken at chain_pos, where no input is read between them, so
+  // one probe entered twice there is a cycle that would never end
+  let chain_pos = -1;
+  let chain_first: ProbeEntry | null = null;
+  let chain_seen: Set<number> | null = null;
+
   // earliest probe decided close enough to the end of an open input to decide otherwise later
   const late_from = open ? len - reach_of(compiled_grammar) : len;
   let late_probe_pos = len;
@@ -166,7 +172,25 @@ export function tokenize(
     if (pos >= len) {
       if (probe_entry === null || !probe_states || !probe_states.has(current_state)) break;
       if (probe_entry.pos < late_probe_pos) late_probe_pos = probe_entry.pos;
-      const fallback_state = probe_fallbacks?.get(current_state);
+      let fallback_state = probe_fallbacks?.get(current_state);
+      if (fallback_state !== undefined) {
+        if (probe_entry.pos !== chain_pos) {
+          chain_pos = probe_entry.pos;
+          chain_first = probe_entry;
+          if (chain_seen === null) chain_seen = new Set<number>();
+          else chain_seen.clear();
+        }
+        const chain_key =
+          (probe_entry.probe_state * 65536 + probe_entry.state) * 256 + probe_entry.rule_idx;
+        if (chain_seen!.has(chain_key)) {
+          // the chain has no answer, so its first probe fails as if it had no fallback
+          probe_entry = chain_first!;
+          chain_pos = -1;
+          fallback_state = undefined;
+        } else {
+          chain_seen!.add(chain_key);
+        }
+      }
       if (fallback_state !== undefined) {
         pos = probe_entry.pos;
         state_stack[probe_entry.stack_ptr] = probe_entry.state;
