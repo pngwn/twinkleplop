@@ -234,6 +234,7 @@ describe("typescript work on long bracket runs", () => {
     ["const a = ((((1))))", (n: number) => "const a = " + "((".repeat(n) + "1" + "))".repeat(n)],
     ["const {[({[(", (n: number) => "const " + "{[(".repeat(n) + "\n"],
     ["const a = b\n--c", (n: number) => "const a = b\n--c, d = 1\n".repeat(n)],
+    ["const a = b ++ ++ ++", (n: number) => "const a = b" + " ++".repeat(n)],
   ])("pipeline work grows linearly with %s", (_, make) => {
     const run = tokenize();
     const [w400, w800, w1600] = [400, 800, 1600].map((n) => pipeline_work(() => run(make(n))));

@@ -1035,6 +1035,17 @@ describe("JavaScript reclassifier — const binding promotion", () => {
     const [w400, w800, w1600] = [400, 800, 1600].map((n) => pipeline_work(() => run(make(n))));
     expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
   });
+
+  // a postfix `++` ends an expression only when the token before it does,
+  // so reading back over a run of them from each one costs quadratic work
+  it.each([
+    ["const a = b ++ ++ ++", (n) => "const a = b" + " ++".repeat(n)],
+    ["const a = b -- -- --", (n) => "const a = b" + " --".repeat(n)],
+  ])("pipeline work grows linearly with the operators of %s", (_, make) => {
+    const run = make_language();
+    const [w400, w800, w1600] = [400, 800, 1600].map((n) => pipeline_work(() => run(make(n))));
+    expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
+  });
 });
 
 function pipeline_work(work) {
