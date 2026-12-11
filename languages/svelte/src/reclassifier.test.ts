@@ -477,6 +477,62 @@ describe("Svelte language — expressions read ahead", () => {
   });
 });
 
+describe("Svelte language — braces and template holes in an expression", () => {
+  // positions differ between the two inputs, so compare type and text
+  const from = (src: string, cut: number) =>
+    enrich(src)
+      .filter((t) => t.start >= cut)
+      .map((t) => [t.type, t.value]);
+
+  it.each([
+    // #214
+    ["<p>{", '`${/"/}`', "}</p>"],
+    ["<p>{", "`${/'/}`", "}</p>"],
+    ["<p>{", "`a ${s.replace(/`/g, '')} b`", "}</p>"],
+    ["<p>{", '`${`${/"/}`}`', "}</p>"],
+    // #216
+    ["<p>{", "`}${a}`", "}</p>"],
+    ["<p>{", "`${a}}`", "}</p>"],
+    ["<p>{", "`{${a}`", "}</p>"],
+    ["<p>{", "`a ${b ? '\"' : `}`} c`", "}</p>"],
+    ["<p class={", "`a ${b} }`", "}>q</p>"],
+    ['<p class="x {', "`${/'/}`", '} y">q</p>'],
+    ["{#if ", "`}${a}` === b", "}x{/if}"],
+    // a nested `{` and a regex or template literal after it
+    ["<p>{", 'f({ a: /"/ })', "}</p>"],
+    ["<p>{", "f({ a: 1 }, /'/)", "}</p>"],
+    ["<p>{", "() => { return `}` }", "}</p>"],
+    ["<p>{", "{ a: `{` }.a", "}</p>"],
+    ["<p>{", "xs.map((x) => ({ k: `}${x}` }))", "}</p>"],
+    ["<button onclick={", "() => { s = s.replace(/'/g, '') }", "}>x</button>"],
+    ["{#each ", 'xs.filter((x) => { return /"/.test(x) }) as x', "}{x}{/each}"],
+  ])("the expression in %j%j%j ends at its own `}`", (open, body, close) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const tail = `${eol}<div>hi</div>${eol}<p>{a}</p>`;
+      // the same with a plain `x` for the expression
+      expect(from(open + body + close + tail, (open + body).length)).toEqual(
+        from(`${open}x${close}${tail}`, open.length + 1),
+      );
+    }
+  });
+
+  it.each([
+    ["{#each xs as x}", "{/each}"],
+    ["{#if a}", "{:else}"],
+    ["{a}", "{b}"],
+    ['<p class="{a}', '{b}">q</p>'],
+  ])(
+    "the `}` of %j and the `{` after it are two tokens, as with a line break between (#215)",
+    (a, b) => {
+      const pairs = (src: string) =>
+        enrich(src)
+          .filter((t) => t.value.trim() !== "")
+          .map((t) => [t.type, t.value]);
+      expect(pairs(a + b)).toEqual(pairs(`${a}\n${b}`));
+    },
+  );
+});
+
 describe("Svelte language — as after a line break in a typescript script", () => {
   it("as stays a keyword after a line break in a mapped type key, a type-only import or export name, and export as namespace", () => {
     const kind = (src: string) => type_of(enrich(`<script lang="ts">${src}</script>`), "as");

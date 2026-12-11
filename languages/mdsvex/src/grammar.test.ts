@@ -437,6 +437,35 @@ describe("quotes end where they should", () => {
     }
   });
 
+  it.each([
+    // #214
+    ["<p>{", '`${/"/}`', "}</p>"],
+    ["", "{`a ${s.replace(/'/g, '')} b`", "}"],
+    // #216
+    ["<p>{", "`}${a}`", "}</p>"],
+    ["<p class={", "`a ${b} }`", "}>q</p>"],
+    ["{#if ", "`}${a}` === b", "}x{/if}"],
+    // a nested `{` and a regex or template literal after it
+    ["<p>{", 'f({ a: /"/ })', "}</p>"],
+    ["<p>{", "() => { return `}` }", "}</p>"],
+    ["<button onclick={", "() => { s = s.replace(/'/g, '') }", "}>x</button>"],
+  ])("the expression in %j%j%j ends at its own `}`", (open, body, close) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const next = "<div>hi</div>\n\n# Title\n\n*text* _b_";
+      const input = `${open}${body}${close}${eol}${next}`;
+      expect(from(input, input.length - next.length)).toEqual(pairs(next));
+    }
+  });
+
+  it.each([
+    ["{#each xs as x}", "{/each}"],
+    ["{#if a}", "{:else}"],
+    ["{a}", "{b}"],
+  ])("the `}` of %j and the `{` after it are two tokens (#215)", (a, b) => {
+    const split = (src: string) => pairs(src).filter(([, match]) => match.trim() !== "");
+    expect(split(a + b)).toEqual(split(`${a} ${b}`));
+  });
+
   it.each([[':a[b](c="oops'], [":a[b](c='oops"], ['::a[b](c="oops']])(
     "an unclosed directive value in %s ends at the line break",
     (head) => {

@@ -481,7 +481,8 @@ describe("an unclosed quote ends at its line break", () => {
 });
 
 // a template literal in a template expression, with quotes that pair across
-// its lines and escapes. One with a `${ }` hole reads the old way
+// its lines, escapes, and `${ }` holes that hold braces, quotes, regexes and
+// template literals
 const template_text = fc.constantFrom(
   "a",
   " ",
@@ -499,6 +500,13 @@ const template_text = fc.constantFrom(
   "</p>",
   "<p>",
   ASTRAL,
+  "${a}",
+  "${/'/}",
+  '${/"/.source}',
+  '${"}"}',
+  "${{ a: '`' }.a}",
+  "${`}`}",
+  "${() => { return /`/ }}",
 );
 const template_literal = fc
   .array(template_text, { maxLength: 8 })
