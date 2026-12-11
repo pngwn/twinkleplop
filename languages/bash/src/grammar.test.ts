@@ -73,6 +73,23 @@ describe("Bash fidelity — function-call promotion", () => {
     expect(pick(tokens, "log_error")).toBe("function");
   });
 
+  it.each([["foo () { :; }"], ["foo\t() { :; }"], ["foo  ( ) { :; }"]])(
+    "%j with blanks before `(` promotes name to function",
+    (input) => {
+      expect(pick(tokens_of(input), "foo")).toBe("function");
+    },
+  );
+
+  it.each([
+    ["ls a@(b|c)", "a"],
+    ["ls a+(b)", "a"],
+    ["ls a%(b)", "a"],
+    ["echo foo:(bar)", "foo"],
+    ["git:(main)", "git"],
+  ])("%j does not read a word before other chars and `(` as a function", (input, word) => {
+    expect(pick(tokens_of(input), word)).toBe("identifier");
+  });
+
   it("plain command call stays identifier (no parens)", () => {
     // shell call sites don't require parens; `ls` here is a plain
     // identifier, not a parenthesized call.
