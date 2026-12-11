@@ -216,6 +216,19 @@ describe("a selector name takes non-ASCII chars and a leading escape", () => {
       ["punctuation", "}"],
     ]);
   });
+
+  it("an escaped `;` ends what the look-ahead decided, as a `;` does for the next word", () => {
+    expect(pairs("a { b\\;c d { } }")).toEqual([
+      ["selector", "a"],
+      ["punctuation", "{"],
+      ["property", "b"],
+      ["string_escape", "\\;"],
+      ["property", "c"],
+      ["selector", "d"],
+      ...braces,
+      ["punctuation", "}"],
+    ]);
+  });
 });
 
 describe("a leading escape reads in linear time", () => {
