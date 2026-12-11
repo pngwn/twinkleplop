@@ -91,6 +91,15 @@ describe("linear time", () => {
     colons: ["x { ", ":a ", "{ } }"],
     colons_before_a_semicolon: ["x { ", ":a ", "; }"],
     colons_to_the_end: ["x { ", ":a ", ""],
+    escapes: ["x { ", "\\a ", "{ } }"],
+    escapes_before_a_semicolon: ["x { ", "\\a ", "; }"],
+    escapes_before_a_close: ["x { ", "\\a ", "}"],
+    escapes_to_the_end: ["x { ", "\\a ", ""],
+    escapes_in_words: ["x { ", "a\\b \\31 c ", "{ } }"],
+    escaped_block_chars: ["x { ", "a\\;b \\{c ", "{ } }"],
+    non_ascii_words: ["x { ", "é aé ", "{ } }"],
+    non_ascii_words_before_a_semicolon: ["x { ", "é aé ", "; }"],
+    non_ascii_words_to_the_end: ["x { ", "é aé ", ""],
   };
   for (const [name, [before, unit, after]] of Object.entries(runs)) {
     it(`grows linearly on ${name.replace(/_/g, " ")}`, () => {
