@@ -13,6 +13,7 @@
 import { build_annotation_extractor } from "./annotation";
 import { debug_enabled, warn_once } from "./debug";
 import { fuse_ident_producers } from "./fidelity";
+import { make_bracket_finder, type BracketFinder } from "./scan";
 import { tokenize } from "./tokenizer";
 import { FRAME_BRACKET_BRACE, FRAME_KIND_TOP, SIGNAL_TERNARY_COLON } from "./types";
 import type {
@@ -1297,49 +1298,27 @@ function params_find_scan(
 
 // matching close for the paren at (open_idx, open_off). all bracket types
 // count toward depth, mirroring the imperative arrow detector. result in
-// params_close_idx / params_close_off.
+// params_close_idx / params_close_off. one finder serves a whole rewrite
+// pass, so a run of unclosed parens costs linear work, not a walk to the end
+// of the input from each one.
+let params_closes: BracketFinder | null = null;
+let params_closes_punct = -1;
+
 function params_find_matching_close(
   spec: CompiledParamsSpec,
   tokens: Uint32Array,
   open_idx: number,
   open_off: number,
-  count: number,
   input: string,
 ): boolean {
-  let depth = 1;
-  const open_s = tokens[open_idx * 3 + 1];
-  const open_e = tokens[open_idx * 3 + 2];
-  for (let p = open_s + open_off + 1; p < open_e; p++) {
-    const ch = input.charCodeAt(p);
-    if (ch === CH_PAREN_OPEN || ch === CH_BRACKET_OPEN || ch === CH_BRACE_OPEN) depth++;
-    else if (ch === CH_PAREN_CLOSE || ch === CH_BRACKET_CLOSE || ch === CH_BRACE_CLOSE) {
-      depth--;
-      if (depth === 0) {
-        params_close_idx = open_idx;
-        params_close_off = p - open_s;
-        return true;
-      }
-    }
+  if (params_closes === null || params_closes_punct !== spec.punct_id) {
+    params_closes = make_bracket_finder(input, tokens, spec.punct_id);
+    params_closes_punct = spec.punct_id;
   }
-  for (let k = open_idx + 1; k < count; k++) {
-    const base = k * 3;
-    if (tokens[base] !== spec.punct_id) continue;
-    const s = tokens[base + 1];
-    const e = tokens[base + 2];
-    for (let p = s; p < e; p++) {
-      const ch = input.charCodeAt(p);
-      if (ch === CH_PAREN_OPEN || ch === CH_BRACKET_OPEN || ch === CH_BRACE_OPEN) depth++;
-      else if (ch === CH_PAREN_CLOSE || ch === CH_BRACKET_CLOSE || ch === CH_BRACE_CLOSE) {
-        depth--;
-        if (depth === 0) {
-          params_close_idx = k;
-          params_close_off = p - s;
-          return true;
-        }
-      }
-    }
-  }
-  return false;
+  if (!params_closes.find(open_idx, open_off)) return false;
+  params_close_idx = params_closes.close_token;
+  params_close_off = params_closes.close_offset;
+  return true;
 }
 
 // arrow validation for the paren at (open_idx, open_off): the matching
@@ -1354,7 +1333,7 @@ function params_detect_arrow(
   input: string,
   trivia: Uint8Array,
 ): boolean {
-  if (!params_find_matching_close(spec, tokens, open_idx, open_off, count, input)) return false;
+  if (!params_find_matching_close(spec, tokens, open_idx, open_off, input)) return false;
   const close_idx = params_close_idx;
   const cs = tokens[close_idx * 3 + 1];
   const ce = tokens[close_idx * 3 + 2];
@@ -3600,6 +3579,7 @@ function run_rewrite_loop_claims(
   frames: FrameTable | undefined,
 ): void {
   const count = tokens.length / 3;
+  params_closes = null;
   const {
     slot_base,
     slot_by_char,
@@ -3850,6 +3830,7 @@ function run_rewrite_loop_claims(
       break; // first-match-wins per position
     }
   }
+  params_closes = null;
 }
 
 // ---------------------------------------------------------------------------

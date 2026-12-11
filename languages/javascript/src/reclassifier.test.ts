@@ -968,23 +968,87 @@ describe("JavaScript reclassifier — const binding promotion", () => {
     );
   });
 
-  // every pass reads tokens through a TokenView, so its calls count the
-  // whole pipeline's work, not just the const pass. doubling the lines adds
-  // about twice the work of the last doubling when linear, about four times
-  // when quadratic
-  it.each([["const a = 'x'\n"], ["const a = 1\n"], ["const a = 'x\n"]])(
-    "pipeline work grows linearly with lines of %j and no `;`",
-    (line) => {
-      const run = make_language();
-      const [w400, w800, w1600] = [400, 800, 1600].map((n) =>
-        pipeline_view_calls(() => run(line.repeat(n))),
-      );
-      expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
+  it("a declaration without a `;` ends where a new statement starts on the next line", () => {
+    const tokens = tokens_of("const a = 1\nlet b = 2, c = 3");
+    expect(pick(tokens, "a")).toBe("constant");
+    expect(pick(tokens, "c")).toBe("identifier");
+  });
+
+  it.each([
+    ["const { [(() => { const z = 1; return 'k' })()]: a, b } = o", ["a", "b"]],
+    ["const { a = (() => { const z = 1 })(), b } = o", ["a", "b"]],
+    ["const [a = f(() => { const z }), b] = o", ["a", "b"]],
+  ])(
+    "a const inside a computed key or default value of %j does not end the pattern",
+    (input, names) => {
+      const tokens = tokens_of(input);
+      for (const name of names) expect(pick(tokens, name)).toBe("constant");
     },
   );
+
+  it("a declaration without a `;` ends at `++` or `--` on the next line", () => {
+    for (const op of ["++", "--"]) {
+      const tokens = tokens_of(`const a = b\n${op}c, d = 1`);
+      expect(pick(tokens, "a")).toBe("constant");
+      expect(pick(tokens, "d")).toBe("identifier");
+    }
+  });
+
+  it("a declaration without a `;` runs on over a line break inside its value", () => {
+    const tokens = tokens_of("const a = b\n  + c, d = 2");
+    expect(pick(tokens, "d")).toBe("constant");
+  });
+
+  // every pass reads tokens through a TokenView and the core passes read
+  // the input with charCodeAt, so the two counts together are the whole
+  // pipeline's work. doubling the lines adds about twice the work of the
+  // last doubling when linear, about four times when quadratic
+  it.each([
+    ["const a = 'x'\n"],
+    ["const a = 1\n"],
+    ["const a = 'x\n"],
+    ["const a = f(\n"],
+    ["const a = [\n"],
+    ["const a = (x) => {\n"],
+    ["const {a = f(\n"],
+    ["const [a\n"],
+    ["{ const a = 1\n"],
+    ["foo(const a = 1\n"],
+    ["const a = b\n--c, d = 1\n"],
+  ])("pipeline work grows linearly with lines of %j and no `;`", (line) => {
+    const run = make_language();
+    const [w400, w800, w1600] = [400, 800, 1600].map((n) =>
+      pipeline_work(() => run(line.repeat(n))),
+    );
+    expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
+  });
+
+  // a run of brackets on one line is one punctuation token, so a walk that
+  // reads it char by char must be paid for by chars, not tokens
+  it.each([
+    ["(((1)))", (n) => "(".repeat(n) + "1" + ")".repeat(n)],
+    ["const a = ((((", (n) => "const a = " + "((".repeat(n) + "\n"],
+    ["const a = ((((1))))", (n) => "const a = " + "((".repeat(n) + "1" + "))".repeat(n) + "\n"],
+    ["const {[({[(", (n) => "const " + "{[(".repeat(n) + "\n"],
+  ])("pipeline work grows linearly with the brackets of %s in one token", (_, make) => {
+    const run = make_language();
+    const [w400, w800, w1600] = [400, 800, 1600].map((n) => pipeline_work(() => run(make(n))));
+    expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
+  });
+
+  // a postfix `++` ends an expression only when the token before it does,
+  // so reading back over a run of them from each one costs quadratic work
+  it.each([
+    ["const a = b ++ ++ ++", (n) => "const a = b" + " ++".repeat(n)],
+    ["const a = b -- -- --", (n) => "const a = b" + " --".repeat(n)],
+  ])("pipeline work grows linearly with the operators of %s", (_, make) => {
+    const run = make_language();
+    const [w400, w800, w1600] = [400, 800, 1600].map((n) => pipeline_work(() => run(make(n))));
+    expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
+  });
 });
 
-function pipeline_view_calls(work) {
+function pipeline_work(work) {
   const proto = Object.getPrototypeOf(make_token_view("", new Uint32Array(0), []));
   const names = Object.getOwnPropertyNames(proto).filter((name) => name !== "constructor");
   const saved = names.map((name) => proto[name]);
@@ -995,12 +1059,18 @@ function pipeline_view_calls(work) {
       return saved[i].apply(this, args);
     };
   });
+  const char_code_at = String.prototype.charCodeAt;
+  String.prototype.charCodeAt = function (index) {
+    calls++;
+    return char_code_at.call(this, index);
+  };
   try {
     work();
   } finally {
     names.forEach((name, i) => {
       proto[name] = saved[i];
     });
+    String.prototype.charCodeAt = char_code_at;
   }
   return calls;
 }

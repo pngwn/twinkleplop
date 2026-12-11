@@ -3,6 +3,7 @@
 // package, not grammar correctness (covered by grammar.test.js / reclassifier.test.ts).
 
 import { describe, expect, it } from "vitest";
+import { make_token_view } from "@twinkleplop/core";
 import { language, tokenize } from "./index.js";
 
 describe("typescript language() — HTML output", () => {
@@ -210,4 +211,60 @@ describe("typescript const declarations", () => {
   ])("a const inside %j does not end the binding list", (input) => {
     expect(type_of(input, "b")).toBe("constant");
   });
+
+  it.each([
+    ["const a = x as const\nfoo = 1, bar = 2", ["foo", "bar"]],
+    ["<const T,>(x: T) => x", ["T"]],
+    ["function f<A, const T>(x: T) {}", ["T"]],
+    ["const a = x as const\nfoo = 1, bar = 2\n<const T,>(x: T) => x", ["foo", "bar", "T"]],
+    ["const a = x!\nfoo = 1, bar = 2", ["foo", "bar"]],
+  ])("names after a const that declares nothing in %j are not constants", (input, names) => {
+    for (const name of names) expect(type_of(input, name)).not.toBe("constant");
+  });
 });
+
+// every pass reads tokens through a TokenView and the core passes read the
+// input with charCodeAt, so the two counts together are the whole
+// pipeline's work. doubling the input adds about twice the work of the last
+// doubling when linear, about four times when quadratic
+describe("typescript work on long bracket runs", () => {
+  it.each([
+    ["(((1)))", (n: number) => "(".repeat(n) + "1" + ")".repeat(n)],
+    ["const a = ((((", (n: number) => "const a = " + "((".repeat(n) + "\n"],
+    ["const a = ((((1))))", (n: number) => "const a = " + "((".repeat(n) + "1" + "))".repeat(n)],
+    ["const {[({[(", (n: number) => "const " + "{[(".repeat(n) + "\n"],
+    ["const a = b\n--c", (n: number) => "const a = b\n--c, d = 1\n".repeat(n)],
+    ["const a = b ++ ++ ++", (n: number) => "const a = b" + " ++".repeat(n)],
+  ])("pipeline work grows linearly with %s", (_, make) => {
+    const run = tokenize();
+    const [w400, w800, w1600] = [400, 800, 1600].map((n) => pipeline_work(() => run(make(n))));
+    expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
+  });
+});
+
+function pipeline_work(work: () => unknown): number {
+  const proto = Object.getPrototypeOf(make_token_view("", new Uint32Array(0), []));
+  const names = Object.getOwnPropertyNames(proto).filter((name) => name !== "constructor");
+  const saved = names.map((name) => proto[name]);
+  let calls = 0;
+  names.forEach((name, i) => {
+    proto[name] = function (...args: unknown[]) {
+      calls++;
+      return saved[i].apply(this, args);
+    };
+  });
+  const char_code_at = String.prototype.charCodeAt;
+  String.prototype.charCodeAt = function (index: number) {
+    calls++;
+    return char_code_at.call(this, index);
+  };
+  try {
+    work();
+  } finally {
+    names.forEach((name, i) => {
+      proto[name] = saved[i];
+    });
+    String.prototype.charCodeAt = char_code_at;
+  }
+  return calls;
+}
