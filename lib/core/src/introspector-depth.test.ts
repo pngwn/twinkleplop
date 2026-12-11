@@ -241,3 +241,62 @@ describe("a watched run's state names", () => {
     expect(visited).toBeLessThanOrEqual(compiled.states.size);
   });
 });
+
+describe("a kept event from a watched run", () => {
+  const renamed: Grammar = {
+    name: "renamed",
+    states: {
+      root: {
+        rules: [
+          { match: "(", token: "open", state: "deep" },
+          { range: ["a", "z"], token: "word" },
+        ],
+      },
+      deep: {
+        rules: [
+          { match: "(", token: "open", state: "deep" },
+          { match: ")", token: "close", exit: true },
+          { range: ["a", "z"], token: "word" },
+        ],
+      },
+    },
+  };
+
+  const kept_names = (introspector: TokenizerIntrospector) =>
+    introspector.history
+      .filter((event) => event.type === "BEFORE_CHAR" && event.pos === 2)
+      .map((event) => [event.state_stack, event.full_state_path]);
+
+  it("keeps the first grammar's state names after the watcher runs a second grammar", () => {
+    const introspector = new TokenizerIntrospector();
+    tokenize("((a))", compile(nested), introspector);
+    tokenize("((a))", compile(renamed), introspector);
+    expect(kept_names(introspector)).toEqual([
+      [
+        ["main", "inside"],
+        ["main", "inside", "inside"],
+      ],
+      [
+        ["root", "deep"],
+        ["root", "deep", "deep"],
+      ],
+    ]);
+  });
+
+  it("keeps the state names given when it was seen after the names option changes", () => {
+    const introspector = new TokenizerIntrospector({ state_names: ["outer", "nest"] });
+    tokenize("((a))", compile(nested), introspector);
+    introspector.options.state_names = ["other", "later"];
+    tokenize("((a))", compile(nested), introspector);
+    expect(kept_names(introspector)).toEqual([
+      [
+        ["outer", "nest"],
+        ["outer", "nest", "nest"],
+      ],
+      [
+        ["other", "later"],
+        ["other", "later", "later"],
+      ],
+    ]);
+  });
+});
