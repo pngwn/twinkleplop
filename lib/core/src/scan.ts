@@ -121,19 +121,17 @@ export class TokenView {
 // bracket closes
 // ---------------------------------------------------------------------------
 
-/**
- * where each bracket closes, found in one pass so a scan can step over a
- * bracketed group instead of walking it. every bracket char (`(`, `[`, `{`
- * and their closers) in a token of the punctuation type counts toward one
- * depth, so `(` closes at `]` as readily as at `)`. brackets are numbered
- * in input order.
- */
-export interface BracketCloses {
-  /** number of the first bracket in token i (length = token count + 1) */
+// where each bracket closes, found in one pass so a finder can step over a
+// bracketed group instead of walking it. every bracket char (`(`, `[`, `{`
+// and their closers) in a token of the punctuation type counts toward one
+// depth, so `(` closes at `]` as readily as at `)`. brackets are numbered
+// in input order.
+interface BracketCloses {
+  // number of the first bracket in token i (length = token count + 1)
   first: Int32Array;
-  /** token index of bracket b's closer, or -1 when b is a closer or never closes */
+  // token index of bracket b's closer, or -1 when b is a closer or never closes
   close_token: Int32Array;
-  /** char offset of bracket b's closer within its token */
+  // char offset of bracket b's closer within its token
   close_offset: Int32Array;
 }
 
@@ -145,11 +143,7 @@ function is_close_bracket(ch: number): boolean {
   return ch === 0x29 || ch === 0x5d || ch === 0x7d;
 }
 
-export function bracket_closes(
-  input: string,
-  tokens: Uint32Array,
-  punct_id: number,
-): BracketCloses {
+function bracket_closes(input: string, tokens: Uint32Array, punct_id: number): BracketCloses {
   const count = tokens.length / 3;
   const first = new Int32Array(count + 1);
   let total = 0;
@@ -189,21 +183,88 @@ export function bracket_closes(
   return { first, close_token, close_offset };
 }
 
-/** number of the bracket at char `offset` of token `idx` */
-export function bracket_at(
-  closes: BracketCloses,
+/**
+ * finds where a bracket closes. every bracket char (`(`, `[`, `{` and their
+ * closers) in a token of the punctuation type counts toward one depth, so
+ * `(` closes at `]` as readily as at `)`. a find walks from the bracket to
+ * its closer. once the finds have walked twice as many tokens as the input
+ * holds, the finder builds a table of every close in one pass and answers
+ * from it. so finds from many unclosed brackets cost linear work, not a walk
+ * to the end of the input from each one, and a pass whose groups close
+ * nearby never builds the table.
+ */
+export class BracketFinder {
+  /** token index of the closer the last successful `find` found */
+  close_token = -1;
+  /** char offset of that closer within its token */
+  close_offset = -1;
+  private readonly input: string;
+  private readonly tokens: Uint32Array;
+  private readonly punct_id: number;
+  private closes: BracketCloses | null = null;
+  // tokens finds may still walk before the table is built
+  private budget: number;
+
+  constructor(input: string, tokens: Uint32Array, punct_id: number) {
+    this.input = input;
+    this.tokens = tokens;
+    this.punct_id = punct_id;
+    this.budget = (tokens.length / 3) * 2;
+  }
+
+  /**
+   * find the closer of the bracket at char `offset` of token `idx`. false
+   * when it never closes; else the closer is in close_token / close_offset
+   */
+  find(idx: number, offset: number): boolean {
+    const { input, tokens } = this;
+    if (this.closes === null) {
+      const count = tokens.length / 3;
+      const end = Math.min(count, idx + this.budget);
+      let depth = 0;
+      let p = tokens[idx * 3 + 1] + offset;
+      for (let k = idx; k < end; k++) {
+        if (tokens[k * 3] !== this.punct_id) continue;
+        const s = tokens[k * 3 + 1];
+        const e = tokens[k * 3 + 2];
+        if (k > idx) p = s;
+        for (; p < e; p++) {
+          const ch = input.charCodeAt(p);
+          if (is_open_bracket(ch)) depth++;
+          else if (is_close_bracket(ch) && --depth === 0) {
+            this.budget -= k - idx;
+            this.close_token = k;
+            this.close_offset = p - s;
+            return true;
+          }
+        }
+      }
+      this.budget -= end - idx;
+      if (end === count) return false;
+      this.closes = bracket_closes(input, tokens, this.punct_id);
+    }
+    const closes = this.closes;
+    let b = closes.first[idx];
+    const s = tokens[idx * 3 + 1];
+    for (let p = s; p < s + offset; p++) {
+      const ch = input.charCodeAt(p);
+      if (is_open_bracket(ch) || is_close_bracket(ch)) b++;
+    }
+    const close = closes.close_token[b];
+    if (close < 0) return false;
+    this.close_token = close;
+    this.close_offset = closes.close_offset[b];
+    return true;
+  }
+}
+
+/** a finder for the brackets in punctuation tokens of type `punct_id` */
+export function make_bracket_finder(
   input: string,
   tokens: Uint32Array,
-  idx: number,
-  offset: number,
-): number {
-  let b = closes.first[idx];
-  const s = tokens[idx * 3 + 1];
-  for (let p = s; p < s + offset; p++) {
-    const ch = input.charCodeAt(p);
-    if (is_open_bracket(ch) || is_close_bracket(ch)) b++;
-  }
-  return b;
+  punct_id: number,
+): BracketFinder {
+  return new BracketFinder(input, tokens, punct_id);
 }
 
 export function make_token_view(

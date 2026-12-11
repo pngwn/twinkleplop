@@ -20,12 +20,11 @@ import {
   any_of,
   as_claim_producer,
   balanced_parens,
-  bracket_at,
-  bracket_closes,
   capture,
   create_language,
   embed_interleaved,
   frame_track,
+  make_bracket_finder,
   make_token_view,
   not,
   optional,
@@ -42,7 +41,7 @@ import {
 import { compile } from "@twinkleplop/core/compile";
 import type {
   BraceKindScan,
-  BracketCloses,
+  BracketFinder,
   ClaimFn,
   ClaimingReclassifier,
   FrameSpec,
@@ -1170,8 +1169,8 @@ const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink)
 
   const view = make_token_view(input, tokens, token_types);
   const n = view.count;
-  // built on the first bracket a value opens
-  let closes: BracketCloses | null = null;
+  // made on the first bracket a value opens
+  let closes: BracketFinder | null = null;
 
   for (let i = 0; i < n; i++) {
     if (view.is_trivia(i)) continue;
@@ -1237,19 +1236,18 @@ const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink)
             // a value's brackets, or a computed key's, hold no binding of
             // this declaration, and walking them from every const would
             // cost quadratic work
-            closes ??= bracket_closes(input, tokens, punctuation_id);
-            const b = bracket_at(closes, input, tokens, k, c);
-            const close_k = closes.close_token[b];
-            if (close_k < 0) {
+            closes ??= make_bracket_finder(input, tokens, punctuation_id);
+            if (!closes.find(k, c)) {
               k = n;
               break;
             }
+            const close_k = closes.close_token;
             at_binding_start = false;
             if (close_k === k) {
-              c = closes.close_offset[b];
+              c = closes.close_offset;
               continue;
             }
-            from = closes.close_offset[b] + 1;
+            from = closes.close_offset + 1;
             k = close_k - 1;
             break;
           }

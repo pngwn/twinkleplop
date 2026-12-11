@@ -13,7 +13,7 @@
 import { build_annotation_extractor } from "./annotation";
 import { debug_enabled, warn_once } from "./debug";
 import { fuse_ident_producers } from "./fidelity";
-import { bracket_at, bracket_closes, type BracketCloses } from "./scan";
+import { make_bracket_finder, type BracketFinder } from "./scan";
 import { tokenize } from "./tokenizer";
 import { FRAME_BRACKET_BRACE, FRAME_KIND_TOP, SIGNAL_TERNARY_COLON } from "./types";
 import type {
@@ -1298,10 +1298,10 @@ function params_find_scan(
 
 // matching close for the paren at (open_idx, open_off). all bracket types
 // count toward depth, mirroring the imperative arrow detector. result in
-// params_close_idx / params_close_off. the closes are found once per rewrite
+// params_close_idx / params_close_off. one finder serves a whole rewrite
 // pass, so a run of unclosed parens costs linear work, not a walk to the end
 // of the input from each one.
-let params_closes: BracketCloses | null = null;
+let params_closes: BracketFinder | null = null;
 let params_closes_punct = -1;
 
 function params_find_matching_close(
@@ -1312,14 +1312,12 @@ function params_find_matching_close(
   input: string,
 ): boolean {
   if (params_closes === null || params_closes_punct !== spec.punct_id) {
-    params_closes = bracket_closes(input, tokens, spec.punct_id);
+    params_closes = make_bracket_finder(input, tokens, spec.punct_id);
     params_closes_punct = spec.punct_id;
   }
-  const b = bracket_at(params_closes, input, tokens, open_idx, open_off);
-  const close_idx = params_closes.close_token[b];
-  if (close_idx < 0) return false;
-  params_close_idx = close_idx;
-  params_close_off = params_closes.close_offset[b];
+  if (!params_closes.find(open_idx, open_off)) return false;
+  params_close_idx = params_closes.close_token;
+  params_close_off = params_closes.close_offset;
   return true;
 }
 
