@@ -119,12 +119,18 @@ const COMMENT = { ...within("#", "\n", TOKENS.comment, { multiline: false }), se
 const BASIC_STRING = match('"', TOKENS.string, enter("basic_string_body"));
 const LITERAL_STRING = within("'", "'", TOKENS.string);
 const ML_BASIC_STRING = match('"""', TOKENS.string, enter("ml_basic_string_body"));
-const ML_LITERAL_STRING = within("'''", "'''", TOKENS.string);
+const ML_LITERAL_STRING = match("'''", TOKENS.string, enter("ml_literal_string_body"));
 
 const BASIC_KEY = match('"', TOKENS.property, enter("basic_key_body"));
 const LITERAL_KEY = within("'", "'", TOKENS.property);
 const ML_BASIC_KEY = match('"""', TOKENS.property, enter("ml_basic_key_body"));
-const ML_LITERAL_KEY = within("'''", "'''", TOKENS.property);
+const ML_LITERAL_KEY = match("'''", TOKENS.property, enter("ml_literal_key_body"));
+
+// Up to two quotes may sit right before a multi-line closing delimiter
+// (`"""x"""""` is the string `x""`). Longest match wins, so a run of
+// four or five quotes closes the string with the extra quotes as content.
+const ML_BASIC_CLOSE = ['"""""', '""""', '"""'];
+const ML_LITERAL_CLOSE = ["'''''", "''''", "'''"];
 
 // Bare key characters: A-Z a-z 0-9 - _
 const BARE_KEY_CHARS = [LETTER, DIGIT, "-", "_"];
@@ -581,7 +587,7 @@ export default define_grammar({
         match("\\u", TOKENS.string_escape, enter("esc_u4_d1")),
         match("\\U", TOKENS.string_escape, enter("esc_u8_d1")),
         match("\\", TOKENS.string_escape, enter("esc_simple")),
-        match('"""', TOKENS.string, leave()),
+        match(ML_BASIC_CLOSE, TOKENS.string, leave()),
         fallback({ token: TOKENS.string }),
       ],
     },
@@ -601,7 +607,19 @@ export default define_grammar({
         match("\\u", TOKENS.string_escape, enter("esc_u4_d1")),
         match("\\U", TOKENS.string_escape, enter("esc_u8_d1")),
         match("\\", TOKENS.string_escape, enter("esc_simple")),
-        match('"""', TOKENS.property, leave()),
+        match(ML_BASIC_CLOSE, TOKENS.property, leave()),
+        fallback({ token: TOKENS.property }),
+      ],
+    },
+
+    // Multi-line literal bodies: `\` is plain content, so no escapes.
+    ml_literal_string_body: {
+      rules: [match(ML_LITERAL_CLOSE, TOKENS.string, leave()), fallback({ token: TOKENS.string })],
+    },
+
+    ml_literal_key_body: {
+      rules: [
+        match(ML_LITERAL_CLOSE, TOKENS.property, leave()),
         fallback({ token: TOKENS.property }),
       ],
     },

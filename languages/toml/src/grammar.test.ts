@@ -51,4 +51,38 @@ describe("TOML Grammar", () => {
       expect(tokens).toEqual(output_files[i][1]);
     });
   }
+
+  describe("multi-line strings that end with extra quotes", () => {
+    const cases: [string, string][] = [
+      ["basic, one extra quote", '"""x""""'],
+      ["basic, two extra quotes", '"""x"""""'],
+      ["literal, one extra quote", "'''x''''"],
+      ["literal, two extra quotes", "'''x'''''"],
+    ];
+
+    for (const [name, str] of cases) {
+      it(`${name}: closes at the last three quotes in value position`, () => {
+        const tokens = get_tokens(`a = ${str}\nb = 1`);
+        const strings = tokens.filter((t) => t.type === "string");
+        expect(strings.map((t) => t.match).join("")).toBe(str);
+        expect(strings.at(-1)!.end).toBe(4 + str.length);
+        expect(tokens.at(-3)).toMatchObject({ type: "property", match: "b" });
+        expect(tokens.at(-1)).toMatchObject({ type: "number", match: "1" });
+      });
+
+      it(`${name}: closes at the last three quotes in key position`, () => {
+        const tokens = get_tokens(`${str} = 1\nb = 2`);
+        const eq = tokens.findIndex((t) => t.type === "operator");
+        expect(tokens.slice(0, eq).every((t) => t.type === "property")).toBe(true);
+        expect(
+          tokens
+            .slice(0, eq)
+            .map((t) => t.match)
+            .join(""),
+        ).toBe(str);
+        expect(tokens.at(-3)).toMatchObject({ type: "property", match: "b" });
+        expect(tokens.at(-1)).toMatchObject({ type: "number", match: "2" });
+      });
+    }
+  });
 });
