@@ -86,6 +86,17 @@ function extract(input: string, plugins: AnnotationPlugin[]) {
 }
 
 describe("annotation extractor", () => {
+  test("finds comments whose type a later pass added, as an embedded language does", () => {
+    const input = `a = 1 // [!em]\nb = 2\n`;
+    const result = tokenize(input, grammar);
+    const host_types = result.token_types.filter((name) => name !== "comment");
+    const extractor = build_annotation_extractor({ plugins: [em_plugin()] }, host_types);
+    const overlays = extractor(input, result);
+    expect(overlays).toBeDefined();
+    expect(overlays!.classifications).toContain("emphasis");
+    expect(Array.from(overlays!.skip_ranges)).toEqual([6, 14]);
+  });
+
   test("bare marker tags the marker line", () => {
     const input = `a = 1 // [!em]\nb = 2\n`;
     const overlays = extract(input, [em_plugin()]);

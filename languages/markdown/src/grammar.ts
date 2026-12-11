@@ -23,7 +23,9 @@
 // scope:
 //   - block constructs: atx headings, blockquote markers, fenced code blocks
 //     (backtick and tilde), thematic breaks, bullet list markers (- * +),
-//     indented code blocks (4-space), yaml front matter at document start
+//     indented code blocks (4-space), yaml front matter at document start,
+//     html comment blocks (`<!--` at line start, also after `>` or a list
+//     marker, running to the first `-->` or the end of input)
 //   - inline constructs: code span (single-backtick only), emphasis / strong
 //     via * and _, gfm strikethrough (~~), links `[text](url)`, images
 //     `![alt](url)`, reference link shapes, angle-bracket autolinks,
@@ -54,7 +56,11 @@
 //   - ordered list markers (`1.`, `1)`) are not recognised. treated as text.
 //   - gfm tables are not specifically recognised. `|` appears as punctuation
 //     inside paragraphs; no header/delimiter row promotion.
-//   - html block types 1-7 are not recognised as blocks. `<div>...</div>`
+//   - an html comment inside a paragraph (`a <!-- b -->`) is not a comment.
+//     it is tokenized as an autolink, so a marker in it is not found.
+//   - the `>` markers on the later lines of a comment block in a block quote
+//     are part of the comment token.
+//   - html block types 1 and 3-7 are not recognised as blocks. `<div>...</div>`
 //     at column 0 begins with an autolink-shaped opening.
 //   - bom stripping, tab expansion, unicode flanking category checks are
 //     all not performed.
@@ -142,6 +148,12 @@ const EMPH_OPENERS = [
   match("_", TOKENS.italic_open, enter("italic_under_body")),
 ];
 
+// commonmark html block type 2. `<!-->` and `<!--->` close at once, because the close may overlap the open
+const COMMENT_BLOCK = [
+  match(["<!--->", "<!-->"], TOKENS.comment, goto("comment_block_tail")),
+  match("<!--", TOKENS.comment, goto("comment_block_body")),
+];
+
 const LINE_SUB_RULES = [HARD_BREAK_BACKSLASH, ESCAPE_RULE];
 
 const NESTED_SUB_RULES = [HARD_BREAK_UNWIND, ESCAPE_RULE];
@@ -209,6 +221,8 @@ export default define_grammar({
         // recursively: two markers, then the inner content is block-start
         // dispatched as a fresh line.
         match(">", TOKENS.blockquote_marker),
+
+        ...COMMENT_BLOCK,
 
         // bullet list marker. `- `, `* `, `+ ` (marker + space).
         match(["- ", "* ", "+ "], TOKENS.list_marker, goto("list_body_probe")),
@@ -447,8 +461,22 @@ export default define_grammar({
     list_body_probe: {
       rules: [
         match(["[ ] ", "[x] ", "[X] "], TOKENS.task_marker, goto("inline_content")),
+        ...COMMENT_BLOCK,
         fallback(goto("inline_content")),
       ],
+    },
+
+    // comment_block_body — runs over newlines and blank lines to the first `-->`
+    comment_block_body: {
+      rules: [
+        match("-->", TOKENS.comment, goto("comment_block_tail")),
+        fallback({ token: TOKENS.comment }),
+      ],
+    },
+
+    // comment_block_tail — the rest of the line after `-->` is still the html block
+    comment_block_tail: {
+      rules: [on("\n", goto("block_start")), fallback({})],
     },
 
     // indented_code — 4-space-indented code line. stays on its own line;
