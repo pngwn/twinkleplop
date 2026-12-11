@@ -23,12 +23,13 @@
 // scope:
 //   - block constructs: atx headings, blockquote markers, fenced code blocks
 //     (backtick and tilde), thematic breaks, bullet list markers (- * +),
-//     indented code blocks (4-space), yaml front matter at document start
+//     indented code blocks (4-space), yaml front matter at document start,
+//     html comment blocks (`<!--` at line start, also after `>` or a list
+//     marker, running to the first `-->` or the end of input)
 //   - inline constructs: code span (single-backtick only), emphasis / strong
 //     via * and _, gfm strikethrough (~~), links `[text](url)`, images
 //     `![alt](url)`, reference link shapes, angle-bracket autolinks,
-//     html comments, html-style entity references, backslash escapes,
-//     hard line breaks
+//     html-style entity references, backslash escapes, hard line breaks
 //   - gfm task list markers `[ ]` / `[x]` / `[X]` at the start of a list item
 //
 // known limitations (deliberate, per RESEARCH.md and the design plan):
@@ -55,14 +56,12 @@
 //   - ordered list markers (`1.`, `1)`) are not recognised. treated as text.
 //   - gfm tables are not specifically recognised. `|` appears as punctuation
 //     inside paragraphs; no header/delimiter row promotion.
+//   - an html comment inside a paragraph (`a <!-- b -->`) is not a comment.
+//     it is tokenized as an autolink, so a marker in it is not found.
+//   - the `>` markers on the later lines of a comment block in a block quote
+//     are part of the comment token.
 //   - html block types 1 and 3-7 are not recognised as blocks. `<div>...</div>`
-//     at column 0 begins with an autolink-shaped opening. a `<!--` that
-//     starts a line is an html block and runs to its `-->` over blank lines.
-//   - an html comment inside emphasis, strike or link text must close on the
-//     same line and before that span's closing delimiter, else it is text.
-//     a comment in a paragraph must close before the paragraph ends, and the
-//     end is any line block_start would read as another block, so a `>` or a
-//     `#` line also ends it.
+//     at column 0 begins with an autolink-shaped opening.
 //   - bom stripping, tab expansion, unicode flanking category checks are
 //     all not performed.
 //   - block-level context (heading, blockquote) is not carried in the
@@ -72,7 +71,6 @@
 //     deferred.
 
 import { DIGIT, LETTER, enter, fallback, goto, leave, match, on, within } from "@twinkleplop/core";
-import type { GrammarRule, GrammarState } from "@twinkleplop/core";
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
 
@@ -126,52 +124,6 @@ const HARD_BREAK_BACKSLASH = match("\\\n", TOKENS.hard_break, goto("block_start"
 // a tokenless pop never consumes, so a nested body unwinds and the line state emits the break
 const HARD_BREAK_UNWIND = on("\\\n", leave());
 
-// `<!-->` and `<!--->` are whole comments (commonmark 0.31)
-const SHORT_COMMENTS = ["<!--->", "<!-->"];
-const SHORT_COMMENT = match(SHORT_COMMENTS, TOKENS.comment);
-
-// every line start block_start reads as something other than paragraph text
-const LINE_STOPS = [
-  "\n",
-  "\r",
-  "    ",
-  "\t",
-  "```",
-  "~~~",
-  "#",
-  "---",
-  "***",
-  "___",
-  ">",
-  "- ",
-  "* ",
-  "+ ",
-  "<!--",
-];
-
-// an inline comment is one only if it closes before `stops`, a probe decides. a rejected one
-// moves the state into a copy that reads `<!--` as text, so a later `<!--` before the same
-// stop is not probed again and the read stays linear
-function comment_states(
-  name: string,
-  stops: string[],
-  token: string | undefined,
-  rules: (comment: GrammarRule[]) => GrammarRule[],
-): Record<string, GrammarState> {
-  const plain = `${name}_no_comment`;
-  const probe = `${name}_comment_probe`;
-  const text = token === undefined ? on("<!--") : match("<!--", token);
-  return {
-    [name]: { rules: rules([SHORT_COMMENT, on("<!--", enter(probe))]) },
-    [plain]: { rules: rules([SHORT_COMMENT, text]) },
-    [probe]: {
-      mode: "probe",
-      fallback: plain,
-      rules: [on("-->", enter("comment_start")), on(stops, goto(plain))],
-    },
-  };
-}
-
 // opener rules shared across every state that accepts arbitrary inline
 // content (inline_content, heading_body, link_text, every emphasis body
 // state). ordering matters within the array — longer patterns first.
@@ -180,10 +132,9 @@ function comment_states(
 // the body states close with matching *-close markers. the same delimiter
 // string appears as both open and close, but they're in DIFFERENT rules
 // and DIFFERENT states, so they can carry different types.
-const link_openers = (comment: GrammarRule[]) => [
+const LINK_OPENERS = [
   match("![", TOKENS.link_text_open, enter("link_text")),
   match("[", TOKENS.link_text_open, enter("link_text")),
-  ...comment,
   match("<", TOKENS.autolink_open, enter("autolink_body")),
   match("&", TOKENS.entity, enter("entity_body")),
   match("`", TOKENS.code_open, enter("code_body")),
@@ -195,6 +146,12 @@ const EMPH_OPENERS = [
   match("~~", TOKENS.strike_open, enter("strike_body")),
   match("*", TOKENS.italic_open, enter("italic_star_body")),
   match("_", TOKENS.italic_open, enter("italic_under_body")),
+];
+
+// commonmark html block type 2. `<!-->` and `<!--->` close at once, because the close may overlap the open
+const COMMENT_BLOCK = [
+  match(["<!--->", "<!-->"], TOKENS.comment, goto("comment_block_tail")),
+  match("<!--", TOKENS.comment, goto("comment_block_body")),
 ];
 
 const LINE_SUB_RULES = [HARD_BREAK_BACKSLASH, ESCAPE_RULE];
@@ -260,14 +217,12 @@ export default define_grammar({
         // thematic break: ---, ***, ___. three or more chars.
         match(["---", "***", "___"], TOKENS.hr, goto("thematic_break_tail")),
 
-        // html block (commonmark type 2), runs to its `-->` over blank lines
-        match(SHORT_COMMENTS, TOKENS.comment, goto("inline_content")),
-        match("<!--", TOKENS.comment, goto("block_comment")),
-
         // blockquote marker. stays in block_start so `> > foo` dispatches
         // recursively: two markers, then the inner content is block-start
         // dispatched as a fresh line.
         match(">", TOKENS.blockquote_marker),
+
+        ...COMMENT_BLOCK,
 
         // bullet list marker. `- `, `* `, `+ ` (marker + space).
         match(["- ", "* ", "+ "], TOKENS.list_marker, goto("list_body_probe")),
@@ -298,13 +253,15 @@ export default define_grammar({
     // nested emphasis inside a heading is tagged just `"bold"` etc.,
     // not `"heading bold"`. the heading's own class comes from the
     // heading-marker token at the line start.
-    ...comment_states("heading_body", ["\n"], TOKENS.heading, (comment) => [
-      on("\n", goto("block_start")),
-      ...LINE_SUB_RULES,
-      ...link_openers(comment),
-      ...EMPH_OPENERS,
-      fallback({ token: TOKENS.heading }),
-    ]),
+    heading_body: {
+      rules: [
+        on("\n", goto("block_start")),
+        ...LINE_SUB_RULES,
+        ...LINK_OPENERS,
+        ...EMPH_OPENERS,
+        fallback({ token: TOKENS.heading }),
+      ],
+    },
 
     // -------------------------------------------------------------------
     // inline_content — default paragraph state. ends at \n (soft break
@@ -315,68 +272,10 @@ export default define_grammar({
       rules: [
         on("\n", goto("block_start")),
         ...LINE_SUB_RULES,
-        ...link_openers([SHORT_COMMENT, on("<!--", enter("paragraph_comment_probe"))]),
+        ...LINK_OPENERS,
         ...EMPH_OPENERS,
         // paragraph text is untokenized — the generator copies it verbatim.
         fallback({}),
-      ],
-    },
-
-    // a paragraph comment may run over lines until a line that block_start reads as a new block
-    paragraph_comment_probe: {
-      mode: "probe",
-      fallback: "inline_content_no_comment",
-      rules: [on("-->", enter("comment_start")), on("\n", enter("paragraph_comment_line"))],
-    },
-
-    paragraph_comment_line: {
-      mode: "probe",
-      fallback: "inline_content_no_comment",
-      rules: [on(LINE_STOPS, goto("inline_content_no_comment")), on(" "), fallback(leave())],
-    },
-
-    // the rest of a paragraph after a rejected comment, it holds no `-->`
-    inline_content_no_comment: {
-      rules: [
-        on("\n", enter("paragraph_line")),
-        match("\\\n", TOKENS.hard_break, goto("paragraph_break")),
-        ESCAPE_RULE,
-        ...link_openers([SHORT_COMMENT, on("<!--")]),
-        ...EMPH_OPENERS,
-        fallback({}),
-      ],
-    },
-
-    // the same line stops as paragraph_comment_line, so the paragraph ends where the probe stopped
-    paragraph_line: {
-      mode: "probe",
-      fallback: "block_start",
-      rules: [on(LINE_STOPS, goto("block_start")), on(" "), fallback(goto("paragraph_next"))],
-    },
-
-    // after a hard break the probe starts at the line start itself
-    paragraph_break: {
-      rules: [fallback(goto("paragraph_line"))],
-    },
-
-    // the probe found a paragraph line, the line end before it is all that is left to read
-    paragraph_next: {
-      rules: [on("\n"), fallback(goto("inline_content_no_comment"))],
-    },
-
-    // a comment's `<!--` is read again here once a probe has found its `-->`
-    comment_start: {
-      rules: [match("<!--", TOKENS.comment, goto("comment_body"))],
-    },
-
-    comment_body: {
-      rules: [match("-->", TOKENS.comment, leave()), fallback({ token: TOKENS.comment })],
-    },
-
-    block_comment: {
-      rules: [
-        match("-->", TOKENS.comment, goto("inline_content")),
-        fallback({ token: TOKENS.comment }),
       ],
     },
 
@@ -394,65 +293,75 @@ export default define_grammar({
     // composition without any state-machine work.
     // every body below exits with leave, at a newline it pops without consuming so open spans unwind
     // -------------------------------------------------------------------
-    ...comment_states("bold_star_body", ["\n", "**"], TOKENS.bold, (comment) => [
-      match("**", TOKENS.bold_close, leave()),
-      on("\n", leave()),
-      ...NESTED_SUB_RULES,
-      ...link_openers(comment),
-      match("__", TOKENS.bold_open, enter("bold_under_body")),
-      match("~~", TOKENS.strike_open, enter("strike_body")),
-      match("*", TOKENS.italic_open, enter("italic_star_body")),
-      match("_", TOKENS.italic_open, enter("italic_under_body")),
-      fallback({ token: TOKENS.bold }),
-    ]),
+    bold_star_body: {
+      rules: [
+        match("**", TOKENS.bold_close, leave()),
+        on("\n", leave()),
+        ...NESTED_SUB_RULES,
+        ...LINK_OPENERS,
+        match("__", TOKENS.bold_open, enter("bold_under_body")),
+        match("~~", TOKENS.strike_open, enter("strike_body")),
+        match("*", TOKENS.italic_open, enter("italic_star_body")),
+        match("_", TOKENS.italic_open, enter("italic_under_body")),
+        fallback({ token: TOKENS.bold }),
+      ],
+    },
 
-    ...comment_states("bold_under_body", ["\n", "__"], TOKENS.bold, (comment) => [
-      match("__", TOKENS.bold_close, leave()),
-      on("\n", leave()),
-      ...NESTED_SUB_RULES,
-      ...link_openers(comment),
-      match("**", TOKENS.bold_open, enter("bold_star_body")),
-      match("~~", TOKENS.strike_open, enter("strike_body")),
-      match("*", TOKENS.italic_open, enter("italic_star_body")),
-      match("_", TOKENS.italic_open, enter("italic_under_body")),
-      fallback({ token: TOKENS.bold }),
-    ]),
+    bold_under_body: {
+      rules: [
+        match("__", TOKENS.bold_close, leave()),
+        on("\n", leave()),
+        ...NESTED_SUB_RULES,
+        ...LINK_OPENERS,
+        match("**", TOKENS.bold_open, enter("bold_star_body")),
+        match("~~", TOKENS.strike_open, enter("strike_body")),
+        match("*", TOKENS.italic_open, enter("italic_star_body")),
+        match("_", TOKENS.italic_open, enter("italic_under_body")),
+        fallback({ token: TOKENS.bold }),
+      ],
+    },
 
-    ...comment_states("italic_star_body", ["\n", "*"], TOKENS.italic, (comment) => [
-      match("*", TOKENS.italic_close, leave()),
-      on("\n", leave()),
-      ...NESTED_SUB_RULES,
-      ...link_openers(comment),
-      match("**", TOKENS.bold_open, enter("bold_star_body")),
-      match("__", TOKENS.bold_open, enter("bold_under_body")),
-      match("~~", TOKENS.strike_open, enter("strike_body")),
-      match("_", TOKENS.italic_open, enter("italic_under_body")),
-      fallback({ token: TOKENS.italic }),
-    ]),
+    italic_star_body: {
+      rules: [
+        match("*", TOKENS.italic_close, leave()),
+        on("\n", leave()),
+        ...NESTED_SUB_RULES,
+        ...LINK_OPENERS,
+        match("**", TOKENS.bold_open, enter("bold_star_body")),
+        match("__", TOKENS.bold_open, enter("bold_under_body")),
+        match("~~", TOKENS.strike_open, enter("strike_body")),
+        match("_", TOKENS.italic_open, enter("italic_under_body")),
+        fallback({ token: TOKENS.italic }),
+      ],
+    },
 
-    ...comment_states("italic_under_body", ["\n", "_"], TOKENS.italic, (comment) => [
-      match("_", TOKENS.italic_close, leave()),
-      on("\n", leave()),
-      ...NESTED_SUB_RULES,
-      ...link_openers(comment),
-      match("**", TOKENS.bold_open, enter("bold_star_body")),
-      match("__", TOKENS.bold_open, enter("bold_under_body")),
-      match("~~", TOKENS.strike_open, enter("strike_body")),
-      match("*", TOKENS.italic_open, enter("italic_star_body")),
-      fallback({ token: TOKENS.italic }),
-    ]),
+    italic_under_body: {
+      rules: [
+        match("_", TOKENS.italic_close, leave()),
+        on("\n", leave()),
+        ...NESTED_SUB_RULES,
+        ...LINK_OPENERS,
+        match("**", TOKENS.bold_open, enter("bold_star_body")),
+        match("__", TOKENS.bold_open, enter("bold_under_body")),
+        match("~~", TOKENS.strike_open, enter("strike_body")),
+        match("*", TOKENS.italic_open, enter("italic_star_body")),
+        fallback({ token: TOKENS.italic }),
+      ],
+    },
 
-    ...comment_states("strike_body", ["\n", "~~"], TOKENS.strike, (comment) => [
-      match("~~", TOKENS.strike_close, leave()),
-      on("\n", leave()),
-      ...NESTED_SUB_RULES,
-      ...link_openers(comment),
-      match("**", TOKENS.bold_open, enter("bold_star_body")),
-      match("__", TOKENS.bold_open, enter("bold_under_body")),
-      match("*", TOKENS.italic_open, enter("italic_star_body")),
-      match("_", TOKENS.italic_open, enter("italic_under_body")),
-      fallback({ token: TOKENS.strike }),
-    ]),
+    strike_body: {
+      rules: [
+        match("~~", TOKENS.strike_close, leave()),
+        on("\n", leave()),
+        ...NESTED_SUB_RULES,
+        ...LINK_OPENERS,
+        match("**", TOKENS.bold_open, enter("bold_star_body")),
+        match("__", TOKENS.bold_open, enter("bold_under_body")),
+        match("*", TOKENS.italic_open, enter("italic_star_body")),
+        match("_", TOKENS.italic_open, enter("italic_under_body")),
+        fallback({ token: TOKENS.strike }),
+      ],
+    },
 
     // -------------------------------------------------------------------
     // code span body. single-backtick runs only. newline inside an
@@ -476,14 +385,18 @@ export default define_grammar({
     //   `[`  -> reference link, goto link_reference_label
     //   else -> shortcut reference (or plain `[text]`), back to parent
     // -------------------------------------------------------------------
-    ...comment_states("link_text", ["\n", "]"], TOKENS.link_text, (comment) => [
-      match("]", TOKENS.link_text_close, goto("link_after_close")),
-      on("\n", leave()),
-      ...NESTED_SUB_RULES,
-      ...link_openers(comment).slice(2),
-      ...EMPH_OPENERS,
-      fallback({ token: TOKENS.link_text }),
-    ]),
+    link_text: {
+      rules: [
+        match("]", TOKENS.link_text_close, goto("link_after_close")),
+        on("\n", leave()),
+        ...NESTED_SUB_RULES,
+        match("<", TOKENS.autolink_open, enter("autolink_body")),
+        match("&", TOKENS.entity, enter("entity_body")),
+        match("`", TOKENS.code_open, enter("code_body")),
+        ...EMPH_OPENERS,
+        fallback({ token: TOKENS.link_text }),
+      ],
+    },
 
     link_after_close: {
       rules: [
@@ -548,8 +461,22 @@ export default define_grammar({
     list_body_probe: {
       rules: [
         match(["[ ] ", "[x] ", "[X] "], TOKENS.task_marker, goto("inline_content")),
+        ...COMMENT_BLOCK,
         fallback(goto("inline_content")),
       ],
+    },
+
+    // comment_block_body — runs over newlines and blank lines to the first `-->`
+    comment_block_body: {
+      rules: [
+        match("-->", TOKENS.comment, goto("comment_block_tail")),
+        fallback({ token: TOKENS.comment }),
+      ],
+    },
+
+    // comment_block_tail — the rest of the line after `-->` is still the html block
+    comment_block_tail: {
+      rules: [on("\n", goto("block_start")), fallback({})],
     },
 
     // indented_code — 4-space-indented code line. stays on its own line;

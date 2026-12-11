@@ -39,43 +39,38 @@ const reads = (input: string) => {
 };
 
 describe("an html comment in a paragraph", () => {
-  test("is text when it does not close before a blank line, and the blocks after it keep their tokens", () => {
-    const input = "a <!-- b\n\n# Heading\n\n*em*\n";
+  test("is an autolink, not a comment", () => {
+    const input = "a <!-- b --> c\n";
+    expect(comments(input)).toEqual([]);
+    expect(types(input)).toContain("autolink_open");
+  });
+
+  test("lets emphasis around it close", () => {
+    const input = "*a <!-- b --> c*\n";
+    expect(comments(input)).toEqual([]);
+    expect(types(input)).toContain("italic_close");
+  });
+
+  test("lets link text around it close", () => {
+    const input = "[a <!-- b -->](u)\n";
+    expect(comments(input)).toEqual([]);
+    expect(types(input)).toContain("link_text_close");
+  });
+
+  test("in a block quote ends with its line", () => {
+    const input = "> a <!-- b\n> c --> d\n";
+    expect(comments(input)).toEqual([]);
+    expect(types(input).filter((type) => type === "blockquote_marker")).toHaveLength(2);
+  });
+
+  test("does not run to the end when it never closes", () => {
+    const input = "a <!-- b\n\n# H\n";
     expect(comments(input)).toEqual([]);
     expect(types(input)).toContain("heading_marker");
-    expect(types(input)).toContain("italic_open");
   });
 
-  test("does not close across a blank line", () => {
-    expect(comments("a <!-- x\n\nb --> c\n")).toEqual([]);
-  });
-
-  test("runs over a soft line break to its close", () => {
-    expect(comments("a <!-- x\ny --> c\n")).toEqual(["<!-- x\ny -->"]);
-  });
-
-  test("is text when a line that starts another block comes before the close", () => {
-    const input = "a <!-- x\n# H -->\n";
-    expect(comments(input)).toEqual([]);
-    expect(types(input)).toContain("heading_marker");
-  });
-
-  test("is text in a heading when it does not close on the heading line", () => {
-    expect(comments("# a <!-- b\nc -->\n")).toEqual([]);
-  });
-
-  test("closes inside emphasis", () => {
-    expect(comments("**a <!-- b --> c**\n")).toEqual(["<!-- b -->"]);
-  });
-
-  test("is text in emphasis when it does not close", () => {
-    const input = "**a <!-- b** c\n";
-    expect(comments(input)).toEqual([]);
-    expect(types(input)).toContain("bold_close");
-  });
-
-  test("keeps later comments in the paragraph after an unclosed one fails", () => {
-    expect(comments("a <!-- b\n\nc <!-- d --> e\n")).toEqual(["<!-- d -->"]);
+  test.each(["<!-->", "<!--->"])("%s is not a comment", (comment) => {
+    expect(comments(`a ${comment} b\n`)).toEqual([]);
   });
 });
 
@@ -90,36 +85,58 @@ describe("an html comment that starts a line", () => {
     expect(comments("<!-- a\n\n# H\n")).toEqual(["<!-- a\n\n# H\n"]);
   });
 
+  test("may be indented up to three spaces", () => {
+    expect(comments("   <!-- a -->\n")).toEqual(["<!-- a -->"]);
+  });
+
+  test("is code when indented four spaces", () => {
+    expect(comments("    <!-- a -->\n")).toEqual([]);
+  });
+
+  test("starts after a block quote marker", () => {
+    expect(comments("> <!-- a -->\n")).toEqual(["<!-- a -->"]);
+  });
+
+  test("starts after a list marker", () => {
+    expect(comments("- <!-- a -->\n")).toEqual(["<!-- a -->"]);
+  });
+
+  test("keeps the rest of its line out of the paragraph", () => {
+    const input = "<!-- a --> *b*\nc *d*\n";
+    expect(comments(input)).toEqual(["<!-- a -->"]);
+    expect(types(input).filter((type) => type === "italic_open")).toHaveLength(1);
+  });
+
   test("ends a paragraph and starts its own block", () => {
     expect(comments("a <!-- b\n<!-- c\n\nd -->\n")).toEqual(["<!-- c\n\nd -->"]);
   });
 });
 
 describe("short html comments", () => {
-  test.each(["<!-->", "<!--->", "<!---->"])("%s is a whole comment in a paragraph", (comment) => {
-    const input = `a ${comment} *b*\n`;
-    expect(comments(input)).toEqual([comment]);
-    expect(types(input)).toContain("italic_open");
-  });
-
-  test.each(["<!-->", "<!--->"])("%s is a whole comment at the start of a line", (comment) => {
-    const input = `${comment}\n# H\n`;
-    expect(comments(input)).toEqual([comment]);
-    expect(types(input)).toContain("heading_marker");
-  });
+  test.each(["<!-->", "<!--->", "<!---->"])(
+    "%s is a whole comment at the start of a line",
+    (comment) => {
+      const input = `${comment}\n# H\n`;
+      expect(comments(input)).toEqual([comment]);
+      expect(types(input)).toContain("heading_marker");
+    },
+  );
 });
 
-describe("unclosed html comments read in linear time", () => {
+describe("html comments read in linear time", () => {
   const n = 2000;
   test.each([
-    ["in a paragraph", "a " + "<!-- ".repeat(n)],
+    ["unclosed in a paragraph", "a " + "<!-- ".repeat(n)],
+    ["in emphasis", "*<!-- a ".repeat(n)],
     ["on every line of a paragraph", "a <!--\n".repeat(n)],
     ["before every hard break", "a <!--\\\n".repeat(n)],
     ["in a heading", "# " + "<!-- ".repeat(n)],
-    ["in one emphasis", "**" + "<!-- ".repeat(n)],
-    ["in many emphasis spans", "**<!--** ".repeat(n)],
-    ["in link text", "[" + "<!-- ".repeat(n)],
-    ["in many link texts", "[<!--] ".repeat(n)],
+    ["in link text", "[" + "<!-- ".repeat(n) + "](u)"],
+    ["in a table row", "| " + "<!-- ".repeat(n)],
+    ["as many blocks", "<!-- a -->\n".repeat(n)],
+    ["as many unclosed blocks", "<!-- a\n".repeat(n)],
+    ["as many list items", "- <!-- a -->\n".repeat(n)],
+    ["as many short blocks", "<!--->\n".repeat(n)],
   ])("%s", (_, input) => {
     expect(reads(input)).toBeLessThan(input.length * 4);
   });
