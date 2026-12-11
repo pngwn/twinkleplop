@@ -2,6 +2,7 @@ import { describe, test, expect } from "vitest";
 import { tokenize } from "./tokenizer";
 import { compile } from "./compiler";
 import { TokenizeResult, Grammar } from "./types";
+import type { TokenizerIntrospector } from "./introspector";
 
 // Helper functions
 function get_tokens(result: TokenizeResult) {
@@ -618,6 +619,105 @@ describe("probe mode - fallback behavior", () => {
       { type: "space", value: " " },
       { type: "other", value: "xyz" },
     ]);
+  });
+});
+
+// tokenizing a looping grammar never returns, so the tests count steps and stop
+function step_limited(limit: number) {
+  let steps = 0;
+  return new Proxy({} as TokenizerIntrospector, {
+    get: (_, key) =>
+      key === "before_char"
+        ? () => {
+            if (++steps > limit) throw new Error(`step limit ${limit} reached`);
+          }
+        : () => {},
+  });
+}
+
+describe("probe mode - fallback chains that read no input", () => {
+  test("a probe whose fallback reenters it at the same place stops", () => {
+    const grammar: Grammar = {
+      name: "self_cycle",
+      states: {
+        main: {
+          rules: [
+            { match: "a", state: "probing" },
+            { match: ";", token: "semi" },
+          ],
+        },
+        probing: {
+          mode: "probe",
+          fallback: "main",
+          rules: [{ match: "!", state: "found" }],
+        },
+        found: { rules: [{ match: "a", token: "found_a" }] },
+      },
+    };
+    const result = tokenize("a;", compile(grammar), step_limited(50));
+    expect(get_tokens_with_values(result, "a;")).toEqual([{ type: "semi", value: ";" }]);
+  });
+
+  test("two probes whose fallbacks enter each other at the same place stop", () => {
+    const grammar: Grammar = {
+      name: "pair_cycle",
+      states: {
+        main: {
+          rules: [
+            { match: "a", state: "probe_a" },
+            { match: ";", token: "semi" },
+          ],
+        },
+        probe_a: {
+          mode: "probe",
+          fallback: "after_a",
+          rules: [{ match: "!", state: "found" }],
+        },
+        after_a: {
+          rules: [
+            { match: "a", state: "probe_b" },
+            { match: ";", token: "semi" },
+          ],
+        },
+        probe_b: {
+          mode: "probe",
+          fallback: "after_b",
+          rules: [{ match: "?", state: "found" }],
+        },
+        after_b: { rules: [{ match: "a", state: "probe_a" }] },
+        found: { rules: [{ match: "a", token: "found_a" }] },
+      },
+    };
+    const compiled = compile(grammar);
+    const result = tokenize("a;a;", compiled, step_limited(50));
+    expect(get_tokens_with_values(result, "a;a;")).toEqual([
+      { type: "semi", value: ";" },
+      { type: "semi", value: ";" },
+    ]);
+  });
+
+  test("a chain of different probe fallbacks at one place still reaches its last fallback", () => {
+    const grammar: Grammar = {
+      name: "chain",
+      states: {
+        main: { rules: [{ match: "a", state: "probe_a" }] },
+        probe_a: {
+          mode: "probe",
+          fallback: "after_a",
+          rules: [{ match: "!", state: "found" }],
+        },
+        after_a: { rules: [{ match: "a", state: "probe_b" }] },
+        probe_b: {
+          mode: "probe",
+          fallback: "after_b",
+          rules: [{ match: "?", state: "found" }],
+        },
+        after_b: { rules: [{ match: "a", token: "plain_a" }] },
+        found: { rules: [{ match: "a", token: "found_a" }] },
+      },
+    };
+    const result = tokenize("a", compile(grammar), step_limited(50));
+    expect(get_tokens_with_values(result, "a")).toEqual([{ type: "plain_a", value: "a" }]);
   });
 });
 
