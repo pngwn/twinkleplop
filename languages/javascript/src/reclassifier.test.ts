@@ -1576,4 +1576,36 @@ describe("JavaScript regex or division by what the slash follows", () => {
       cases.map(([src]) => [src, ["keyword"]]),
     );
   });
+
+  it("a slash after a function or class expression, or an object in call arguments, divides", () => {
+    check([
+      ["x = () => function () {} / 2 / b;", []],
+      ["x = () => class {} / 2 / b;", []],
+      ["f({ k: 1 }, {} / 2 / b);", []],
+      ["if (let / 2 / b) c;", []],
+      ["export default function () {}\n/b/.test(s);", ["/b/"]],
+      ["async function g() {}\n/b/.test(s);", ["/b/"]],
+      ["export class K extends a.B {}\n/b/.test(s);", ["/b/"]],
+    ]);
+  });
+
+  it("a word that is a keyword only in some places is a name before a keyword operator or an index", () => {
+    const cases: [string, string, string][] = [
+      ["x = get in o;", "get", "identifier"],
+      ["x = static instanceof C;", "static", "identifier"],
+      ["x = get[0];", "get", "identifier"],
+      ["f(async[x]);", "async", "identifier"],
+      // what must not change
+      ["class A { get [k]() {} }", "get", "keyword"],
+      ["class A { static async [k]() {} }", "async", "keyword"],
+      ["class A { get in() {} }", "get", "keyword"],
+      ["x = { a, get [k]() {} };", "get", "keyword"],
+    ];
+    expect(cases.map(([src, word]) => [src, word, kinds(src, word)[0]])).toEqual(cases);
+  });
+
+  it("a brace after catch opens a block", () => {
+    expect(kinds("try {} catch { for (;;) {} }", "for")).toEqual(["keyword"]);
+    expect(kinds("try {} catch { while (a) {} }", "while")).toEqual(["keyword"]);
+  });
 });

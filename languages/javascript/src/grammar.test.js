@@ -53,6 +53,40 @@ describe("JavaScript Grammar", () => {
   }
 });
 
+// the chars the tokenizer reads, a char read again after a probe counts again
+function reads(input) {
+  let count = 0;
+  const introspector = new Proxy(
+    {},
+    {
+      get: (_, name) =>
+        name === "before_char"
+          ? () => {
+              count++;
+            }
+          : () => {},
+    },
+  );
+  tokenize(input, grammar, introspector);
+  return count;
+}
+
+describe("declarations read linearly", () => {
+  it.each([
+    ["a long function name", (n) => `function ${"a".repeat(n)}() {}`],
+    ["function heads with no paren", (n) => "function a ".repeat(n)],
+    [
+      "function declarations",
+      (n) => "function f(a, b = {}) { return a / b; }\n/x/.test(s);\n".repeat(n),
+    ],
+    ["class heads", (n) => "class a extends b.c ".repeat(n)],
+    ["async heads", (n) => "async a ".repeat(n)],
+  ])("%s", (_, input) => {
+    const [r1, r2] = [400, 800].map((n) => reads(input(n)));
+    expect(r2 / r1).toBeLessThan(2.2);
+  });
+});
+
 describe("stack balance", () => {
   it("tokenizes the tail after 300 of every number form", () => {
     const unit =
