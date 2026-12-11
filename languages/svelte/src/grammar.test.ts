@@ -359,3 +359,24 @@ describe("Svelte grammar — fixtures", () => {
     });
   }
 });
+
+describe("Svelte grammar — a custom element named like script or style", () => {
+  it("reads `<script-x>` as a plain tag", () => {
+    const tokens = tokens_of("<script-x>a < b</script-x><p>{x}</p>");
+    expect(tokens.filter((t) => t.type === "tag_name").map((t) => t.value)).toEqual([
+      "script-x",
+      "script-x",
+      "p",
+      "p",
+    ]);
+    expect(tokens.map((t) => t.type)).not.toContain("regex");
+  });
+
+  it("reads `<style-x>` as a plain tag", () => {
+    const tokens = tokens_of("<style-x>a</style-x>");
+    expect(tokens.filter((t) => t.type === "tag_name").map((t) => t.value)).toEqual([
+      "style-x",
+      "style-x",
+    ]);
+  });
+});

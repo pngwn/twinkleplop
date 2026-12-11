@@ -52,3 +52,10 @@ describe("HTTP Grammar", () => {
     });
   }
 });
+
+describe("HTTP Grammar — a meta name ends at a dash", () => {
+  it("does not read `@name-x` as the name meta", () => {
+    const tokens = get_tokens("# @name-x foo\nGET /\n");
+    expect(tokens.filter((t) => t.type === "decorator").map((t) => t.match)).not.toContain("name");
+  });
+});

@@ -353,3 +353,48 @@ describe("a boundary rule ends where a name does", () => {
     expect(keywords(input)).toEqual(expected);
   });
 });
+
+describe("a state's word chars end a boundary rule", () => {
+  // the same keyword rule in a state that says `-` continues a name and in
+  // one that does not, as a grammar built from two languages has
+  const keyword_rules = [
+    { match: ["true", "in"], boundary: true, token: "keyword" },
+    { range: [["a", "z"]] as [string, string][], token: "identifier" },
+    { match: "-", token: "operator" },
+    { match: " " },
+  ];
+  const compiled = compile({
+    name: "test",
+    states: {
+      main: {
+        word_chars: "-",
+        rules: [{ match: "|", token: "punctuation", state: "other" }, ...keyword_rules],
+      },
+      other: { rules: [{ match: "|", token: "punctuation", exit: true }, ...keyword_rules] },
+    },
+  });
+
+  const keywords = (input: string) => {
+    const result = tokenize(input, compiled);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length / 3; i++) {
+      if (result.token_types[result.tokens[i * 3]] !== "keyword") continue;
+      out.push(input.slice(result.tokens[i * 3 + 1], result.tokens[i * 3 + 2]));
+    }
+    return out;
+  };
+
+  it.each([
+    ["true-x", []],
+    ["in-", []],
+    ["a in b", ["in"]],
+    ["-true", ["true"]],
+    ["true_x", []],
+    ["true", ["true"]],
+    ["|true-x|", ["true"]],
+    ["|in-|", ["in"]],
+    ["|in-| true-x", ["in"]],
+  ])("%j reads keywords %j", (input, expected) => {
+    expect(keywords(input)).toEqual(expected);
+  });
+});

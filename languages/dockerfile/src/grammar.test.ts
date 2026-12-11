@@ -229,3 +229,11 @@ describe("Dockerfile grammar", () => {
     expect(html).not.toContain("raw_");
   });
 });
+
+describe("Dockerfile grammar — a directive name ends at a dash", () => {
+  it("reads `# escape-x=` as a comment that sets no escape character", () => {
+    const input = "# escape-x=`\nRUN a `\nFROM b\n";
+    expect(of_type(input, "directive")).toEqual([]);
+    expect(keywords(input)).toEqual(["RUN", "FROM"]);
+  });
+});
