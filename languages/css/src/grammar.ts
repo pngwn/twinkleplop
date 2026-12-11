@@ -52,6 +52,7 @@ const ASTRAL = astral_escape(TOKENS.string_escape);
 const ESCAPE = match("\\", TOKENS.string_escape, enter("esc_start"));
 // css-syntax-3 §4.2: any non-ASCII char is a name char, as a letter is
 const NON_ASCII = range([[0x80, 0xffff]]);
+
 // ---------------------------------------------------------------------------
 // Runs inside a block
 //
@@ -85,15 +86,17 @@ const run_states = (kind: Kind) => {
   const word =
     kind === "sel"
       ? [
-          match(ALNUM, TOKENS.selector),
+          match([ALNUM, NON_ASCII], TOKENS.selector),
           match(["-", "_"], TOKENS.selector),
+          on("\\", enter(`run_${kind}_escape_check`)),
           match(":", TOKENS.selector_pseudo, goto("run_sel_pseudo")),
           on("{", goto("selector")),
           fallback(goto(gap)),
         ]
       : [
-          match(ALNUM, TOKENS.property),
+          match([ALNUM, NON_ASCII], TOKENS.property),
           match(["-", "_"], TOKENS.property),
+          on("\\", enter(`run_${kind}_escape_check`)),
           on(":", goto("property")),
           fallback(goto(gap)),
         ];
@@ -110,11 +113,19 @@ const run_states = (kind: Kind) => {
         match("&", TOKENS.selector, goto(nested)),
         CLASS_SELECTOR,
         ID_SELECTOR,
-        on([LETTER, "-"], goto(`run_${kind}_word`)),
+        on([LETTER, NON_ASCII, "-", "\\"], goto(`run_${kind}_word`)),
         fallback({}),
       ],
     },
     [`run_${kind}_word`]: { rules: word },
+    // an escape in a name. one that holds a `{`, `;` or `}` hands the run back
+    // to the state that reads the word there, else the run reads it
+    [`run_${kind}_escape_check`]: probe("run_escape", [
+      on("\\\\", enter("run_escape")),
+      on("\\"),
+      on(T_CHARS, goto(kind === "sel" ? "selector" : "property")),
+      fallback(enter("run_escape")),
+    ]),
     // a comment as `COMMENT` reads it, which hands the run back after it if it
     // holds a `{`, `;` or `}`
     [`run_${kind}_comment`]: {
@@ -421,6 +432,10 @@ export default define_grammar({
     ...paren_check("paren_check_nested", "nested_pseudo_after"),
     selector_pseudo_after: pseudo_under("selector"),
     nested_pseudo_after: pseudo_under("nested_selector"),
+
+    run_escape: {
+      rules: [match("\\", TOKENS.string_escape, goto("esc_start"))],
+    },
 
     run_paren_open: {
       rules: [match("(", TOKENS.punctuation, goto("parentheses"))],
