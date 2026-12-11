@@ -221,6 +221,7 @@ const make_number_states = (return_to: string) => ({
   //   - anything else -> leave() pops back to the parent
   // -----------------------------------------------------------------
   [`value_signed_${return_to}`]: {
+    word_chars: "-",
     rules: [
       keyword(["inf", "nan"], leave(), TOKENS.keyword),
       match(DIGIT, TOKENS.number, goto(`value_number_${return_to}`)),
@@ -509,6 +510,7 @@ export default define_grammar({
     // of a new key or table header.
     // -----------------------------------------------------------------
     value: {
+      word_chars: "-",
       rules: [
         on(["\n", "\r"], goto("root")),
         ...make_value_rules("value", true).filter((r) => r !== EOL),
@@ -520,6 +522,7 @@ export default define_grammar({
     // value_array — inside [...] in value position
     // -----------------------------------------------------------------
     value_array: {
+      word_chars: "-",
       rules: [
         ...make_value_rules("value_array", true),
         match(",", TOKENS.punctuation),
@@ -549,6 +552,7 @@ export default define_grammar({
     // After = inside inline table — same as value but no EOL/COMMENT,
     // and number/datetime states return to inline table context.
     value_inline_table_after_val: {
+      word_chars: "-",
       rules: [
         ...make_value_rules("value_inline_table_after_val", false),
         // Comma and } terminate the value

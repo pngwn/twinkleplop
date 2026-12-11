@@ -239,6 +239,7 @@ export default define_grammar({
     // char is consumed we `goto("tag_open")`, which has no keyword
     // rules and just extends the tag-name run.
     tag_start: {
+      word_chars: "-",
       rules: [
         keyword(["script"], goto("script_attrs"), TOKENS.tag_name),
         keyword(["style"], goto("style_attrs"), TOKENS.tag_name),
@@ -286,6 +287,7 @@ export default define_grammar({
     },
 
     close_tag_start: {
+      word_chars: "-",
       rules: [
         match("svelte", "keyword", { boundary: true, ...goto("close_tag_svelte_ns") }),
         fallback(goto("close_tag")),

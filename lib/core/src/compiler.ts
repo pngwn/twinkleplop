@@ -603,6 +603,34 @@ export function compile(grammar: Grammar): CompiledGrammar {
     for (const key of boundary_rules) boundary_flags[key] = 1;
   }
 
+  let word_chars: (Uint8Array | undefined)[] | undefined;
+  for (const name of state_names) {
+    const extra = processed_grammar.states[name].word_chars;
+    if (extra === undefined) continue;
+    const table = new Uint8Array(128);
+    for (let code = 0; code < 128; code++) {
+      if (
+        (code >= 97 && code <= 122) ||
+        (code >= 65 && code <= 90) ||
+        (code >= 48 && code <= 57) ||
+        code === 95 ||
+        code === 36
+      )
+        table[code] = 1;
+    }
+    for (const char of extra) {
+      const code = char.charCodeAt(0);
+      if (char.length !== 1 || code >= 128) {
+        throw new Error(
+          `Grammar "${grammar_label}": word_chars of state "${name}" holds "${char}", only ascii chars are supported`,
+        );
+      }
+      table[code] = 1;
+    }
+    word_chars ??= new Array<Uint8Array | undefined>(state_names.length).fill(undefined);
+    word_chars[state_map.get(name)!] = table;
+  }
+
   // folds every static condition of the tokenizer run fast path into one
   // byte per rule, so the hot loop tests a single load per match
   const run_kinds = new Uint8Array(state_names.length * max_rules);
@@ -653,6 +681,7 @@ export function compile(grammar: Grammar): CompiledGrammar {
     probe_fallbacks: probe_fallbacks,
     boundary_rules: boundary_rules.size > 0 ? boundary_rules : undefined,
     boundary_flags,
+    word_chars,
     run_kinds,
     has_seals,
     seal_flags: has_seals ? seal_flags : undefined,

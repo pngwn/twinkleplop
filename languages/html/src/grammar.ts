@@ -122,6 +122,7 @@ export default define_grammar({
     // would match `script` at position 3 and swallow the rest of the
     // document as raw_script.
     tag_start: {
+      word_chars: "-",
       rules: [
         keyword(SCRIPT, goto("script_attrs"), TOKENS.tag_name),
         keyword(STYLE, goto("style_attrs"), TOKENS.tag_name),
