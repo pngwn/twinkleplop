@@ -7,6 +7,7 @@
 // base grammar stream.
 
 import { describe, expect, it } from "vitest";
+import { make_token_view } from "@twinkleplop/core";
 import { tokenize as make_language } from "./index.js";
 
 function tokens_of(input: string, options?: Parameters<typeof make_language>[0]) {
@@ -96,7 +97,47 @@ describe("Go fidelity — function promotion", () => {
     });
     expect(type_of(tokens, "helper")).toBe("function");
   });
+
+  it("an index or generic list closes at its own bracket when brackets nest", () => {
+    const tokens = tokens_of("a[b[c](x)\nd[e[f]](y)");
+    expect(["a", "b", "d", "e"].map((name) => type_of(tokens, name))).toEqual([
+      "identifier",
+      "function",
+      "function",
+      "identifier",
+    ]);
+  });
+
+  // the passes read tokens through a TokenView, so its calls count their
+  // work. doubling the input adds about twice the work of the last doubling
+  // when linear, about four times when quadratic
+  it.each([["Za["], ["f(a[b"]])("work grows linearly with runs of unclosed %j", (unit) => {
+    const run = make_language();
+    const [w400, w800, w1600] = [400, 800, 1600].map((n) => view_calls(() => run(unit.repeat(n))));
+    expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
+  });
 });
+
+function view_calls(work: () => unknown): number {
+  const proto = Object.getPrototypeOf(make_token_view("", new Uint32Array(0), []));
+  const names = Object.getOwnPropertyNames(proto).filter((name) => name !== "constructor");
+  const saved = names.map((name) => proto[name]);
+  let calls = 0;
+  names.forEach((name, i) => {
+    proto[name] = function (this: unknown, ...args: unknown[]) {
+      calls++;
+      return saved[i].apply(this, args);
+    };
+  });
+  try {
+    work();
+  } finally {
+    names.forEach((name, i) => {
+      proto[name] = saved[i];
+    });
+  }
+  return calls;
+}
 
 describe("Go fidelity — constant promotion", () => {
   const src = "const MAX_SIZE = 1024";
