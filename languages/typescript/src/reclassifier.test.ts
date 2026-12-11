@@ -1513,3 +1513,66 @@ describe("TypeScript contextual words as names", () => {
     expect(type_of(enrich("module.exports = { a: 1 };"), "a")).toBe("property");
   });
 });
+
+describe("TypeScript private names", () => {
+  // the tokens that read a private name, a keyword or a regex, as `type value`
+  const read = (src: string) => {
+    const result = language(src);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      const type = result.token_types[result.tokens[i]];
+      const value = src.slice(result.tokens[i + 1], result.tokens[i + 2]);
+      if (type === "keyword" || type === "regex" || value.includes("#"))
+        out.push(`${type} ${value}`);
+    }
+    return out;
+  };
+  const cases: [string, string[]][] = [
+    ["x = this.#return / 2 / b;", ["keyword this", "property #return"]],
+    [
+      "class A { #return = 1; f() { return this.#return / 2 } }",
+      ["keyword class", "property #return", "keyword return", "keyword this", "property #return"],
+    ],
+    [
+      "class A { #if() {} m() { this.#if(); } }",
+      ["keyword class", "property #if", "keyword this", "property #if"],
+    ],
+    [
+      "class A { static has(o) { return #class in o; } }",
+      ["keyword class", "keyword static", "keyword return", "property #class", "keyword in"],
+    ],
+    ["x = `${this.#return / 2 / b}`;", ["keyword this", "property #return"]],
+    ["x = `${#in in o}`;", ["property #in", "keyword in"]],
+    ["f(this.#return / 2 / b);", ["keyword this", "property #return"]],
+    ["f(#in in o, /c/);", ["property #in", "keyword in", "regex /c/"]],
+    ["f((this.#return / 2 / b));", ["keyword this", "property #return"]],
+    ["f((a, this.#in / 2 / b));", ["keyword this", "property #in"]],
+    ["f((#in in o) / 2 / b);", ["property #in", "keyword in"]],
+    ["if (this.#return / 2 / b) c;", ["keyword if", "keyword this", "property #return"]],
+    ["if ((this.#return / 2 / b)) c;", ["keyword if", "keyword this", "property #return"]],
+    ["if (#in in o) /c/.test(s);", ["keyword if", "property #in", "keyword in", "regex /c/"]],
+    ["x = a?.#typeof / 2 / b;", ["property #typeof"]],
+    [
+      "class A { #a = 1\n  #b = /c/g; }",
+      ["keyword class", "property #a", "property #b", "regex /c/g"],
+    ],
+    [
+      "class A { get #x() { return 1; } static #y; async *#z() {} }",
+      [
+        "keyword class",
+        "keyword get",
+        "property #x",
+        "keyword return",
+        "keyword static",
+        "property #y",
+        "keyword async",
+        "keyword *",
+        "property #z",
+      ],
+    ],
+  ];
+
+  it("a private name is one name, even spelled like a keyword, and a slash after it divides", () => {
+    expect(cases.map(([src]) => [src, read(src)])).toEqual(cases);
+  });
+});
