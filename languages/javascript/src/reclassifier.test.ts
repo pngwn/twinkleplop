@@ -968,23 +968,42 @@ describe("JavaScript reclassifier — const binding promotion", () => {
     );
   });
 
-  // every pass reads tokens through a TokenView, so its calls count the
-  // whole pipeline's work, not just the const pass. doubling the lines adds
-  // about twice the work of the last doubling when linear, about four times
-  // when quadratic
-  it.each([["const a = 'x'\n"], ["const a = 1\n"], ["const a = 'x\n"]])(
-    "pipeline work grows linearly with lines of %j and no `;`",
-    (line) => {
-      const run = make_language();
-      const [w400, w800, w1600] = [400, 800, 1600].map((n) =>
-        pipeline_view_calls(() => run(line.repeat(n))),
-      );
-      expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
-    },
-  );
+  it("a declaration without a `;` ends where a new statement starts on the next line", () => {
+    const tokens = tokens_of("const a = 1\nlet b = 2, c = 3");
+    expect(pick(tokens, "a")).toBe("constant");
+    expect(pick(tokens, "c")).toBe("identifier");
+  });
+
+  it("a declaration without a `;` runs on over a line break inside its value", () => {
+    const tokens = tokens_of("const a = b\n  + c, d = 2");
+    expect(pick(tokens, "d")).toBe("constant");
+  });
+
+  // every pass reads tokens through a TokenView and the core passes read
+  // the input with charCodeAt, so the two counts together are the whole
+  // pipeline's work. doubling the lines adds about twice the work of the
+  // last doubling when linear, about four times when quadratic
+  it.each([
+    ["const a = 'x'\n"],
+    ["const a = 1\n"],
+    ["const a = 'x\n"],
+    ["const a = f(\n"],
+    ["const a = [\n"],
+    ["const a = (x) => {\n"],
+    ["const {a = f(\n"],
+    ["const [a\n"],
+    ["{ const a = 1\n"],
+    ["foo(const a = 1\n"],
+  ])("pipeline work grows linearly with lines of %j and no `;`", (line) => {
+    const run = make_language();
+    const [w400, w800, w1600] = [400, 800, 1600].map((n) =>
+      pipeline_work(() => run(line.repeat(n))),
+    );
+    expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
+  });
 });
 
-function pipeline_view_calls(work) {
+function pipeline_work(work) {
   const proto = Object.getPrototypeOf(make_token_view("", new Uint32Array(0), []));
   const names = Object.getOwnPropertyNames(proto).filter((name) => name !== "constructor");
   const saved = names.map((name) => proto[name]);
@@ -995,12 +1014,18 @@ function pipeline_view_calls(work) {
       return saved[i].apply(this, args);
     };
   });
+  const char_code_at = String.prototype.charCodeAt;
+  String.prototype.charCodeAt = function (index) {
+    calls++;
+    return char_code_at.call(this, index);
+  };
   try {
     work();
   } finally {
     names.forEach((name, i) => {
       proto[name] = saved[i];
     });
+    String.prototype.charCodeAt = char_code_at;
   }
   return calls;
 }

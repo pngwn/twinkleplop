@@ -210,4 +210,13 @@ describe("typescript const declarations", () => {
   ])("a const inside %j does not end the binding list", (input) => {
     expect(type_of(input, "b")).toBe("constant");
   });
+
+  it.each([
+    ["const a = x as const\nfoo = 1, bar = 2", ["foo", "bar"]],
+    ["<const T,>(x: T) => x", ["T"]],
+    ["function f<A, const T>(x: T) {}", ["T"]],
+    ["const a = x as const\nfoo = 1, bar = 2\n<const T,>(x: T) => x", ["foo", "bar", "T"]],
+  ])("names after a const that declares nothing in %j are not constants", (input, names) => {
+    for (const name of names) expect(type_of(input, name)).not.toBe("constant");
+  });
 });
