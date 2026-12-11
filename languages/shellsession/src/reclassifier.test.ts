@@ -28,6 +28,13 @@ describe("bash embedding", () => {
     ]);
   });
 
+  it("does not read a word before `:(` in a prompt as a function", () => {
+    expect(pairs("➜  repo git:(main) git log").slice(1, 3)).toEqual([
+      ["identifier", "repo"],
+      ["identifier", "git"],
+    ]);
+  });
+
   it("embeds at every fidelity", () => {
     const low = tokenize({ fidelity: "low" });
     expect(pairs("$ echo hi", low)).toEqual([
