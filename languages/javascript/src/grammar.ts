@@ -54,6 +54,10 @@ export const NON_ASCII_SPACE = range([
   [0xfeff, 0xfeff],
 ]);
 export const JS_SPACE = [" ", "\t", "\n", "\r", "\v", "\f", NON_ASCII_SPACE];
+// the line breaks of JavaScript: lf, cr, U+2028 and U+2029. A line comment
+// and an unclosed regex end at any of them, a crlf ends one as a whole
+export const LINE_BREAK = ["\n", "\r", range([[0x2028, 0x2029]])];
+export const LINE_END = ["\r\n", ...LINE_BREAK];
 export const NAME_START = ["_", "$", LETTER, NON_ASCII_NAME];
 export const NAME_CHARS = ["_", "$", ALNUM, NON_ASCII_NAME];
 
@@ -128,13 +132,24 @@ export const REGEX_PRECEDING_KEYWORDS = [
   "await",
   "case",
   "else",
+  "do",
+  "try",
+  "finally",
+  "default",
+  "extends",
+  "break",
+  "continue",
+  "debugger",
 ];
 
 // Keywords after which `/` is division (value-producing keywords).
 export const DIVISION_KEYWORDS = KEYWORDS.filter((k) => !REGEX_PRECEDING_KEYWORDS.includes(k));
 
 // a statement follows the closing paren of their head, so a slash there opens a regex
-export const CONTROL_HEAD_KEYWORDS = ["if", "while", "for", "with"];
+export const CONTROL_HEAD_KEYWORDS = ["if", "while", "for", "with", "switch", "catch"];
+
+// a statement follows them, so a `{` after them opens a block
+export const STATEMENT_KEYWORDS = ["else", "do", "try", "finally"];
 
 // `of` is a keyword only in a `for` head. Everywhere else it is a name, so a
 // slash after it divides. The head states read it with the full list
@@ -142,6 +157,12 @@ export const HEAD_ONLY_KEYWORDS = ["of"];
 export const REGEX_PRECEDING_KEYWORDS_OUTSIDE_HEAD = REGEX_PRECEDING_KEYWORDS.filter(
   (k) => !HEAD_ONLY_KEYWORDS.includes(k),
 );
+// in a head `of` is the keyword only after a value. Where an expression starts
+// it is a name, and so is the name a declaration binds: `for (const of of xs)`.
+// `let` may be a name itself, so it is left out
+export const BINDING_KEYWORDS = ["var", "const"];
+export const HEAD_START_WORDS = [...REGEX_PRECEDING_KEYWORDS_OUTSIDE_HEAD, ...BINDING_KEYWORDS];
+export const HEAD_AFTER_VALUE_WORDS = [...HEAD_START_WORDS, ...HEAD_ONLY_KEYWORDS];
 
 // ---------------------------------------------------------------------------
 // Operator sets
@@ -250,6 +271,11 @@ export const MULTI_LINE_COMMENT = match("/*", TOKENS.comment, enter("block_comme
 export const comment_body_state = (end: string) => ({
   rules: [match(end, TOKENS.comment, leave()), match(range([[0, 0xffff]]), TOKENS.comment)],
 });
+// every char but U+2028 and U+2029, which end a line comment, two ranges may not overlap
+const LINE_COMMENT_CHAR = range([
+  [0, 0x2027],
+  [0x202a, 0xffff],
+]);
 
 // strings use explicit body states (string_double / string_single) so that
 // escape sequences (\n, \t, \xNN, \uNNNN, \u{...}) can be emitted as distinct
@@ -314,21 +340,15 @@ export const regex_literal = (pattern: string) => match("/", TOKENS.regex, goto(
 
 export const REGEX_FLAGS = ["g", "i", "m", "s", "u", "y", "d"];
 
-// the pattern and flags states of a regex that goes on in `division`. An
-// unclosed pattern ends at the line or at a `;`, except in a group, which
-// holds no `;`, so there a `;` is part of the pattern
-export const regex_literal_states = (
-  pattern: string,
-  flags: string,
-  division: string,
-  ends: string[] = ["\n", ";"],
-) => ({
+// the pattern and flags states of a regex that goes on in `division`. A
+// pattern holds no line break, so an unclosed one ends at the line
+export const regex_literal_states = (pattern: string, flags: string, division: string) => ({
   [pattern]: {
     rules: [
       match("/", TOKENS.regex, goto(flags)),
       match("\\", TOKENS.regex, enter("regex_escape")),
       match("[", TOKENS.regex, enter("regex_class")),
-      on(ends, goto(division)),
+      on(LINE_BREAK, goto(division)),
       fallback({ token: TOKENS.regex }),
     ],
   },
@@ -385,14 +405,14 @@ export const member_access = (dest: string, probe: string) => ({
 });
 
 // The `paren_group` variant. That state matches identifiers directly
-// rather than through a probe, so the detour reads one name and hands
-// back without consuming the character that ended it — keeping the
-// pushed frame intact.
+// rather than through a probe, so the detour hands the name to paren_name,
+// which reads it whole and goes on after a value, keeping the pushed frame
+// intact. A word after the name is read there: `(a.b in c)`
 export const member_access_paren = {
   rules: [
     ...js_comments,
     on(JS_SPACE),
-    match(NAME_CHARS, TOKENS.identifier),
+    on(NAME_START, goto("paren_name")),
     fallback(goto("paren_value")),
   ],
 };
@@ -403,6 +423,130 @@ export const member_access_entry = (state: string) => [
   match("?.", TOKENS.operator, goto(state)),
   match(".", TOKENS.punctuation, goto(state)),
 ];
+
+// ---------------------------------------------------------------------------
+// top level braces
+// ---------------------------------------------------------------------------
+//
+// every `{` on the top level pushes and its `}` pops, so the state that took
+// the `{` decides what a `/` after the `}` is. `statement` is where a
+// statement starts: there a `{` opens a block, and a regex may follow its
+// `}`. After a value (`division`) the `{` is a body or an object, and after
+// an operator (`regex_allow`) an object, so a `/` after its `}` divides.
+// Inside the braces reading starts over in `statement`
+export const TOP_BRACE_OPEN = match("{", TOKENS.punctuation, enter("statement"));
+export const TOP_BRACE_CLOSE = match("}", TOKENS.punctuation, leave());
+// a statement starts after `;`. After `=>` comes a block or an expression
+export const TOP_STATEMENT_END = match(";", TOKENS.punctuation, goto("statement"));
+export const TOP_ARROW = match("=>", TOKENS.operator, goto("arrow_body"));
+// the first state reads nothing and hands over to statement
+export const START_STATE = { rules: [fallback(goto("statement"))] };
+// the rules of regex_allow, with the `{` of a block first. A function or
+// class declaration starts here too, and its body is a block: a regex may
+// follow its `}`. lead_words may stand before one, or be a name. The rules
+// before regex_allow's win a tie with them on the same word
+export const statement_state = (
+  regex_allow_rules: object[],
+  lead_words: string[] = DECLARATION_LEAD_KEYWORDS,
+) => ({
+  rules: [
+    keyword(["export"], {}),
+    keyword(["default"], goto("decl_default")),
+    keyword(lead_words, goto("decl_word")),
+    ...DECLARATION_STARTS,
+    TOP_BRACE_OPEN,
+    ...regex_allow_rules,
+  ],
+});
+export const DECLARATION_LEAD_KEYWORDS = ["async"];
+const DECLARATION_STARTS = [
+  keyword(["function"], goto("decl_function")),
+  keyword(["class"], goto("decl_class")),
+];
+
+// a declaration reads its head here. Anything these do not read, as a type
+// annotation or the call in `class A extends f() {`, hands over to division,
+// where the body reads as a function expression's would
+export const declaration_states = {
+  arrow_body: {
+    rules: [
+      ...js_comments,
+      ...js_whitespace,
+      on("{", goto("statement")),
+      fallback(goto("regex_allow")),
+    ],
+  },
+  // after a word that may lead a declaration or be a name, as `async`
+  decl_word: {
+    rules: [...js_comments, ...js_whitespace, ...DECLARATION_STARTS, fallback(goto("division"))],
+  },
+  // `export default function () {}`, but `export default x` and `default:`
+  decl_default: {
+    rules: [
+      ...js_comments,
+      ...js_whitespace,
+      ...DECLARATION_STARTS,
+      keyword(["async"], goto("decl_word")),
+      fallback(goto("regex_allow")),
+    ],
+  },
+  // the parameters read as a control head does, the pop hands back the `)`
+  decl_function: {
+    rules: [
+      ...js_comments,
+      ...js_whitespace,
+      match("*", TOKENS.operator),
+      on(NAME_START, goto("decl_function_probe")),
+      match("(", TOKENS.punctuation, enter("head_regex_allow")),
+      match(")", TOKENS.punctuation, goto("decl_body")),
+      fallback(goto("division")),
+    ],
+  },
+  // the name is a function when a `(` follows it, as identifier_probe reads one
+  decl_function_probe: {
+    mode: "probe" as const,
+    fallback: TOKENS.identifier,
+    rules: [
+      on("(", goto("decl_function_name")),
+      on([...IDENTIFIER_TERMINATORS, ...PROBE_OPERATORS], goto(TOKENS.identifier)),
+    ],
+  },
+  decl_function_name: {
+    rules: [match(NAME_CHARS, TOKENS.function), fallback(goto("decl_function"))],
+  },
+  // a name follows `class`, `extends`, `implements`, a `.` or a `,`
+  decl_class: {
+    rules: [
+      ...js_comments,
+      ...js_whitespace,
+      on(NAME_START, goto("decl_class_name")),
+      on("{", goto("statement")),
+      fallback(goto("division")),
+    ],
+  },
+  // a name is read whole, so no keyword rule is tried partway through it
+  decl_class_name: {
+    rules: [match(NAME_CHARS, TOKENS.identifier), fallback(goto("decl_class_tail"))],
+  },
+  decl_class_tail: {
+    rules: [
+      ...js_comments,
+      ...js_whitespace,
+      keyword(["extends", "implements"], goto("decl_class")),
+      match([".", ","], TOKENS.punctuation, goto("decl_class")),
+      on("{", goto("statement")),
+      fallback(goto("division")),
+    ],
+  },
+  decl_body: {
+    rules: [
+      ...js_comments,
+      ...js_whitespace,
+      on("{", goto("statement")),
+      fallback(goto("division")),
+    ],
+  },
+};
 
 // Call arguments: `function_body` is a call's own parentheses,
 // `paren_group` the nested ones inside them.
@@ -433,8 +577,10 @@ export const function_body_state = (keywords: object[]) => ({
     regex_literal("regex_pattern_division"),
 
     // Other punctuation. `:` is a separator (named arg, ternary,
-    // type annotation), not an operator.
-    match(["[", "]", "{", "}"], TOKENS.punctuation),
+    // type annotation), not an operator. A `{` opens an object or a function
+    // body, division pushes it so a slash after its `}` divides
+    on("{", goto("division")),
+    match(["[", "]", "}"], TOKENS.punctuation),
     ...member_access_entry("member_access"),
     match([";", ":"], TOKENS.punctuation),
 
@@ -566,26 +712,54 @@ export const division_keywords = (words: string[], divDest: string | null, headD
         ),
       ];
 
-// Keyword + literal branching.
+// Keyword + literal branching, each word through one rule, two rules must not
+// match the same word.
+//   words      → every keyword of the language
 //   regexDest  → where regexWords go after matching
-//   divDest    → where DIVISION_KEYWORDS / literals go after matching
+//   divDest    → where the other keywords and literals go after matching
 //   headDest   → where CONTROL_HEAD_KEYWORDS go, when the state tracks heads
 //   regexWords → the keywords a regex may follow. Outside a `for` head `of`
 //                is a name, so it is left out and read as one
+//   stmtDest   → where STATEMENT_KEYWORDS go, when the state tells a statement
+//                start from an expression start
 // null → stay in current state.
-export const keywordsLiterals = (
+export const keyword_routes = (
+  words: string[],
   regexDest: string | null,
   divDest: string | null,
   headDest?: string,
   regexWords: string[] = REGEX_PRECEDING_KEYWORDS_OUTSIDE_HEAD,
-) => [
-  keyword(regexWords, to(regexDest)),
-  ...division_keywords(DIVISION_KEYWORDS, divDest, headDest),
-  keyword(SPECIAL_VALUES, to(divDest)),
-  // grammar-native booleans — emits `boolean` directly so no reclassifier
-  // pass is needed. fidelity downgrade to `identifier` happens at render.
-  keyword(BOOLEAN_LITERALS, to(divDest), "boolean"),
-];
+  stmtDest?: string,
+) => {
+  const stmt = stmtDest === undefined ? [] : STATEMENT_KEYWORDS;
+  const head = headDest === undefined ? [] : CONTROL_HEAD_KEYWORDS;
+  const regex = regexWords.filter((k) => !stmt.includes(k));
+  const div = words.filter(
+    (k) =>
+      !REGEX_PRECEDING_KEYWORDS.includes(k) &&
+      !regex.includes(k) &&
+      !stmt.includes(k) &&
+      !head.includes(k),
+  );
+  return [
+    ...(stmtDest === undefined ? [] : [keyword(stmt, goto(stmtDest))]),
+    keyword(regex, to(regexDest)),
+    ...(headDest === undefined ? [] : [keyword(head, goto(headDest))]),
+    keyword(div, to(divDest)),
+    keyword(SPECIAL_VALUES, to(divDest)),
+    // grammar-native booleans — emits `boolean` directly so no reclassifier
+    // pass is needed. fidelity downgrade to `identifier` happens at render.
+    keyword(BOOLEAN_LITERALS, to(divDest), "boolean"),
+  ];
+};
+
+export const keywordsLiterals = (
+  regexDest: string | null,
+  divDest: string | null,
+  headDest?: string,
+  regexWords?: string[],
+  stmtDest?: string,
+) => keyword_routes(KEYWORDS, regexDest, divDest, headDest, regexWords, stmtDest);
 
 // ---------------------------------------------------------------------------
 // control statement heads
@@ -595,8 +769,8 @@ export const keywordsLiterals = (
 // every open paren pushes and every closing paren pops without consuming,
 // the state that pushed then knows what the paren closed
 // no head_ state may go sideways to a top level state, that strands the pushed frames
-// a head keyword inside an interpolation is not tracked, one inside another head
-// goes to head_control_head
+// a head keyword inside an interpolation goes to tmpl_control_head, one inside
+// another head goes to head_control_head
 
 // dest is the state a statement starts in, no_head where a head keyword with
 // no paren after it goes
@@ -630,22 +804,6 @@ export const HEAD_ARROW = match("=>", TOKENS.operator, goto("head_statement"));
 // the dot starts a number like .5
 export const HEAD_OPERAND_START = [".", DIGIT, '"', "'", "`"];
 
-// `of` may be a name, as in `of /= 2` or, with a non-null `!` in typescript,
-// `of! /= 2`, so a `/=` after it is the operator.
-// Anywhere else where an expression starts a `/=` opens a regex, as in
-// `if (a > /=/.test(s))`
-export const after_of = (state: string) => keyword(["of"], goto(state));
-export const after_of_state = (next: string) => ({
-  rules: [
-    ...js_comments,
-    ...js_whitespace,
-    match(["!==", "!="], TOKENS.operator, goto(next)),
-    match("!", TOKENS.operator),
-    match("/=", TOKENS.operator, goto(next)),
-    fallback(goto(next)),
-  ],
-});
-
 // operator_rules must not match ?. or /=. brace is HEAD_BLOCK_OPEN for the
 // statement start twin, head_statement
 export const head_regex_allow_state = (
@@ -659,7 +817,6 @@ export const head_regex_allow_state = (
     ...js_comments,
     ...js_whitespace,
     ...operator_rules,
-    after_of("head_after_of"),
     ...keywords,
 
     regex_literal("head_regex_pattern"),
@@ -739,7 +896,7 @@ export const head_identifier_state = {
 export const js_tmpl_division_rules = [
   ...js_tmpl_common,
   ...operators_after_value("tmpl_regex_allow", null),
-  ...keywordsLiterals("tmpl_regex_allow", null, undefined, REGEX_PRECEDING_KEYWORDS),
+  ...keywordsLiterals("tmpl_regex_allow", null, "tmpl_control_head"),
 
   match("}", TOKENS.punctuation, leave()),
   // `{` pushes tmpl_regex_allow to track brace depth (same as
@@ -754,6 +911,33 @@ export const js_tmpl_division_rules = [
   on(NAME_START, goto("identifier_probe_tmpl")),
 ];
 
+// regex_allow — where an expression starts; `/` starts a regex here. stay is
+// where reading goes on after an operator, an open bracket or a `,`: null in
+// regex_allow, and regex_allow from statement, where an expression starts after them
+export const js_regex_allow_rules = (stay: "regex_allow" | null) => [
+  literal_value("division"),
+  ...js_common,
+  operators(stay),
+  ...keywordsLiterals(stay, "division", "control_head", undefined, "statement"),
+
+  // Here, `/` is a regex!
+  regex_literal("regex_pattern_division"),
+
+  // Punctuation. `:` is a separator (object literal property,
+  // type annotation, ternary, label) — not an operator. A `{` here opens
+  // an object, so division pushes it
+  on("{", goto("division")),
+  match(["(", "["], TOKENS.punctuation, to(stay)),
+  match([")", "]"], TOKENS.punctuation, goto("division")),
+  TOP_BRACE_CLOSE,
+  ...member_access_entry("member_access"),
+  TOP_STATEMENT_END,
+  match([",", ":"], TOKENS.punctuation, to(stay)),
+
+  // Identifiers
+  on(NAME_START, goto("identifier_probe")),
+];
+
 /**
  * @type {import("@twinkleplop/core").Grammar}
  */
@@ -761,36 +945,23 @@ export default define_grammar({
   name: "javascript",
 
   states: {
+    // the root state: statement pops on `}`, and the root has no parent
+    start: START_STATE,
+
     // -------------------------------------------------------------------------
-    // regex_allow — initial state and return target; `/` starts a regex here
+    // statement — where a statement starts; `/` starts a regex here
     // -------------------------------------------------------------------------
-    regex_allow: {
-      rules: [
-        literal_value("division"),
-        ...js_common,
-        operators(null),
-        ...keywordsLiterals(null, "division", "control_head"),
+    statement: statement_state(js_regex_allow_rules("regex_allow")),
 
-        // Here, `/` is a regex!
-        regex_literal("regex_pattern_division"),
+    regex_allow: { rules: js_regex_allow_rules(null) },
 
-        // Punctuation. `:` is a separator (object literal property,
-        // type annotation, ternary, label) — not an operator.
-        match(["(", "{", "["], TOKENS.punctuation),
-        match([")", "}", "]"], TOKENS.punctuation, goto("division")),
-        ...member_access_entry("member_access"),
-        match([";", ",", ":"], TOKENS.punctuation),
-
-        // Identifiers
-        on(NAME_START, goto("identifier_probe")),
-      ],
+    line_comment: {
+      rules: [match(LINE_END, TOKENS.comment, leave()), match(LINE_COMMENT_CHAR, TOKENS.comment)],
     },
-
-    line_comment: comment_body_state("\n"),
     tmpl_line_comment: {
       rules: [
-        match("\n", TOKENS.comment, goto("tmpl_block_brace")),
-        match(range([[0, 0xffff]]), TOKENS.comment),
+        match(LINE_END, TOKENS.comment, goto("tmpl_block_brace")),
+        match(LINE_COMMENT_CHAR, TOKENS.comment),
       ],
     },
     block_comment: comment_body_state("*/"),
@@ -834,7 +1005,7 @@ export default define_grammar({
     paren_control_head: control_head_state("paren_group", "paren_value"),
     paren_open: paren_open_state,
     paren_name: paren_name_state,
-    ...regex_literal_states("paren_regex_pattern", "paren_regex_flags", "paren_value", ["\n"]),
+    ...regex_literal_states("paren_regex_pattern", "paren_regex_flags", "paren_value"),
 
     call_operand: call_operand_state("division"),
     call_operand_tmpl: call_operand_state("tmpl_division"),
@@ -844,21 +1015,22 @@ export default define_grammar({
     // -------------------------------------------------------------------------
     // control statement heads
     // -------------------------------------------------------------------------
-    control_head: control_head_state("regex_allow"),
+    // `catch {` has no paren, and a block follows it
+    control_head: control_head_state("statement", "statement"),
+    ...declaration_states,
     // a head inside a head, as in `if (() => { if (a) /re/ })`
     head_control_head: control_head_state("head_statement", "head_division"),
     head_regex_allow: head_regex_allow_state(
-      keywordsLiterals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      keywordsLiterals(null, "head_division", "head_control_head", HEAD_START_WORDS),
       [match(OP_EXPRESSION_START, TOKENS.operator)],
     ),
     head_statement: head_regex_allow_state(
-      keywordsLiterals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      keywordsLiterals(null, "head_division", "head_control_head", HEAD_START_WORDS),
       [match(OP_EXPRESSION_START, TOKENS.operator)],
       HEAD_BLOCK_OPEN,
     ),
-    head_after_of: after_of_state("head_regex_allow"),
     head_division: head_division_state(
-      keywordsLiterals("head_regex_allow", null, "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      keywordsLiterals("head_regex_allow", null, "head_control_head", HEAD_AFTER_VALUE_WORDS),
     ),
     head_paren: head_paren_state,
     head_member_access: member_access("head_division", "head_identifier_probe"),
@@ -953,18 +1125,21 @@ export default define_grammar({
         on("/", goto("division")),
         // Tagged template literal — backtick after identifier (e.g. html`...`)
         TEMPLATE_LITERAL,
-        // Opening brackets after an identifier
-        match(["(", "[", "{"], TOKENS.punctuation, goto("regex_allow")),
+        // Opening brackets after an identifier, division pushes a brace
+        match(["(", "["], TOKENS.punctuation, goto("regex_allow")),
+        on(["{", "}"], goto("division")),
         // Closing brackets after an identifier
-        match([")", "]", "}"], TOKENS.punctuation, goto("division")),
+        match([")", "]"], TOKENS.punctuation, goto("division")),
         // Comma, semicolon, and `:` delimiters — `:` separates property
         // key from value, label name from statement, parameter from
         // type annotation, ternary from alternate.
-        match([",", ";", ":"], TOKENS.punctuation, goto("regex_allow")),
+        TOP_STATEMENT_END,
+        match([",", ":"], TOKENS.punctuation, goto("regex_allow")),
         // Dot accessor — the name after it is never a keyword.
         ...member_access_entry("member_access"),
         // a postfix operator leaves the value standing
         match(POSTFIX_OPERATORS, TOKENS.operator, goto("division")),
+        TOP_ARROW,
         // every other operator goes sideways to regex_allow, / and /= included
         match([...OP_AFTER_VALUE, "/"], TOKENS.operator, goto("regex_allow")),
         // Whitespace after identifier → switch to division context
@@ -978,18 +1153,22 @@ export default define_grammar({
     division: {
       rules: [
         ...js_common,
+        TOP_ARROW,
         ...operators_after_value("regex_allow", null),
-        ...keywordsLiterals("regex_allow", null, "control_head"),
+        ...keywordsLiterals("regex_allow", null, "control_head", undefined, "statement"),
 
         // Opening brackets — after these, `/` is regex
-        match(["(", "{", "["], TOKENS.punctuation, goto("regex_allow")),
+        match(["(", "["], TOKENS.punctuation, goto("regex_allow")),
+        TOP_BRACE_OPEN,
         // Here, `/` is division — `operators(...)` covers `/=`; bare `/` is its own rule
         match("/", TOKENS.operator, goto("regex_allow")),
 
         // Punctuation. `:` separates a key/label/ternary alternate from
         // its value — go back to regex_allow for the right-hand side.
-        match([")", "}", "]"], TOKENS.punctuation),
-        match([";", ",", ":"], TOKENS.punctuation, goto("regex_allow")),
+        match([")", "]"], TOKENS.punctuation),
+        TOP_BRACE_CLOSE,
+        TOP_STATEMENT_END,
+        match([",", ":"], TOKENS.punctuation, goto("regex_allow")),
         ...member_access_entry("member_access"),
 
         // Identifiers
@@ -1170,8 +1349,7 @@ export default define_grammar({
         literal_value("tmpl_block_brace", TMPL_LITERAL_STARTS),
         ...js_tmpl_start_common,
         match(OP_EXPRESSION_START, TOKENS.operator),
-        after_of("tmpl_after_of"),
-        ...keywordsLiterals(null, "tmpl_division", undefined, REGEX_PRECEDING_KEYWORDS),
+        ...keywordsLiterals(null, "tmpl_division", "tmpl_control_head"),
 
         match("}", TOKENS.punctuation, leave()),
         regex_literal("regex_pattern_tmpl"),
@@ -1191,7 +1369,8 @@ export default define_grammar({
     // -------------------------------------------------------------------------
     tmpl_division: { rules: [...tmpl_line_end, ...js_tmpl_division_rules] },
     tmpl_block_brace: tmpl_block_brace_state(js_tmpl_division_rules),
-    tmpl_after_of: after_of_state("tmpl_regex_allow"),
+    // a head in `${…}`, as in `${() => { if (a) /b/ }}`
+    tmpl_control_head: control_head_state("tmpl_regex_allow", "tmpl_division"),
 
     // -------------------------------------------------------------------------
     // identifier_probe_tmpl — tmpl-aware version of identifier_probe

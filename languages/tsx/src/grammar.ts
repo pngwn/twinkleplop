@@ -72,14 +72,16 @@ import {
   KEYWORDS,
   MULTI_LINE_COMMENT,
   OP_ALL,
-  REGEX_PRECEDING_KEYWORDS,
-  REGEX_PRECEDING_KEYWORDS_OUTSIDE_HEAD,
+  HEAD_START_WORDS,
   SINGLE_LINE_COMMENT,
   SPECIAL_VALUES,
-  division_keywords,
+  keyword_routes,
   head_regex_allow_state,
   HEAD_BLOCK_OPEN,
-  after_of,
+  statement_state,
+  DECLARATION_LEAD_KEYWORDS,
+  TOP_BRACE_CLOSE,
+  TOP_STATEMENT_END,
   js_body_common,
   js_common,
   js_tmpl_start_common,
@@ -128,7 +130,9 @@ const TS_KEYWORDS = [
 ];
 
 const ALL_KEYWORDS = [...KEYWORDS, ...TS_KEYWORDS];
-const ALL_DIVISION_KEYWORDS = ALL_KEYWORDS.filter((k) => !REGEX_PRECEDING_KEYWORDS.includes(k));
+
+// words that may lead a declaration, or be names
+const TS_DECLARATION_LEAD_KEYWORDS = [...DECLARATION_LEAD_KEYWORDS, "declare", "abstract"];
 
 // ---------------------------------------------------------------------------
 // operator handling for tsx
@@ -149,19 +153,14 @@ const tsx_operators = (after: string | null) => match(OP_ALL_NO_LT, TOKENS.opera
 
 const tsx_compound_lt = match(OP_LT_COMPOUND, TOKENS.operator);
 
-// head_dest takes the keywords that open a control statement head, left out they go to div_dest.
-// regex_words as in the javascript keywordsLiterals: `of` is a keyword only in a `for` head
+// the javascript keyword_routes over the tsx words
 const tsx_keywords_literals = (
   regex_dest: string | null,
   div_dest: string | null,
   head_dest?: string,
-  regex_words: string[] = REGEX_PRECEDING_KEYWORDS_OUTSIDE_HEAD,
-) => [
-  keyword(regex_words, to(regex_dest)),
-  ...division_keywords(ALL_DIVISION_KEYWORDS, div_dest, head_dest),
-  keyword(BOOLEAN_LITERALS, to(div_dest), TOKENS.boolean),
-  keyword(SPECIAL_VALUES, to(div_dest)),
-];
+  regex_words?: string[],
+  stmt_dest?: string,
+) => keyword_routes(ALL_KEYWORDS, regex_dest, div_dest, head_dest, regex_words, stmt_dest);
 
 // characters that, seen as the first char AFTER `<`, mean `<` is a less-than
 // operator (not the start of jsx). the jsx probe rules are positive-match
@@ -204,6 +203,37 @@ const LT_NON_JSX_CHARS = [
 // grammar
 // ---------------------------------------------------------------------------
 
+// regex_allow (and statement, with the `{` of a block first): the typescript
+// rules with the jsx intercept. stay as in the javascript js_regex_allow_rules
+const tsx_regex_allow_rules = (stay: "regex_allow" | null) => [
+  literal_value("division"),
+  ...js_common,
+
+  // compound `<`-ops (`<=`, `<<`, `<<=`) must match BEFORE the `<`
+  // probe so a two-char `<=` doesn't lex as `<` + probe-fallback.
+  match(OP_LT_COMPOUND, TOKENS.operator, to(stay)),
+
+  // jsx opener probe: bare `<` routes to jsx-or-lt decision.
+  on("<", enter("jsx_or_lt_probe")),
+
+  // remaining operators (bare `<` + compound-<s already removed).
+  tsx_operators(stay),
+  ...tsx_keywords_literals(stay, "division", "control_head", undefined, "statement"),
+
+  match("@", TOKENS.decorator, enter("decorator")),
+  regex_literal("regex_pattern_division"),
+
+  // a `{` here opens an object, so division pushes it
+  on("{", goto("division")),
+  match(["(", "["], TOKENS.punctuation, to(stay)),
+  match([")", "]"], TOKENS.punctuation, goto("division")),
+  TOP_BRACE_CLOSE,
+  TOP_STATEMENT_END,
+  match([",", ".", ":"], TOKENS.punctuation, to(stay)),
+
+  on(NAME_START, goto("identifier_probe")),
+];
+
 export default define_grammar({
   name: "tsx",
 
@@ -213,34 +243,10 @@ export default define_grammar({
     ...ts_grammar.states,
 
     // -------------------------------------------------------------------
-    // regex_allow — initial state; `<` may open jsx here
+    // statement (the initial state) and regex_allow; `<` may open jsx here
     // -------------------------------------------------------------------
-    regex_allow: {
-      rules: [
-        literal_value("division"),
-        ...js_common,
-
-        // compound `<`-ops (`<=`, `<<`, `<<=`) must match BEFORE the `<`
-        // probe so a two-char `<=` doesn't lex as `<` + probe-fallback.
-        tsx_compound_lt,
-
-        // jsx opener probe: bare `<` routes to jsx-or-lt decision.
-        on("<", enter("jsx_or_lt_probe")),
-
-        // remaining operators (bare `<` + compound-<s already removed).
-        tsx_operators(null),
-        ...tsx_keywords_literals(null, "division", "control_head"),
-
-        match("@", TOKENS.decorator, enter("decorator")),
-        regex_literal("regex_pattern_division"),
-
-        match(["(", "{", "["], TOKENS.punctuation),
-        match([")", "}", "]"], TOKENS.punctuation, goto("division")),
-        match([";", ",", ".", ":"], TOKENS.punctuation),
-
-        on(NAME_START, goto("identifier_probe")),
-      ],
-    },
+    statement: statement_state(tsx_regex_allow_rules("regex_allow"), TS_DECLARATION_LEAD_KEYWORDS),
+    regex_allow: { rules: tsx_regex_allow_rules(null) },
 
     // call arguments stay here only at argument start, so a bare `<` may open jsx
     // numbers, strings and groups detour through call_operand so foo(1<n) stays less than
@@ -263,7 +269,7 @@ export default define_grammar({
     // a head reads call arguments here too so the jsx intercept applies,
     // ?. is left to the member access rule the state carries
     head_regex_allow: head_regex_allow_state(
-      tsx_keywords_literals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      tsx_keywords_literals(null, "head_division", "head_control_head", HEAD_START_WORDS),
       [
         tsx_compound_lt,
         on("<", enter("jsx_or_lt_probe")),
@@ -274,7 +280,7 @@ export default define_grammar({
       ],
     ),
     head_statement: head_regex_allow_state(
-      tsx_keywords_literals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      tsx_keywords_literals(null, "head_division", "head_control_head", HEAD_START_WORDS),
       [
         tsx_compound_lt,
         on("<", enter("jsx_or_lt_probe")),
@@ -299,8 +305,7 @@ export default define_grammar({
         on("<", enter("jsx_or_lt_probe")),
 
         match(OP_ALL_NO_LT, TOKENS.operator),
-        after_of("tmpl_after_of"),
-        ...tsx_keywords_literals(null, "tmpl_division", undefined, REGEX_PRECEDING_KEYWORDS),
+        ...tsx_keywords_literals(null, "tmpl_division", "tmpl_control_head"),
 
         match("@", TOKENS.decorator, enter("decorator")),
         match("}", TOKENS.punctuation, leave()),

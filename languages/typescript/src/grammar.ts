@@ -26,35 +26,27 @@
 //   - Mapped type modifiers (-readonly, +readonly, -?, +?) are not specially
 //     handled.
 
-import {
-  ALNUM,
-  LETTER,
-  enter,
-  fallback,
-  goto,
-  keyword,
-  leave,
-  match,
-  on,
-  to,
-} from "@twinkleplop/core";
+import { ALNUM, LETTER, enter, fallback, goto, leave, match, on, to } from "@twinkleplop/core";
 
 import { define_grammar } from "@twinkleplop/core/compile";
 import * as TOKENS from "@twinkleplop/core/tokens";
 
 import {
-  BOOLEAN_LITERALS,
   KEYWORDS,
   OP_EXPRESSION_START,
-  REGEX_PRECEDING_KEYWORDS,
-  REGEX_PRECEDING_KEYWORDS_OUTSIDE_HEAD,
-  SPECIAL_VALUES,
-  division_keywords,
+  HEAD_AFTER_VALUE_WORDS,
+  HEAD_START_WORDS,
+  keyword_routes,
   function_body_state,
   head_division_state,
   head_regex_allow_state,
   HEAD_BLOCK_OPEN,
-  after_of,
+  statement_state,
+  DECLARATION_LEAD_KEYWORDS,
+  TOP_ARROW,
+  TOP_BRACE_CLOSE,
+  TOP_BRACE_OPEN,
+  TOP_STATEMENT_END,
   js_common,
   member_access_entry,
   operators_after_value,
@@ -109,7 +101,9 @@ const TS_KEYWORDS = [
 
 // all TS keywords route to division (none precede regex).
 const ALL_KEYWORDS = [...KEYWORDS, ...TS_KEYWORDS];
-const ALL_DIVISION_KEYWORDS = ALL_KEYWORDS.filter((k) => !REGEX_PRECEDING_KEYWORDS.includes(k));
+
+// words that may lead a declaration, or be names
+const TS_DECLARATION_LEAD_KEYWORDS = [...DECLARATION_LEAD_KEYWORDS, "declare", "abstract"];
 
 // ---------------------------------------------------------------------------
 // parameterized rule factories (extended for TypeScript)
@@ -124,20 +118,14 @@ const ts_operators = (after: string | null) =>
 // it must precede the operator set to win the tie on !
 const non_null_assertion = (div_dest: string | null) => match("!", TOKENS.operator, to(div_dest));
 
-// head_dest takes the keywords that open a control statement head, left out they go to div_dest.
-// regex_words as in the javascript keywordsLiterals: `of` is a keyword only in a `for` head
+// the javascript keyword_routes over the typescript words
 const ts_keywords_literals = (
   regex_dest: string | null,
   div_dest: string | null,
   head_dest?: string,
-  regex_words: string[] = REGEX_PRECEDING_KEYWORDS_OUTSIDE_HEAD,
-) => [
-  keyword(regex_words, to(regex_dest)),
-  ...division_keywords(ALL_DIVISION_KEYWORDS, div_dest, head_dest),
-  keyword(SPECIAL_VALUES, to(div_dest)),
-  // grammar-native booleans (matches JS).
-  keyword(BOOLEAN_LITERALS, to(div_dest), "boolean"),
-];
+  regex_words?: string[],
+  stmt_dest?: string,
+) => keyword_routes(ALL_KEYWORDS, regex_dest, div_dest, head_dest, regex_words, stmt_dest);
 
 // ---------------------------------------------------------------------------
 // grammar
@@ -147,7 +135,7 @@ const ts_tmpl_division_rules = [
   ...js_tmpl_common,
   non_null_assertion(null),
   ...operators_after_value("tmpl_regex_allow", null),
-  ...ts_keywords_literals("tmpl_regex_allow", null, undefined, REGEX_PRECEDING_KEYWORDS),
+  ...ts_keywords_literals("tmpl_regex_allow", null, "tmpl_control_head"),
 
   // decorator: `@` sigil enters a dedicated state that extends the
   // decorator span across the identifier chain (`@foo`, `@foo.bar`,
@@ -164,6 +152,36 @@ const ts_tmpl_division_rules = [
   ...member_access_entry("member_access_tmpl"),
 
   on(NAME_START, goto("identifier_probe_tmpl")),
+];
+
+// stay as in the javascript js_regex_allow_rules
+const ts_regex_allow_rules = (stay: "regex_allow" | null) => [
+  literal_value("division"),
+  ...js_common,
+  ts_operators(stay),
+  ...ts_keywords_literals(stay, "division", "control_head", undefined, "statement"),
+
+  // decorator: `@` sigil enters a dedicated state that extends the
+  // decorator span across the identifier chain (`@foo`, `@foo.bar`,
+  // `@foo.bar.Baz`). single-char emissions coalesce into one span.
+  match("@", TOKENS.decorator, enter("decorator")),
+
+  // regex
+  regex_literal("regex_pattern_division"),
+
+  // punctuation. `:` is a separator (type annotation, ternary,
+  // property key, label) — emitted as punctuation, not operator. A `{`
+  // here opens an object, so division pushes it
+  on("{", goto("division")),
+  match(["(", "["], TOKENS.punctuation, to(stay)),
+  match([")", "]"], TOKENS.punctuation, goto("division")),
+  TOP_BRACE_CLOSE,
+  ...member_access_entry("member_access"),
+  TOP_STATEMENT_END,
+  match([",", ":"], TOKENS.punctuation, to(stay)),
+
+  // identifiers
+  on(NAME_START, goto("identifier_probe")),
 ];
 
 export default define_grammar({
@@ -209,16 +227,16 @@ export default define_grammar({
     // non null ! so casts and assertions read correctly inside a head
     // ---------------------------------------------------------------------
     head_regex_allow: head_regex_allow_state(
-      ts_keywords_literals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      ts_keywords_literals(null, "head_division", "head_control_head", HEAD_START_WORDS),
       [match(OP_EXPRESSION_START, TOKENS.operator)],
     ),
     head_statement: head_regex_allow_state(
-      ts_keywords_literals(null, "head_division", "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      ts_keywords_literals(null, "head_division", "head_control_head", HEAD_START_WORDS),
       [match(OP_EXPRESSION_START, TOKENS.operator)],
       HEAD_BLOCK_OPEN,
     ),
     head_division: head_division_state(
-      ts_keywords_literals("head_regex_allow", null, "head_control_head", REGEX_PRECEDING_KEYWORDS),
+      ts_keywords_literals("head_regex_allow", null, "head_control_head", HEAD_AFTER_VALUE_WORDS),
       [non_null_assertion(null)],
     ),
     head_identifier: {
@@ -226,35 +244,12 @@ export default define_grammar({
     },
 
     // ---------------------------------------------------------------------
-    // regex_allow — initial state; `/` starts a regex here
+    // statement and regex_allow — where a statement or an expression
+    // starts; `/` starts a regex here
     // override: TS keywords + built-in types + decorator
     // ---------------------------------------------------------------------
-    regex_allow: {
-      rules: [
-        literal_value("division"),
-        ...js_common,
-        ts_operators(null),
-        ...ts_keywords_literals(null, "division", "control_head"),
-
-        // decorator: `@` sigil enters a dedicated state that extends the
-        // decorator span across the identifier chain (`@foo`, `@foo.bar`,
-        // `@foo.bar.Baz`). single-char emissions coalesce into one span.
-        match("@", TOKENS.decorator, enter("decorator")),
-
-        // regex
-        regex_literal("regex_pattern_division"),
-
-        // punctuation. `:` is a separator (type annotation, ternary,
-        // property key, label) — emitted as punctuation, not operator.
-        match(["(", "{", "["], TOKENS.punctuation),
-        match([")", "}", "]"], TOKENS.punctuation, goto("division")),
-        ...member_access_entry("member_access"),
-        match([";", ",", ":"], TOKENS.punctuation),
-
-        // identifiers
-        on(NAME_START, goto("identifier_probe")),
-      ],
-    },
+    statement: statement_state(ts_regex_allow_rules("regex_allow"), TS_DECLARATION_LEAD_KEYWORDS),
+    regex_allow: { rules: ts_regex_allow_rules(null) },
 
     // ---------------------------------------------------------------------
     // division — after values or closing brackets; `/` is division
@@ -264,8 +259,9 @@ export default define_grammar({
       rules: [
         ...js_common,
         non_null_assertion(null),
+        TOP_ARROW,
         ...operators_after_value("regex_allow", null),
-        ...ts_keywords_literals("regex_allow", null, "control_head"),
+        ...ts_keywords_literals("regex_allow", null, "control_head", undefined, "statement"),
 
         // decorator: `@` sigil enters a dedicated state that extends the
         // decorator span across the identifier chain (`@foo`, `@foo.bar`,
@@ -273,14 +269,17 @@ export default define_grammar({
         match("@", TOKENS.decorator, enter("decorator")),
 
         // opening brackets — after these, `/` is regex
-        match(["(", "{", "["], TOKENS.punctuation, goto("regex_allow")),
+        match(["(", "["], TOKENS.punctuation, goto("regex_allow")),
+        TOP_BRACE_OPEN,
         // `/` is division
         match("/", TOKENS.operator, goto("regex_allow")),
 
         // punctuation. `:` separates a key/label/ternary alternate from
         // its value or a name from its type annotation.
-        match([")", "}", "]"], TOKENS.punctuation),
-        match([";", ",", ":"], TOKENS.punctuation, goto("regex_allow")),
+        match([")", "]"], TOKENS.punctuation),
+        TOP_BRACE_CLOSE,
+        TOP_STATEMENT_END,
+        match([",", ":"], TOKENS.punctuation, goto("regex_allow")),
         ...member_access_entry("member_access"),
 
         // identifiers
@@ -297,8 +296,7 @@ export default define_grammar({
         literal_value("tmpl_block_brace", TMPL_LITERAL_STARTS),
         ...js_tmpl_start_common,
         match(OP_EXPRESSION_START, TOKENS.operator),
-        after_of("tmpl_after_of"),
-        ...ts_keywords_literals(null, "tmpl_division", undefined, REGEX_PRECEDING_KEYWORDS),
+        ...ts_keywords_literals(null, "tmpl_division", "tmpl_control_head"),
 
         // decorator: `@` sigil enters a dedicated state that extends the
         // decorator span across the identifier chain (`@foo`, `@foo.bar`,
