@@ -336,7 +336,7 @@ export default define_grammar({
     script_close_probe: {
       mode: "probe",
       fallback: "script_close_fail",
-      rules: [on("script>", goto("script_close_emit"))],
+      rules: [on("script>", goto("script_close_emit")), fallback(enter("script_close_fail"))],
     },
 
     script_close_fail: {
@@ -373,7 +373,7 @@ export default define_grammar({
     style_close_probe: {
       mode: "probe",
       fallback: "style_close_fail",
-      rules: [on("style>", goto("style_close_emit"))],
+      rules: [on("style>", goto("style_close_emit")), fallback(enter("style_close_fail"))],
     },
 
     style_close_fail: {
