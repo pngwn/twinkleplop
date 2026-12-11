@@ -59,4 +59,49 @@ describe("bracket finder", () => {
     expect([finder.close_token, finder.close_offset]).toEqual([1, 2]);
     expect(finder.find(1, 0)).toBe(false);
   });
+
+  // one punctuation token holds the whole run, so a finder that charged
+  // its budget by tokens walked it from every bracket and never built the
+  // table
+  it("builds the table once finds in one long token have read twice the input", () => {
+    const input = "(" + "()".repeat(500);
+    const tokens = new Uint32Array([PUNCT, 0, input.length]);
+    const finder = make_bracket_finder(input, tokens, PUNCT);
+    const total = reads(() => {
+      for (let i = 0; i < 10; i++) expect(finder.find(0, 0)).toBe(false);
+    });
+    expect(total).toBeLessThanOrEqual(6 * input.length);
+    expect(reads(() => expect(finder.find(0, 0)).toBe(false))).toBe(0);
+    expect(reads(() => expect(finder.find(0, input.length - 2)).toBe(true))).toBe(0);
+    expect(finder.close_offset).toBe(input.length - 1);
+  });
+
+  it("finds every close in one long token in linear reads", () => {
+    const n = 1000;
+    const input = "(".repeat(n) + ")".repeat(n);
+    const tokens = new Uint32Array([PUNCT, 0, input.length]);
+    const finder = make_bracket_finder(input, tokens, PUNCT);
+    const total = reads(() => {
+      for (let c = 0; c < n; c++) {
+        expect(finder.find(0, c)).toBe(true);
+        expect(finder.close_offset).toBe(2 * n - 1 - c);
+      }
+    });
+    expect(total).toBeLessThanOrEqual(6 * input.length);
+  });
 });
+
+function reads(work: () => void): number {
+  const char_code_at = String.prototype.charCodeAt;
+  let count = 0;
+  String.prototype.charCodeAt = function (index: number) {
+    count++;
+    return char_code_at.call(this, index);
+  };
+  try {
+    work();
+  } finally {
+    String.prototype.charCodeAt = char_code_at;
+  }
+  return count;
+}

@@ -1014,11 +1014,25 @@ describe("JavaScript reclassifier — const binding promotion", () => {
     ["const [a\n"],
     ["{ const a = 1\n"],
     ["foo(const a = 1\n"],
+    ["const a = b\n--c, d = 1\n"],
   ])("pipeline work grows linearly with lines of %j and no `;`", (line) => {
     const run = make_language();
     const [w400, w800, w1600] = [400, 800, 1600].map((n) =>
       pipeline_work(() => run(line.repeat(n))),
     );
+    expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
+  });
+
+  // a run of brackets on one line is one punctuation token, so a walk that
+  // reads it char by char must be paid for by chars, not tokens
+  it.each([
+    ["(((1)))", (n) => "(".repeat(n) + "1" + ")".repeat(n)],
+    ["const a = ((((", (n) => "const a = " + "((".repeat(n) + "\n"],
+    ["const a = ((((1))))", (n) => "const a = " + "((".repeat(n) + "1" + "))".repeat(n) + "\n"],
+    ["const {[({[(", (n) => "const " + "{[(".repeat(n) + "\n"],
+  ])("pipeline work grows linearly with the brackets of %s in one token", (_, make) => {
+    const run = make_language();
+    const [w400, w800, w1600] = [400, 800, 1600].map((n) => pipeline_work(() => run(make(n))));
     expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
   });
 });
