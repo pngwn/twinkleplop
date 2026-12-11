@@ -86,3 +86,35 @@ describe("matched_bracket — Svelte block-brace retag", () => {
     expect(t[t.length - 1]).toEqual({ type: "punctuation", value: "}" });
   });
 });
+
+describe("matched_bracket — openers with no closer after them", () => {
+  const retag = matched_bracket({
+    open_type: "expression",
+    open_text: "{",
+    close_type: "expression",
+    close_text: "}",
+    post_open_required: { type: "punctuation", text_in: ["#", ":", "/", "@"] },
+    retag_open_to: "punctuation",
+    retag_close_to: "punctuation",
+  });
+
+  // counts the token reads of one claim pass over `input`
+  function reads(input: string): number {
+    const raw = tokenize(input, c);
+    let count = 0;
+    const tokens = new Proxy(raw.tokens, {
+      get(target, key) {
+        if (typeof key === "string" && key !== "length") count++;
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    retag.__claim(input, tokens, raw.token_types, { emit() {} } as never);
+    return count;
+  }
+
+  test("work grows linearly with block openers that never close", () => {
+    const [w400, w800, w1600] = [400, 800, 1600].map((n) => reads("{#if a ".repeat(n)));
+    expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
+  });
+});
