@@ -341,14 +341,20 @@ export const regex_literal = (pattern: string) => match("/", TOKENS.regex, goto(
 export const REGEX_FLAGS = ["g", "i", "m", "s", "u", "y", "d"];
 
 // the pattern and flags states of a regex that goes on in `division`. A
-// pattern holds no line break, so an unclosed one ends at the line
-export const regex_literal_states = (pattern: string, flags: string, division: string) => ({
+// pattern holds no line break, so an unclosed one ends at the line, and
+// outside a group it also ends at a `;`
+export const regex_literal_states = (
+  pattern: string,
+  flags: string,
+  division: string,
+  ends: typeof LINE_BREAK = [...LINE_BREAK, ";"],
+) => ({
   [pattern]: {
     rules: [
       match("/", TOKENS.regex, goto(flags)),
       match("\\", TOKENS.regex, enter("regex_escape")),
       match("[", TOKENS.regex, enter("regex_class")),
-      on(LINE_BREAK, goto(division)),
+      on(ends, goto(division)),
       fallback({ token: TOKENS.regex }),
     ],
   },
@@ -1005,7 +1011,7 @@ export default define_grammar({
     paren_control_head: control_head_state("paren_group", "paren_value"),
     paren_open: paren_open_state,
     paren_name: paren_name_state,
-    ...regex_literal_states("paren_regex_pattern", "paren_regex_flags", "paren_value"),
+    ...regex_literal_states("paren_regex_pattern", "paren_regex_flags", "paren_value", LINE_BREAK),
 
     call_operand: call_operand_state("division"),
     call_operand_tmpl: call_operand_state("tmpl_division"),
