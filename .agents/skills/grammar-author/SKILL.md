@@ -77,7 +77,7 @@ Rules within a state are tried top-to-bottom; **first matching rule wins**. Howe
 
 If two patterns are in SEPARATE rules, the first rule's position in the array wins. Put specific patterns (delimiters, closing tags) before broad patterns (fallback, identifier continuations).
 
-**keyword() vs match()**: keyword() adds word-boundary checking — the character after the match must not be `[a-zA-Z0-9_$]`. Always use keyword() for language reserved words. match("return", ...) will match inside "returning"; keyword(["return"]) will not.
+**keyword() vs match()**: keyword() adds word-boundary checking — the character after the match must not continue a name (by default `[a-zA-Z0-9_$]` or a unicode identifier char; a state adds ascii chars with `word_chars: "-"`, e.g. for names that hold dashes). Always use keyword() for language reserved words. match("return", ...) will match inside "returning"; keyword(["return"]) will not.
 
 ### 2.3 The fallback pattern
 

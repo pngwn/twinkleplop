@@ -1,5 +1,6 @@
 import type { Grammar, CompiledGrammar, PatternInfo, GrammarState, GrammarRule } from "./types";
 import { RUN_EMITTING, RUN_TOKENLESS } from "./types";
+import { is_identifier_char } from "./tokenizer";
 import {
   ASCII,
   DIGIT,
@@ -608,16 +609,7 @@ export function compile(grammar: Grammar): CompiledGrammar {
     const extra = processed_grammar.states[name].word_chars;
     if (extra === undefined) continue;
     const table = new Uint8Array(128);
-    for (let code = 0; code < 128; code++) {
-      if (
-        (code >= 97 && code <= 122) ||
-        (code >= 65 && code <= 90) ||
-        (code >= 48 && code <= 57) ||
-        code === 95 ||
-        code === 36
-      )
-        table[code] = 1;
-    }
+    for (let code = 0; code < 128; code++) if (is_identifier_char(code)) table[code] = 1;
     for (const char of extra) {
       const code = char.charCodeAt(0);
       if (char.length !== 1 || code >= 128) {

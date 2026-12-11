@@ -45,8 +45,9 @@ function delimited_length(input: string, pos: number, span: DelimitedMatch): num
   return 0;
 }
 
-// helper function to check if a character is an identifier continuation character
-function is_identifier_char(char_code: number): boolean {
+// the ascii chars that continue a name by default. the compiler seeds each
+// state's word_chars table from it
+export function is_identifier_char(char_code: number): boolean {
   return (
     (char_code >= 97 && char_code <= 122) || // a-z
     (char_code >= 65 && char_code <= 90) || // A-Z

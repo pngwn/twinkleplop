@@ -144,7 +144,7 @@ keyword(["return"], goto("regex_allow"));
 // → { match: ["return"], boundary: true, token: "keyword", state: "regex_allow", exit: true }
 ```
 
-Word-boundary means the character after the match must not be an identifier character (`[a-zA-Z0-9_$]`), so `return` matches but `returning` does not.
+Word-boundary means the character after the match must not continue a name, so `return` matches but `returning` does not. By default a name continues with an ascii letter, digit, `_` or `$`, or a char that continues a unicode identifier. A state can add ascii chars with `word_chars` (see "Word chars" below).
 
 ### `within(start, end, token, opts?)`
 
@@ -225,10 +225,24 @@ states: {
 
 Optional fields on a state:
 
-| Field                              | Meaning                                                                   |
-| ---------------------------------- | ------------------------------------------------------------------------- |
-| `mode: "probe"`                    | Enter probe mode when this state is reached — see "Probe states" below.   |
-| `fallback: "state_name"`           | Target state if probing hits EOF without matching (probe states only).    |
+| Field                    | Meaning                                                                  |
+| ------------------------ | ------------------------------------------------------------------------ |
+| `mode: "probe"`          | Enter probe mode when this state is reached — see "Probe states" below.  |
+| `fallback: "state_name"` | Target state if probing hits EOF without matching (probe states only).   |
+| `word_chars: "-"`        | Extra ascii chars that continue a name for boundary rules in this state. |
+
+### Word chars
+
+A boundary rule (`keyword(...)` or `boundary: true`) does not match when the next char continues a name. The default set is ascii letters, digits, `_` and `$`. A language whose names hold other chars adds them per state:
+
+```js
+value: {
+  word_chars: "-",
+  rules: [keyword(["true", "false"], {}, TOKENS.boolean) /* … */],
+},
+```
+
+Now `true-x` is not read as the keyword `true` followed by `-x`. Only ascii chars are allowed. The setting is per state, so states embedded from another language keep that language's rules.
 
 ### Sharing rules with arrays
 
@@ -304,7 +318,7 @@ Inside a probe state, rules are positive-match only — the probe keeps consumin
 
 - **Maximal munch**: when one pattern is a prefix of another (`>` vs `>>`, `/` vs `/=`), the longer match wins. The compiler sorts patterns in each first-character bucket by descending length.
 - **Contextual ambiguity**: use probe states (above).
-- **Word boundaries**: use `keyword(...)` (or pass `boundary: true` manually) so `return` doesn't match inside `returning`.
+- **Word boundaries**: use `keyword(...)` (or pass `boundary: true` manually) so `return` doesn't match inside `returning`. Set `word_chars` on a state when its names hold chars like `-`.
 
 ---
 
