@@ -974,6 +974,26 @@ describe("JavaScript reclassifier — const binding promotion", () => {
     expect(pick(tokens, "c")).toBe("identifier");
   });
 
+  it.each([
+    ["const { [(() => { const z = 1; return 'k' })()]: a, b } = o", ["a", "b"]],
+    ["const { a = (() => { const z = 1 })(), b } = o", ["a", "b"]],
+    ["const [a = f(() => { const z }), b] = o", ["a", "b"]],
+  ])(
+    "a const inside a computed key or default value of %j does not end the pattern",
+    (input, names) => {
+      const tokens = tokens_of(input);
+      for (const name of names) expect(pick(tokens, name)).toBe("constant");
+    },
+  );
+
+  it("a declaration without a `;` ends at `++` or `--` on the next line", () => {
+    for (const op of ["++", "--"]) {
+      const tokens = tokens_of(`const a = b\n${op}c, d = 1`);
+      expect(pick(tokens, "a")).toBe("constant");
+      expect(pick(tokens, "d")).toBe("identifier");
+    }
+  });
+
   it("a declaration without a `;` runs on over a line break inside its value", () => {
     const tokens = tokens_of("const a = b\n  + c, d = 2");
     expect(pick(tokens, "d")).toBe("constant");

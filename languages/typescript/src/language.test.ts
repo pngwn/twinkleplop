@@ -216,6 +216,7 @@ describe("typescript const declarations", () => {
     ["<const T,>(x: T) => x", ["T"]],
     ["function f<A, const T>(x: T) {}", ["T"]],
     ["const a = x as const\nfoo = 1, bar = 2\n<const T,>(x: T) => x", ["foo", "bar", "T"]],
+    ["const a = x!\nfoo = 1, bar = 2", ["foo", "bar"]],
   ])("names after a const that declares nothing in %j are not constants", (input, names) => {
     for (const name of names) expect(type_of(input, name)).not.toBe("constant");
   });
