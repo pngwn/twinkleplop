@@ -62,3 +62,89 @@ describe("an escape takes a whole astral char", () => {
     },
   );
 });
+
+describe("an escape in a selector name is a string_escape inside the name", () => {
+  const pairs = (input: string) => get_tokens(input).map((t) => [t.type, t.match]);
+  const braces = [
+    ["punctuation", "{"],
+    ["punctuation", "}"],
+  ];
+
+  it.each([
+    [
+      ".a\\😀 { }",
+      [
+        ["selector_class", ".a"],
+        ["string_escape", "\\😀"],
+      ],
+    ],
+    [
+      ".a\\x { }",
+      [
+        ["selector_class", ".a"],
+        ["string_escape", "\\x"],
+      ],
+    ],
+    [
+      ".sm\\:p-4 { }",
+      [
+        ["selector_class", ".sm"],
+        ["string_escape", "\\:"],
+        ["selector_class", "p-4"],
+      ],
+    ],
+    [
+      ".\\31 23 { }",
+      [
+        ["selector_class", "."],
+        ["string_escape", "\\31 "],
+        ["selector_class", "23"],
+      ],
+    ],
+    [
+      "#a\\:b { }",
+      [
+        ["selector_id", "#a"],
+        ["string_escape", "\\:"],
+        ["selector_id", "b"],
+      ],
+    ],
+    [
+      "a\\:b { }",
+      [
+        ["selector", "a"],
+        ["string_escape", "\\:"],
+        ["selector", "b"],
+      ],
+    ],
+  ])("%j", (input, name) => {
+    expect(pairs(input)).toEqual([...name, ...braces]);
+  });
+
+  it.each([
+    [
+      "a { .b\\:c { } }",
+      [
+        ["selector_class", ".b"],
+        ["string_escape", "\\:"],
+        ["selector_class", "c"],
+      ],
+    ],
+    [
+      "a { b\\:c { } }",
+      [
+        ["selector", "b"],
+        ["string_escape", "\\:"],
+        ["selector", "c"],
+      ],
+    ],
+  ])("nested: %j", (input, name) => {
+    expect(pairs(input)).toEqual([
+      ["selector", "a"],
+      ["punctuation", "{"],
+      ...name,
+      ...braces,
+      ["punctuation", "}"],
+    ]);
+  });
+});

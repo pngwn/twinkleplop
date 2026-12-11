@@ -79,3 +79,19 @@ describe("stack balance", () => {
     ]);
   });
 });
+
+describe("an escape takes a whole astral char", () => {
+  it.each([["SELECT '\\😀'"], ["SELECT E'\\😀'"]])(
+    "an escaped astral char in %j is one escape, not split between its halves",
+    (input) => {
+      const escapes = get_tokens(input).filter((t) => t.type === "string_escape");
+      expect(escapes.map((t) => input.slice(t.start, t.end))).toEqual(["\\😀"]);
+    },
+  );
+
+  it("a lone high half after a backslash is still taken alone", () => {
+    const input = "SELECT '\\\ud83dx'";
+    const escapes = get_tokens(input).filter((t) => t.type === "string_escape");
+    expect(escapes.map((t) => input.slice(t.start, t.end))).toEqual(["\\\ud83d"]);
+  });
+});
