@@ -1752,3 +1752,88 @@ describe("words get the kind a parser gives them", () => {
     expect(word("{ type A = string }", "A")).toBe("type");
   });
 });
+
+describe("TypeScript a slash read as division, a brace or a group after it", () => {
+  const read = (src: string) => {
+    const result = language(src);
+    const out: { type: string; value: string }[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      const value = src.slice(result.tokens[i + 1], result.tokens[i + 2]);
+      out.push({ type: result.token_types[result.tokens[i]], value });
+    }
+    return out;
+  };
+  const regexes = (src: string) =>
+    read(src)
+      .filter((t) => t.type === "regex")
+      .map((t) => t.value);
+  const last_kind = (src: string, word: string) =>
+    read(src)
+      .filter((t) => t.value === word)
+      .at(-1)?.type;
+  const check = (cases: [string, string[]][]) =>
+    expect(cases.map(([src]) => [src, regexes(src)])).toEqual(cases);
+  // the text between tokens that is not white space
+  const untokenized = (src: string) => {
+    const result = language(src);
+    const gaps: string[] = [];
+    let last = 0;
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      const gap = src.slice(last, result.tokens[i + 1]);
+      if (gap.trim()) gaps.push(gap);
+      last = result.tokens[i + 2];
+    }
+    if (src.slice(last).trim()) gaps.push(src.slice(last));
+    return gaps;
+  };
+
+  it("a } right after a dividing slash closes no brace, so the slash after it divides", () => {
+    const inputs = [
+      "x = () => { if (/;/.test((a))) f(b); }\n/}/.test(s);",
+      "for (const a of b) switch (/;/) { default: f(); } // c\n/}/.test(s);",
+      "while (a) switch ((async (b) => { class C {}\n/}/.test(s); })) {}",
+      "x = `${() => { switch (a) { case 1: try {} catch {} /* c */ /}/.test(s); } }}`;",
+    ];
+    expect(inputs.map((src) => last_kind(src, "test"))).toEqual(inputs.map(() => "function"));
+  });
+
+  it("the tail of a regex cut at its semicolon closes the brace after it", () => {
+    check([
+      ["if (a) { x = /a;b/}\n/c/.test(s);", ["/a", "/c/"]],
+      ["if (f({ k: /a;b/})) /c/.test(s);", ["/a", "/c/"]],
+    ]);
+  });
+
+  it("a } a call in a head never opened leaves no char without a token", () => {
+    expect(untokenized("switch (t(}/x/.test(s))")).toEqual([]);
+    expect(untokenized("if (f(a}) / 2) b;")).toEqual([]);
+  });
+
+  it("a regex right after the open paren of a group or a call in a head runs past a semicolon", () => {
+    check([
+      ["if (f((/;/))) /x/.test(s);", ["/;/", "/x/"]],
+      ["if (f(/a;b/, c)) /x/.test(s);", ["/a;b/", "/x/"]],
+      ["switch ([f((/;/))]) {}", ["/;/"]],
+      ["x = `${() => { while (f((/;/))) /x/.test(s); }}`;", ["/;/", "/x/"]],
+    ]);
+  });
+
+  it("a brace where an expression starts in a template hole is an object, so a slash after it divides", () => {
+    check([
+      ["x = `${{} / 2}`;\n/y/.test(s);", ["/y/"]],
+      ["x = `${a + {} / 2}`;", []],
+      ["x = `${f(a, {} / 2)}`;", []],
+      ["x = `${[{} / 2]}`;", []],
+      ["x = `${() => { if (a) {} /b/.test(s) }}`;", ["/b/"]],
+      ["x = `${() => { l: {} /b/.test(s) }}`;", ["/b/"]],
+    ]);
+  });
+  it("a method in the object type a function declaration returns is a function", () => {
+    const input =
+      "declare function f(c: C): {\n  get(): T;\n  release(node: T): void;\n};\nfunction g(): { start(): any } {}";
+    expect([last_kind(input, "release"), last_kind(input, "start")]).toEqual([
+      "function",
+      "function",
+    ]);
+  });
+});
