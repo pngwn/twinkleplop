@@ -32,8 +32,8 @@ export {
 } from "./reclassifier";
 export { debug_enabled, set_debug_warnings, warn_once } from "./debug";
 export type { DebugIssue } from "./debug";
-export { make_token_view, make_scope_stack } from "./scan";
-export type { TokenView, Scope, ScopeStack, Bracket } from "./scan";
+export { make_token_view, make_scope_stack, bracket_closes, bracket_at } from "./scan";
+export type { TokenView, Scope, ScopeStack, Bracket, BracketCloses } from "./scan";
 export { frame_track } from "./frame_track";
 export { merge_adjacent } from "./merge_adjacent";
 export { matched_bracket } from "./matched_bracket";

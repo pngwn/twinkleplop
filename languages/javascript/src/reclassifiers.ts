@@ -20,6 +20,8 @@ import {
   any_of,
   as_claim_producer,
   balanced_parens,
+  bracket_at,
+  bracket_closes,
   capture,
   create_language,
   embed_interleaved,
@@ -40,6 +42,7 @@ import {
 import { compile } from "@twinkleplop/core/compile";
 import type {
   BraceKindScan,
+  BracketCloses,
   ClaimFn,
   ClaimingReclassifier,
   FrameSpec,
@@ -1045,6 +1048,76 @@ function module_star_after(
 // claimed from a constant pass so the star gates with constant fidelity
 const MODULE_STAR_PREC = precedence_for("constant");
 
+/**
+ * does the `const` at i declare bindings? `as const` and a `<const T>` type
+ * parameter use the keyword but declare nothing
+ * @example const a = 1
+ * @example x as const
+ * @example <A, const T>(x: T) => x
+ */
+function declares_bindings(view: TokenView, i: number, keyword_id: number): boolean {
+  const p = view.prev_non_trivia(i - 1);
+  if (p < 0) return true;
+  const text = view.text_of(p);
+  if (view.kind_of(p) === keyword_id) return text !== "as";
+  const last = text[text.length - 1];
+  return last !== "<" && last !== ",";
+}
+
+// keywords that continue an expression from the line before
+const BINARY_KEYWORDS: ReadonlySet<string> = new Set(["in", "of", "instanceof", "as", "satisfies"]);
+
+// keywords that end an expression
+const VALUE_KEYWORDS: ReadonlySet<string> = new Set([
+  "this",
+  "super",
+  "null",
+  "undefined",
+  "true",
+  "false",
+  "const",
+]);
+
+/**
+ * does a semicolon go in before token k (automatic semicolon insertion)?
+ * true when a line break parts k from an expression that has ended and k
+ * starts a new statement
+ * @example const a = 1\nlet b = 2
+ * @example const a = x as const\nfoo = 1
+ */
+function statement_ends_before(
+  view: TokenView,
+  k: number,
+  identifier_id: number,
+  keyword_id: number,
+  operator_id: number,
+  punctuation_id: number,
+): boolean {
+  const kind = view.kind_of(k);
+  if (kind === keyword_id) {
+    if (BINARY_KEYWORDS.has(view.text_of(k))) return false;
+  } else if (kind !== identifier_id) {
+    return false;
+  }
+  const p = view.prev_non_trivia(k - 1);
+  if (p < 0) return false;
+  const p_kind = view.kind_of(p);
+  if (p_kind === operator_id) return false;
+  const p_text = view.text_of(p);
+  if (p_kind === keyword_id && !VALUE_KEYWORDS.has(p_text)) return false;
+  if (p_kind === punctuation_id) {
+    const last = p_text[p_text.length - 1];
+    if (last !== ")" && last !== "]" && last !== "}") return false;
+  }
+  const input = view.input;
+  const end = view.tokens[k * 3 + 1];
+  for (let c = view.tokens[p * 3 + 2]; c < end; c++) {
+    const ch = input.charCodeAt(c);
+    if (ch === 0x0a || ch === 0x0d || ch === 0x2028 || ch === 0x2029) return true;
+  }
+  return false;
+}
+
 const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink) => {
   const identifier_id = token_types.indexOf("identifier");
   const keyword_id = token_types.indexOf("keyword");
@@ -1061,6 +1134,8 @@ const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink)
 
   const view = make_token_view(input, tokens, token_types);
   const n = view.count;
+  // built on the first bracket a value opens
+  let closes: BracketCloses | null = null;
 
   for (let i = 0; i < n; i++) {
     if (view.is_trivia(i)) continue;
@@ -1071,7 +1146,7 @@ const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink)
       if (star >= 0) sink.emit(star, constant_id, MODULE_STAR_PREC);
       continue;
     }
-    if (kw !== "const") continue;
+    if (kw !== "const" || !declares_bindings(view, i, keyword_id)) continue;
 
     // bracket depth of destructuring patterns; depth 0 is the top of the
     // binding list. the parallel is_object_pattern stack records whether
@@ -1095,14 +1170,46 @@ const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink)
 
     let k = view.next_non_trivia(i + 1);
     if (k < 0) continue;
+    // char of token k to start from: past the closer a skipped group ends at
+    let from = 0;
     for (; k < n; k++) {
       if (view.is_trivia(k)) continue;
       const kind = view.kind_of(k);
       const text = view.text_of(k);
+      const start = from;
+      from = 0;
+
+      if (
+        skipping_rhs &&
+        depth === 0 &&
+        start === 0 &&
+        statement_ends_before(view, k, identifier_id, keyword_id, operator_id, punctuation_id)
+      ) {
+        break;
+      }
 
       if (kind === punctuation_id) {
-        for (let c = 0; c < text.length; c++) {
+        for (let c = start; c < text.length; c++) {
           const ch = text[c];
+          if (skipping_rhs && (ch === "{" || ch === "[" || ch === "(")) {
+            // a value's brackets hold no binding of this declaration, and
+            // walking them from every const would cost quadratic work
+            closes ??= bracket_closes(input, tokens, punctuation_id);
+            const b = bracket_at(closes, input, tokens, k, c);
+            const close_k = closes.close_token[b];
+            if (close_k < 0) {
+              k = n;
+              break;
+            }
+            at_binding_start = false;
+            if (close_k === k) {
+              c = closes.close_offset[b];
+              continue;
+            }
+            from = closes.close_offset[b] + 1;
+            k = close_k - 1;
+            break;
+          }
           if (ch === "{") {
             depth++;
             is_object_pattern.push(true);
@@ -1195,15 +1302,14 @@ const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink)
           k = n;
           break;
         }
-        // the outer loop starts a fresh scan at every `const` keyword (`as
-        // const` and `<const T>` included), and that scan promotes all this
-        // one would from here on, so this one can stop. this test must stay
-        // the outer loop's scan-start test: narrow that one alone and
-        // `const a = [1] as const, b = 2` loses `b` (typescript
-        // language.test.ts pins it). without a `;` this scan would otherwise
-        // run on to the end of the input from every `const`.
-        if (text === "const" && depth === 0) {
-          k = n;
+        // the outer loop starts a fresh scan at this const, which promotes
+        // all this one would from here on, so this one can stop. this test
+        // must stay the outer loop's scan-start test: narrow that one alone
+        // and `const a = [1] as const, b = 2` loses `b`, or `const f = <const
+        // T,>(x: T) => x, b = 2` (typescript language.test.ts pins both).
+        // without a `;` this scan would otherwise run on to the end of the
+        // input from every `const`.
+        if (text === "const" && declares_bindings(view, k, keyword_id)) {
           break;
         }
         at_binding_start = false;

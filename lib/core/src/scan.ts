@@ -117,6 +117,95 @@ export class TokenView {
   }
 }
 
+// ---------------------------------------------------------------------------
+// bracket closes
+// ---------------------------------------------------------------------------
+
+/**
+ * where each bracket closes, found in one pass so a scan can step over a
+ * bracketed group instead of walking it. every bracket char (`(`, `[`, `{`
+ * and their closers) in a token of the punctuation type counts toward one
+ * depth, so `(` closes at `]` as readily as at `)`. brackets are numbered
+ * in input order.
+ */
+export interface BracketCloses {
+  /** number of the first bracket in token i (length = token count + 1) */
+  first: Int32Array;
+  /** token index of bracket b's closer, or -1 when b is a closer or never closes */
+  close_token: Int32Array;
+  /** char offset of bracket b's closer within its token */
+  close_offset: Int32Array;
+}
+
+function is_open_bracket(ch: number): boolean {
+  return ch === 0x28 || ch === 0x5b || ch === 0x7b;
+}
+
+function is_close_bracket(ch: number): boolean {
+  return ch === 0x29 || ch === 0x5d || ch === 0x7d;
+}
+
+export function bracket_closes(
+  input: string,
+  tokens: Uint32Array,
+  punct_id: number,
+): BracketCloses {
+  const count = tokens.length / 3;
+  const first = new Int32Array(count + 1);
+  let total = 0;
+  for (let k = 0; k < count; k++) {
+    first[k] = total;
+    if (tokens[k * 3] !== punct_id) continue;
+    const e = tokens[k * 3 + 2];
+    for (let p = tokens[k * 3 + 1]; p < e; p++) {
+      const ch = input.charCodeAt(p);
+      if (is_open_bracket(ch) || is_close_bracket(ch)) total++;
+    }
+  }
+  first[count] = total;
+  const close_token = new Int32Array(total).fill(-1);
+  const close_offset = new Int32Array(total);
+  const open = new Int32Array(total);
+  let depth = 0;
+  for (let k = 0; k < count; k++) {
+    if (tokens[k * 3] !== punct_id) continue;
+    const s = tokens[k * 3 + 1];
+    const e = tokens[k * 3 + 2];
+    let b = first[k];
+    for (let p = s; p < e; p++) {
+      const ch = input.charCodeAt(p);
+      if (is_open_bracket(ch)) {
+        open[depth++] = b++;
+      } else if (is_close_bracket(ch)) {
+        if (depth > 0) {
+          const o = open[--depth];
+          close_token[o] = k;
+          close_offset[o] = p - s;
+        }
+        b++;
+      }
+    }
+  }
+  return { first, close_token, close_offset };
+}
+
+/** number of the bracket at char `offset` of token `idx` */
+export function bracket_at(
+  closes: BracketCloses,
+  input: string,
+  tokens: Uint32Array,
+  idx: number,
+  offset: number,
+): number {
+  let b = closes.first[idx];
+  const s = tokens[idx * 3 + 1];
+  for (let p = s; p < s + offset; p++) {
+    const ch = input.charCodeAt(p);
+    if (is_open_bracket(ch) || is_close_bracket(ch)) b++;
+  }
+  return b;
+}
+
 export function make_token_view(
   input: string,
   tokens: Uint32Array,
