@@ -3,6 +3,7 @@ import {
   DIGIT,
   HEX,
   LETTER,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -14,6 +15,8 @@ import {
 } from "@twinkleplop/core";
 import type { GrammarRule, GrammarState } from "@twinkleplop/core";
 import * as T from "@twinkleplop/core/tokens";
+
+const ASTRAL = astral_escape(T.string_escape);
 
 const NON_ASCII = range([[0x80, 0xffff]]);
 const START = ["_", "$", LETTER, NON_ASCII];
@@ -242,9 +245,11 @@ export function shared_states(words: string[], cpp = false): Record<string, Gram
         match("U", T.string_escape, goto("escape_u8")),
         match(range([["0", "7"]]), T.string_escape, goto("escape_o2")),
         match("\r\n", T.string_escape, leave()),
+        ASTRAL.rule,
         fallback({ token: T.string_escape, ...leave() }),
       ],
     },
+    ...ASTRAL.states,
     escape_hex: { rules: [match(HEX, T.string_escape), fallback(leave())] },
     ...Object.fromEntries(
       Array.from({ length: 8 }, (_, i) => [

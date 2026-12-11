@@ -13,7 +13,18 @@
 //   - Leading zeros on numbers (e.g. 007) are tokenized without error,
 //     even though they are invalid JSON. A tokenizer is not a validator.
 
-import { DIGIT, HEX, enter, fallback, goto, keyword, leave, match, on } from "@twinkleplop/core";
+import {
+  DIGIT,
+  HEX,
+  astral_escape,
+  enter,
+  fallback,
+  goto,
+  keyword,
+  leave,
+  match,
+  on,
+} from "@twinkleplop/core";
 
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
@@ -24,6 +35,8 @@ import { define_grammar } from "@twinkleplop/core/compile";
 // JSON allows whitespace between any two tokens.
 // ---------------------------------------------------------------------------
 const WHITESPACE = on([" ", "\t", "\n", "\r"]);
+
+const ASTRAL = astral_escape(TOKENS.string_escape);
 
 export default define_grammar({
   name: "json",
@@ -170,9 +183,12 @@ export default define_grammar({
     string_escape_start: {
       rules: [
         match("u", TOKENS.string_escape, goto("esc_u4_d1")),
+        ASTRAL.rule,
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },
+
+    ...ASTRAL.states,
 
     // \uNNNN — exactly 4 hex digits. fallback(leave()) unwinds on a
     // shorter sequence without consuming so the parent body re-processes

@@ -2,10 +2,23 @@
 // invalid input follows the microsoft jsonc parser scanner since the spec leaves it open
 // every enter must pop on every path, the 256 slot stack corrupts on leaked frames
 
-import { DIGIT, HEX, enter, fallback, goto, keyword, leave, match, on } from "@twinkleplop/core";
+import {
+  DIGIT,
+  HEX,
+  astral_escape,
+  enter,
+  fallback,
+  goto,
+  keyword,
+  leave,
+  match,
+  on,
+} from "@twinkleplop/core";
 
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
+
+const ASTRAL = astral_escape(TOKENS.string_escape);
 
 const WHITESPACE = [" ", "\t", "\n", "\r"];
 
@@ -51,10 +64,13 @@ export default define_grammar({
       rules: [
         match("u", TOKENS.string_escape, goto("esc_u4_d1")),
         match("\r", TOKENS.string_escape, goto("esc_cr")),
+        ASTRAL.rule,
         // this escapes a line break too, so the string carries on
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },
+
+    ...ASTRAL.states,
 
     // take the lf of a crlf so crlf and lf files tokenize alike
     esc_cr: {

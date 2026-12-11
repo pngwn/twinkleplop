@@ -7,6 +7,7 @@ import {
   LETTER,
   HEX,
   DIGIT,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -46,6 +47,11 @@ const CSS_VARIABLE = match("--", TOKENS.css_variable, enter("css_custom_property
 const ATTRIBUTE_OPERATORS = match(["~=", "|=", "^=", "$=", "*=", "="], TOKENS.operator);
 const COMBINATORS = match([">", "+", "~"], TOKENS.operator);
 
+const ASTRAL = astral_escape(TOKENS.string_escape);
+// an escape in a string or a name (css-syntax-3 §4.3.7) takes the same sub-machine
+const ESCAPE = match("\\", TOKENS.string_escape, enter("esc_start"));
+// css-syntax-3 §4.2: any non-ASCII char is a name char, as a letter is
+const NON_ASCII = range([[0x80, 0xffff]]);
 // ---------------------------------------------------------------------------
 // Runs inside a block
 //
@@ -286,8 +292,16 @@ export default define_grammar({
         match(DIGIT, TOKENS.number, enter("number")),
 
         // Element selectors
-        match(LETTER, TOKENS.selector, enter("identifier")),
+        match([LETTER, NON_ASCII], TOKENS.selector, enter("identifier")),
+        on("\\", enter("leading_escape")),
       ],
+    },
+
+    // a name that starts with an escape: `identifier` reads it from the `\`
+    leading_escape: {
+      mode: "probe",
+      fallback: "identifier",
+      rules: [on("\\", enter("identifier"))],
     },
 
     // Inside a declaration block — properties and nested selectors
@@ -322,7 +336,7 @@ export default define_grammar({
         // property or a nested selector (`.b:hover {`, `:hover {`).
         // Use probe state to disambiguate.
         on("-", enter("probe_identifier")),
-        on([LETTER, ".", "#"], enter("probe_identifier")),
+        on([LETTER, NON_ASCII, "\\", ".", "#"], enter("probe_identifier")),
         on(":", enter("probe_colon")),
       ],
     },
@@ -493,8 +507,9 @@ export default define_grammar({
     // Property state (after probe determines it's a property)
     property: {
       rules: [
-        match(ALNUM, TOKENS.property),
+        match([ALNUM, NON_ASCII], TOKENS.property),
         match(["-", "_"], TOKENS.property),
+        ESCAPE,
         match(":", TOKENS.punctuation, enter("value")),
         fallback(leave()),
       ],
@@ -503,8 +518,9 @@ export default define_grammar({
     // Selector state (after probe determines it's a selector)
     selector: {
       rules: [
-        match(ALNUM, TOKENS.selector),
+        match([ALNUM, NON_ASCII], TOKENS.selector),
         match(["-", "_"], TOKENS.selector),
+        ESCAPE,
         // Handle pseudo-class
         match(":", TOKENS.selector_pseudo, enter("pseudo")),
         match("{", TOKENS.punctuation, enter("declaration")),
@@ -515,8 +531,9 @@ export default define_grammar({
     // ID selector
     id_selector: {
       rules: [
-        match(ALNUM, TOKENS.selector_id),
+        match([ALNUM, NON_ASCII], TOKENS.selector_id),
         match(["-", "_"], TOKENS.selector_id),
+        ESCAPE,
         fallback(leave()),
       ],
     },
@@ -524,8 +541,9 @@ export default define_grammar({
     // Class selector
     class_selector: {
       rules: [
-        match(ALNUM, TOKENS.selector_class),
+        match([ALNUM, NON_ASCII], TOKENS.selector_class),
         match(["-", "_"], TOKENS.selector_class),
+        ESCAPE,
         fallback(leave()),
       ],
     },
@@ -687,7 +705,12 @@ export default define_grammar({
 
     // General identifier state
     identifier: {
-      rules: [match(ALNUM, TOKENS.selector), match(["-", "_"], TOKENS.selector), fallback(leave())],
+      rules: [
+        match([ALNUM, NON_ASCII], TOKENS.selector),
+        match(["-", "_"], TOKENS.selector),
+        ESCAPE,
+        fallback(leave()),
+      ],
     },
 
     // Negative number or identifier starting with dash
@@ -706,19 +729,11 @@ export default define_grammar({
     // `string_double` and `string_single` is the terminator quote.
     // -----------------------------------------------------------------
     string_double: {
-      rules: [
-        match("\\", TOKENS.string_escape, enter("esc_start")),
-        match('"', TOKENS.string, leave()),
-        fallback({ token: TOKENS.string }),
-      ],
+      rules: [ESCAPE, match('"', TOKENS.string, leave()), fallback({ token: TOKENS.string })],
     },
 
     string_single: {
-      rules: [
-        match("\\", TOKENS.string_escape, enter("esc_start")),
-        match("'", TOKENS.string, leave()),
-        fallback({ token: TOKENS.string }),
-      ],
+      rules: [ESCAPE, match("'", TOKENS.string, leave()), fallback({ token: TOKENS.string })],
     },
 
     // -----------------------------------------------------------------
@@ -736,9 +751,12 @@ export default define_grammar({
     esc_start: {
       rules: [
         match(HEX, TOKENS.string_escape, goto("esc_hex_d2")),
+        ASTRAL.rule,
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },
+
+    ...ASTRAL.states,
 
     // Each hex_dN state: accept one more hex digit (up to 6 total), a
     // single trailing whitespace, or unwind without consuming.

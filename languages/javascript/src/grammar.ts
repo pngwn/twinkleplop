@@ -8,6 +8,7 @@ import {
   DIGIT,
   HEX,
   LETTER,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -541,6 +542,8 @@ export const head_identifier_state = {
 // Grammar
 // ---------------------------------------------------------------------------
 
+const ASTRAL = astral_escape(TOKENS.string_escape);
+
 /**
  * @type {import("@twinkleplop/core").Grammar}
  */
@@ -872,8 +875,10 @@ export default define_grammar({
     // consuming, so the parent body re-processes the char normally.
     // -------------------------------------------------------------------------
     esc_simple: {
-      rules: [fallback({ token: TOKENS.string_escape, exit: true })],
+      rules: [ASTRAL.rule, fallback({ token: TOKENS.string_escape, exit: true })],
     },
+
+    ...ASTRAL.states,
 
     esc_hex_d1: {
       rules: [match(HEX, TOKENS.string_escape, goto("esc_hex_d2")), fallback(leave())],

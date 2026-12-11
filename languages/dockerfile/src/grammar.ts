@@ -11,6 +11,7 @@ import {
   ALNUM,
   DIGIT,
   LETTER,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -71,6 +72,7 @@ const CMD = cases("cmd");
 const NONE = cases("none");
 const DIRECTIVES = ["syntax", "check"].flatMap(cases);
 const ESCAPE = cases("escape");
+const ASTRAL = astral_escape(TOKENS.string);
 
 // the escape setting persists across instructions without keeping stack frames
 const mode = (prefix: string, escape: string): Record<string, GrammarState> => {
@@ -288,7 +290,9 @@ const mode = (prefix: string, escape: string): Record<string, GrammarState> => {
       rules: [match([escape + escape, escape], TOKENS.string, leave())],
     },
     [s("escape_emit")]: { rules: [match(escape, TOKENS.string, goto(s("escape_char")))] },
-    [s("escape_char")]: { rules: [pop_line, fallback({ token: TOKENS.string, ...leave() })] },
+    [s("escape_char")]: {
+      rules: [pop_line, ASTRAL.rule, fallback({ token: TOKENS.string, ...leave() })],
+    },
     [s("continuation_emit")]: {
       rules: [match(escape, TOKENS.operator, goto(s("continuation_tail")))],
     },
@@ -367,5 +371,5 @@ const mode = (prefix: string, escape: string): Record<string, GrammarState> => {
 
 export default define_grammar({
   name: "dockerfile",
-  states: { ...mode("slash", "\\"), ...mode("tick", "`") },
+  states: { ...mode("slash", "\\"), ...mode("tick", "`"), ...ASTRAL.states },
 });

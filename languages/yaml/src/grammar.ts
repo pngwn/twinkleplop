@@ -40,6 +40,7 @@ import {
   DIGIT,
   HEX,
   LETTER,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -105,6 +106,8 @@ const tag_chars = [
 
 // shared comment rule; comments run from `#` to end of line
 const COMMENT = { ...within("#", "\n", TOKENS.comment, { multiline: false }), seal: true };
+
+const ASTRAL = astral_escape(TOKENS.string_escape);
 
 // shared quoted strings. yaml `"..."` supports a rich set of \-escapes
 // (short forms, `\xNN`, `\uNNNN`, `\UNNNNNNNN`, `\<LF>` line-continuation);
@@ -493,8 +496,10 @@ export default define_grammar({
     // without consuming so the parent body re-processes the non-hex
     // char normally.
     esc_simple: {
-      rules: [fallback({ token: TOKENS.string_escape, exit: true })],
+      rules: [ASTRAL.rule, fallback({ token: TOKENS.string_escape, exit: true })],
     },
+
+    ...ASTRAL.states,
 
     esc_hex_d1: {
       rules: [match(HEX, TOKENS.string_escape, goto("esc_hex_d2")), fallback(leave())],

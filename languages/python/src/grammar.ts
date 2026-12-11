@@ -71,6 +71,7 @@ import {
   LETTER,
   LOWER,
   UPPER,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -337,6 +338,8 @@ const identifier_entry = match(
 // grammar
 // ---------------------------------------------------------------------------
 
+const ASTRAL = astral_escape(TOKENS.string_escape);
+
 export default define_grammar({
   name: "python",
 
@@ -564,9 +567,12 @@ export default define_grammar({
         match("U", TOKENS.string_escape, goto("esc_u8_d1")),
         match("N", TOKENS.string_escape, goto("esc_named_open")),
         match(range([["0", "7"]]), TOKENS.string_escape, goto("esc_oct_d2")),
+        ASTRAL.rule,
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },
+
+    ...ASTRAL.states,
 
     // \xNN — hex byte escape, up to 2 hex digits.
     esc_hex_d1: {

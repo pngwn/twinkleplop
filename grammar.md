@@ -127,6 +127,8 @@ LETTER; // [["a","z"], ["A","Z"]]
 DIGIT; // [["0","9"]]
 ALNUM; // [["a","z"], ["A","Z"], ["0","9"]]
 HEX; // [["0","9"], ["a","f"], ["A","F"]]
+HIGH_SURROGATE; // [[0xd800, 0xdbff]], the first half of an astral char
+LOW_SURROGATE; // [[0xdc00, 0xdfff]], the second half
 ```
 
 ### `keyword(words, transition?, token?)`
@@ -173,6 +175,19 @@ fallback(goto("division")); // sideways transition (doesn't consume the char)
 ```
 
 `any: true` combined with a sideways transition (`state + exit: true`) does **not** consume the character — it re-processes it in the destination state. Use this to retry the current character in a different state.
+
+---
+
+### `astral_escape(token, state?)`
+
+An escape that takes any one char should take an astral char (an emoji, many CJK chars) whole: both of its UTF-16 halves. `astral_escape` returns the rule for that and the state it goes to, so every grammar does it the same way. A lone high half is still taken alone.
+
+```js
+const ASTRAL = astral_escape(TOKENS.string_escape); // state defaults to "string_escape_low_surrogate"
+
+esc_simple: { rules: [ASTRAL.rule, fallback({ token: TOKENS.string_escape, exit: true })] },
+...ASTRAL.states,
+```
 
 ---
 
@@ -225,10 +240,10 @@ states: {
 
 Optional fields on a state:
 
-| Field                              | Meaning                                                                   |
-| ---------------------------------- | ------------------------------------------------------------------------- |
-| `mode: "probe"`                    | Enter probe mode when this state is reached — see "Probe states" below.   |
-| `fallback: "state_name"`           | Target state if probing hits EOF without matching (probe states only).    |
+| Field                    | Meaning                                                                 |
+| ------------------------ | ----------------------------------------------------------------------- |
+| `mode: "probe"`          | Enter probe mode when this state is reached — see "Probe states" below. |
+| `fallback: "state_name"` | Target state if probing hits EOF without matching (probe states only).  |
 
 ### Sharing rules with arrays
 

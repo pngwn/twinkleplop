@@ -20,7 +20,7 @@
 // and text after a header other than a comment is unclassified
 // no typed values or interpolation, each is specific to one dialect
 
-import { enter, fallback, goto, leave, match, on, range } from "@twinkleplop/core";
+import { astral_escape, enter, fallback, goto, leave, match, on, range } from "@twinkleplop/core";
 
 import * as TOKENS from "@twinkleplop/core/tokens";
 import { define_grammar } from "@twinkleplop/core/compile";
@@ -31,6 +31,7 @@ const SECTION = TOKENS.namespace;
 const KEY = TOKENS.property;
 const DELIMITER = TOKENS.operator;
 const VALUE = TOKENS.plain_scalar;
+const ASTRAL = astral_escape(TOKENS.string_escape);
 
 const MAX_INDENT = 8;
 
@@ -148,17 +149,16 @@ export default define_grammar({
       rules: [
         on(EOL, leave()),
         match('"', TOKENS.string, leave()),
-        match("\\", TOKENS.string_escape, { ...goto("section_quoted_escape"), seal: true }),
+        match("\\", TOKENS.string_escape, { ...enter("quoted_escape"), seal: true }),
         fallback({ token: TOKENS.string }),
       ],
     },
 
-    section_quoted_escape: {
-      rules: [
-        on(EOL, leave()),
-        fallback({ token: TOKENS.string_escape, ...goto("section_quoted") }),
-      ],
+    quoted_escape: {
+      rules: [on(EOL, leave()), ASTRAL.rule, fallback({ token: TOKENS.string_escape, ...leave() })],
     },
+
+    ...ASTRAL.states,
 
     after_section: {
       rules: [
@@ -244,16 +244,9 @@ export default define_grammar({
     dq_string: {
       rules: [
         match('"', TOKENS.string, goto("value")),
-        match("\\", TOKENS.string_escape, { ...goto("dq_escape"), seal: true }),
+        match("\\", TOKENS.string_escape, { ...enter("quoted_escape"), seal: true }),
         on(EOL, goto("value")),
         fallback({ token: TOKENS.string }),
-      ],
-    },
-
-    dq_escape: {
-      rules: [
-        on(EOL, goto("value")),
-        fallback({ token: TOKENS.string_escape, ...goto("dq_string") }),
       ],
     },
 

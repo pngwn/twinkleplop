@@ -78,6 +78,7 @@ import {
   DIGIT,
   HEX,
   LETTER,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -403,6 +404,8 @@ const all_datetime_states = {
   ...datetime_probe_inline,
 };
 
+const ASTRAL = astral_escape(TOKENS.string_escape);
+
 export default define_grammar({
   name: "toml",
   states: {
@@ -617,8 +620,10 @@ export default define_grammar({
     // `string` / `property` — enough for themeable contrast.
     // -----------------------------------------------------------------
     esc_simple: {
-      rules: [fallback({ token: TOKENS.string_escape, exit: true })],
+      rules: [ASTRAL.rule, fallback({ token: TOKENS.string_escape, exit: true })],
     },
+
+    ...ASTRAL.states,
 
     esc_u4_d1: {
       rules: [match(HEX, TOKENS.string_escape, goto("esc_u4_d2")), fallback(leave())],
