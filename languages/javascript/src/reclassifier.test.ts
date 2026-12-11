@@ -1615,3 +1615,54 @@ describe("JavaScript regex or division by what the slash follows", () => {
     expect(kinds("try {} catch { while (a) {} }", "while")).toEqual(["keyword"]);
   });
 });
+
+describe("words get the kind a parser gives them", () => {
+  function spans(input: string) {
+    const result = language(input);
+    const out: { type: string; value: string; start: number; end: number }[] = [];
+    for (let i = 0; i < result.tokens.length / 3; i++) {
+      const start = result.tokens[i * 3 + 1];
+      const end = result.tokens[i * 3 + 2];
+      const type = result.token_types[result.tokens[i * 3]];
+      out.push({ type, value: input.slice(start, end), start, end });
+    }
+    return out;
+  }
+
+  function word(input: string, value: string, nth = 0) {
+    return spans(input).filter((t) => t.value === value)[nth]?.type;
+  }
+
+  function span(input: string, text: string) {
+    const start = input.indexOf(text);
+    const end = start + text.length;
+    const types = spans(input)
+      .filter((t) => t.start < end && t.end > start && t.value.trim())
+      .map((t) => t.type);
+    return [...new Set(types)];
+  }
+
+  it("a class with no name keeps extends as a keyword and names its base", () => {
+    const input = "export default class extends Controller {}";
+    expect(word(input, "extends")).toBe("keyword");
+    expect(word(input, "Controller")).toBe("class_name");
+  });
+
+  it("a class named by a contextual word gets a class name", () => {
+    expect(word("if (class of {}) {}", "of")).toBe("class_name");
+  });
+
+  it("typeof in a template call argument is a keyword", () => {
+    expect(word("`${new of(typeof a)}`", "typeof")).toBe("keyword");
+  });
+
+  it("a regex after a block in a function in a template hole is a regex", () => {
+    const input = "x = `${() => { if (function () { {}\n/a/.test(s); }) {} }}`";
+    expect(span(input, "/a/")).toEqual(["regex"]);
+  });
+
+  it("a regex after a block in a function in a for head is a regex", () => {
+    const input = "for (const a of function () { {}\n/a/.test(s); }) {}";
+    expect(span(input, "/a/")).toEqual(["regex"]);
+  });
+});

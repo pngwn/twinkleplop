@@ -819,3 +819,80 @@ describe("TSX regex or division by what the slash follows", () => {
     expect(kinds("try {} catch { while (a) {} }", "while")).toEqual(["keyword"]);
   });
 });
+
+describe("words get the kind a parser gives them", () => {
+  function spans(input: string) {
+    const result = language(input);
+    const out: { type: string; value: string; start: number; end: number }[] = [];
+    for (let i = 0; i < result.tokens.length / 3; i++) {
+      const start = result.tokens[i * 3 + 1];
+      const end = result.tokens[i * 3 + 2];
+      const type = result.token_types[result.tokens[i * 3]];
+      out.push({ type, value: input.slice(start, end), start, end });
+    }
+    return out;
+  }
+
+  function word(input: string, value: string, nth = 0) {
+    return spans(input).filter((t) => t.value === value)[nth]?.type;
+  }
+
+  function span(input: string, text: string) {
+    const start = input.indexOf(text);
+    const end = start + text.length;
+    const types = spans(input)
+      .filter((t) => t.start < end && t.end > start && t.value.trim())
+      .map((t) => t.type);
+    return [...new Set(types)];
+  }
+
+  it("a class with no name keeps extends as a keyword and names its base", () => {
+    const input = "export default class extends Controller {}";
+    expect(word(input, "extends")).toBe("keyword");
+    expect(word(input, "Controller")).toBe("class_name");
+  });
+
+  it("a class named by a contextual word gets a class name", () => {
+    expect(word("if (class of {}) {}", "of")).toBe("class_name");
+  });
+
+  it("typeof in a template call argument is a keyword", () => {
+    expect(word("`${new of(typeof a)}`", "typeof")).toBe("keyword");
+  });
+
+  it("a regex after a block in a function in a template hole is a regex", () => {
+    const input = "x = `${() => { if (function () { {}\n/a/.test(s); }) {} }}`";
+    expect(span(input, "/a/")).toEqual(["regex"]);
+  });
+
+  it("a regex after a block in a function in a for head is a regex", () => {
+    const input = "for (const a of function () { {}\n/a/.test(s); }) {}";
+    expect(span(input, "/a/")).toEqual(["regex"]);
+  });
+
+  it("a class with no name keeps implements as a keyword and names what it implements", () => {
+    const input = "export default class implements Foo {}";
+    expect(word(input, "implements")).toBe("keyword");
+    expect(word(input, "Foo")).toBe("class_name");
+  });
+
+  it("enum after a case label is a keyword and names the enum", () => {
+    const input = "switch (a) { case 1: enum satisfies {} }";
+    expect(word(input, "enum")).toBe("keyword");
+    expect(word(input, "satisfies")).toBe("identifier");
+  });
+
+  it("type after a case label starts a type alias", () => {
+    const input = "switch (a) { case 1: type as<T> = T; }";
+    expect(word(input, "type")).toBe("keyword");
+    expect(word(input, "T", 1)).toBe("type");
+  });
+
+  it("let used as a name before as is a name", () => {
+    expect(word("f((a.y2 in let as T))", "let")).toBe("identifier");
+  });
+
+  it("a type alias in a block names a type", () => {
+    expect(word("{ type A = string }", "A")).toBe("type");
+  });
+});
