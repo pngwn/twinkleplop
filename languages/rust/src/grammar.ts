@@ -32,6 +32,7 @@ import {
   LETTER,
   LOWER,
   UPPER,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -179,6 +180,7 @@ export const PRIMITIVE_TYPES = [...INT_SUFFIXES, ...FLOAT_SUFFIXES, "bool", "cha
 const LINE_COMMENT = within("//", "\n", TOKENS.comment);
 const STRING_DOUBLE = within('"', '"', TOKENS.string, { escape: "\\" });
 const WS = on([" ", "\t", "\n", "\r"]);
+const ASTRAL = astral_escape(TOKENS.string_escape);
 
 // ---------------------------------------------------------------------------
 // grammar
@@ -493,12 +495,15 @@ export default define_grammar({
     // -------------------------------------------------------------------
     esc_simple: {
       rules: [
+        ASTRAL.rule,
         // consume the escape char (n, t, r, 0, \, ', ") and leave.
         // bare `\z` / unknown escapes also get emitted as
         // string_escape here; rust flags them at compile time.
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },
+
+    ...ASTRAL.states,
 
     esc_unicode: {
       rules: [
