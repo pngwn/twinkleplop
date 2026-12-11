@@ -1190,9 +1190,9 @@ describe("whitespace and indent guides", () => {
       expect(lines(html)).toEqual([`${ID("a")}${SP}${SP}`, SP + SP, `${SP}${SP}${ID("b")}`]);
     });
 
-    test("carriage returns are left bare and still end the line", () => {
+    test("the carriage return of a CRLF goes out bare with its line break", () => {
       const html = render_ws("a  \r\nb", { whitespace: "trailing" });
-      expect(lines(html)).toEqual([`${ID("a")}${SP}${SP}\r`, ID("b")]);
+      expect(html).toContain(`${ID("a")}${SP}${SP}</span>\r\n<span class="l">${ID("b")}`);
     });
 
     test("bare text between tokens is escaped as before", () => {
@@ -1346,7 +1346,11 @@ describe("whitespace and indent guides", () => {
 
     test("the carriage return of a CRLF stays when a hidden marker takes the line's tail", () => {
       const html = render_ws("a  // [!hl]  \r\nb  \r\n", options, [hl]);
-      expect(lines(html)).toEqual([`${ID("a")}\r`, `${ID("b")}${SP}${SP}\r`, ""]);
+      expect(html.split("\r\n").map((l) => lines(l)[0])).toEqual([
+        ID("a"),
+        `${ID("b")}${SP}${SP}`,
+        "",
+      ]);
     });
 
     test("both structures agree", () => {

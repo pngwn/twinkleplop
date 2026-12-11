@@ -130,6 +130,18 @@ describe("line highlights", () => {
   });
 });
 
+describe("CRLF fences", () => {
+  test("the closing CRLF goes and every other one stays with its line break", () => {
+    const html = renderer().fence("ts", "{1}", "const a = 1;\r\nconst b = 2;\r\n")!;
+    expect(html).not.toMatch(/\r(?!\n)/);
+    expect(html).toContain("</span></span>\r\n<span");
+    expect(html.match(/\r/g)).toHaveLength(1);
+    expect(renderer().fence("ts", "", "const a = 1;\r\n")).toBe(
+      renderer().fence("ts", "", "const a = 1;\n"),
+    );
+  });
+});
+
 describe("word highlights", () => {
   test("wraps every occurrence", () => {
     const html = renderer().fence("ts", "/total/", CODE)!;

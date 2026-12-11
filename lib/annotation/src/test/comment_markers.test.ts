@@ -2,8 +2,9 @@
 // the text on either side keeps one gap instead of a marker-wide run of spaces.
 
 import { describe, expect, test } from "vitest";
-import { compile, create_language, to_html, visible_text } from "@twinkleplop/core";
-import type { Grammar } from "@twinkleplop/core";
+import { compile, create_language, to_html, to_lines, visible_text } from "@twinkleplop/core";
+import type { Grammar, RenderOptions } from "@twinkleplop/core";
+import { parseFragment } from "parse5";
 import { language as javascript, tokenize as js_tokenize } from "@twinkleplop/javascript";
 import { add } from "../diff";
 import { hl } from "../hl";
@@ -367,10 +368,11 @@ describe("other render paths", () => {
     expect(text_of(html)).toBe("b(); // keep this");
   });
 
-  test("a range of CRLF lines keeps the carriage returns", () => {
+  test("a range of CRLF lines keeps the carriage returns it draws a line break for", () => {
     const crlf = "a();\r\nb(); // [!add]  \r\nc(); // keep [!add] this \r\nd();\r\n";
     const html = js(crlf, { range: { from: 6, to: 51 } });
-    expect(text_of(html)).toBe("b();\r\nc(); // keep this \r");
+    expect(text_of(html)).toBe("b();\r\nc(); // keep this ");
+    expect(dom_text(html)).toBe("b();\nc(); // keep this ");
   });
 
   test("visible text matches the render", () => {
@@ -379,5 +381,101 @@ describe("other render paths", () => {
     expect(visible_text(input, result, { whitespace: "all" })).toBe(
       "a();\nb(); // keep this\nc();\n",
     );
+  });
+});
+
+// the text a browser builds from the html: \r\n becomes one line break, a \r
+// anywhere else becomes a line break of its own
+function dom_text(html: string): string {
+  let out = "";
+  const walk = (node: any) => {
+    if (node.nodeName === "#text") out += node.value;
+    for (const child of node.childNodes ?? []) walk(child);
+  };
+  walk(parseFragment(html));
+  return out;
+}
+
+const as_browser = (text: string) => text.replace(/\r\n?/g, "\n");
+
+describe("CRLF line ends in the browser", () => {
+  const tokenize = js_tokenize({ annotation: { plugins: [add, hl, shiki_notation()] } });
+  const inputs = [
+    "a(); // [!hl]\r\nb();\r\n",
+    "a();\r\nb();\r\n",
+    "a(); // keep [!add] this\r\nb();\r\n",
+    "a();  \r\n  b(); // [!hl]  \r\nc(); // x\r\n/* y\r\n z */\r\n`t\r\nu`\r\nd();",
+    "a(); // x\r\n\r\n\r\nb(); // [!code ++]\r\n",
+  ];
+  const option_sets: RenderOptions[] = [
+    {},
+    { line_numbers: true },
+    { whitespace: "all" },
+    { indent_guides: true },
+    { overlays: [{ line: 1, class: "mark" }] },
+    { overlays: [{ start: 0, end: 6, class: "w" }] },
+    { overlays: [{ start: 0, end: 4, verbatim: true }] },
+    { line: () => ({ class: "x" }) },
+    { token: () => ({ attrs: { "data-t": 1 } }) },
+    { escape: { "{": "&#123;" } },
+  ];
+
+  for (const input of inputs) {
+    for (const options of option_sets) {
+      test(`${JSON.stringify(input)} ${JSON.stringify(options)}`, () => {
+        const result = tokenize(input);
+        const html = to_html(input, result, options);
+        const text = visible_text(input, result, options);
+        expect(html).not.toMatch(/\r(?!\n)/);
+        expect(text_of(html.replace(/<span class="ln">\d+<\/span>/g, ""))).toBe(text);
+        expect(dom_text(html)).toBe(as_browser(text));
+      });
+    }
+  }
+
+  test("the carriage return goes out with its line break, after the line's closing tag", () => {
+    expect(js("a(); // [!hl]\r\nb();\r\n")).toContain(
+      '<span class="tok punctuation">();</span></span>\r\n<span class="l">',
+    );
+    expect(js("a(); // x\r\nb();")).toContain("// x</span></span>\r\n<span");
+  });
+
+  test("a marker does not add a blank line after each line", () => {
+    expect(dom_text(js("a(); // [!hl]\r\nb();\r\n"))).toBe("a();\nb();\n");
+    expect(dom_text(js("a();\r\nb();\r\n"))).toBe("a();\nb();\n");
+  });
+
+  test("a lone carriage return before a CRLF stays in the line, the CRLF goes with the break", () => {
+    const input = "a();\r\r\nb(); // [!hl]\r\r\n";
+    const html = js(input);
+    expect(text_of(html)).toBe("a();\r\r\nb();\r\n");
+    expect(visible_text(input, tokenize(input))).toBe("a();\r\r\nb();\r\n");
+    expect(html.match(/<\/span>\r\n/g)).toHaveLength(2);
+    expect(html).toContain("();</span>\r</span>\r\n");
+    // the source itself has two line breaks after a();, a browser shows them as two
+    expect(dom_text(html)).toBe("a();\n\nb();\n");
+  });
+
+  test("inline structure writes the carriage return right before its <br>", () => {
+    for (const input of ["a(); // [!hl]\r\nb();\r\n", "a(); // x\r\nb();"]) {
+      const html = js(input, { structure: "inline" });
+      expect(html).not.toMatch(/\r(?!<br>)/);
+    }
+  });
+
+  test("lines of a range join into the whole block", () => {
+    const input = "a();\r\nb(); // [!hl]\r\nc();\r\n";
+    const result = tokenize(input);
+    const first = to_lines(input, result, { range: { from: 0, to: 6 } });
+    const rest = to_lines(input, result, { range: { from: 6 } });
+    expect(first).not.toMatch(/\r/);
+    expect(dom_text(first + "\n" + rest)).toBe("a();\nb();\nc();\n");
+  });
+
+  test("a range ending in a removed line ends at the last drawn line", () => {
+    const input = "a();\r\n// [!hl]\r\nb();\r\n";
+    const html = js(input, { range: { from: 0, to: 16 } });
+    expect(html).not.toMatch(/\r/);
+    expect(dom_text(html)).toBe("a();");
   });
 });

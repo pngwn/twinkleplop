@@ -197,9 +197,9 @@ describe("rendering", () => {
     expect(html).toContain('<span class="tok">{ b }</span>');
   });
 
-  test("trailing whitespace in the range is kept like the rest of the line", () => {
+  test("trailing whitespace in the range is kept like the rest of the line, the \\r goes with the break", () => {
     const html = render("foo {x}   \r\nbar", { overlays: [{ start: 4, end: 11, verbatim: true }] });
-    expect(html).toContain('<span class="tok">{x}   \r</span></span>\n');
+    expect(html).toContain('<span class="tok">{x}   </span></span>\r\n');
   });
 
   test("trailing whitespace in the range is kept when whitespace renders", () => {
