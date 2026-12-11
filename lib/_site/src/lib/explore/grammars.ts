@@ -32,6 +32,7 @@ export const GRAMMAR_LOADERS: Record<string, () => Promise<unknown>> = {
   dotenv: () => import("@twinkleplop/dotenv"),
   dockerfile: () => import("@twinkleplop/dockerfile"),
   scss: () => import("@twinkleplop/scss"),
+  less: () => import("@twinkleplop/less"),
 };
 
 export const LANGUAGES = Object.keys(GRAMMAR_LOADERS).sort();
@@ -53,6 +54,7 @@ const FENCE_LANGUAGES: Record<string, string> = {
   tsx: "tsx",
   css: "css",
   scss: "scss",
+  less: "less",
   html: "html",
   svelte: "svelte",
   svx: "mdsvex",

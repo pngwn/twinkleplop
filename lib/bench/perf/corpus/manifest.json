@@ -1,5 +1,5 @@
 {
-  "corpus_hash": "f9625dd9651b15a8",
+  "corpus_hash": "a93acd22ef2b8e6f",
   "generated_from": "bin/build-corpus.mjs",
   "entries": [
     {
@@ -296,6 +296,20 @@
         "settings.jsonc",
         "strings.jsonc",
         "tsconfig.jsonc"
+      ]
+    },
+    {
+      "family": "fixtures",
+      "lang": "less",
+      "file": "less.less",
+      "bytes": 3961,
+      "lines": 182,
+      "hash": "96d9266c795d1ec6",
+      "sources": [
+        "css.less",
+        "mixins.less",
+        "nesting.less",
+        "variables.less"
       ]
     },
     {
@@ -733,6 +747,17 @@
     },
     {
       "family": "micro",
+      "lang": "less",
+      "file": "less.less",
+      "bytes": 1154,
+      "lines": 68,
+      "hash": "dd9a132e8424fd66",
+      "sources": [
+        "lib/_site/src/lib/explore/demos/less.less"
+      ]
+    },
+    {
+      "family": "micro",
       "lang": "markdown",
       "file": "markdown.md",
       "bytes": 564,
@@ -1041,6 +1066,28 @@
       "hash": "e2a0c743ea5748a0",
       "sources": [
         "corpus/seed/jsonc/settings.jsonc"
+      ]
+    },
+    {
+      "family": "real",
+      "lang": "less",
+      "file": "button-kit.less",
+      "bytes": 6476,
+      "lines": 299,
+      "hash": "2b6fb52618cdcf21",
+      "sources": [
+        "corpus/seed/less/button-kit.less"
+      ]
+    },
+    {
+      "family": "real",
+      "lang": "less",
+      "file": "page-layout.less",
+      "bytes": 5787,
+      "lines": 322,
+      "hash": "f9d8cfb34ac41235",
+      "sources": [
+        "corpus/seed/less/page-layout.less"
       ]
     },
     {
@@ -1411,6 +1458,17 @@
       "hash": "f93253dc0c81a9e9",
       "sources": [
         "2 distinct sources cycled to ~200k"
+      ]
+    },
+    {
+      "family": "scale",
+      "lang": "less",
+      "file": "less.less",
+      "bytes": 205199,
+      "lines": 10154,
+      "hash": "372b58952e69d60b",
+      "sources": [
+        "3 distinct sources cycled to ~200k"
       ]
     },
     {
@@ -2086,6 +2144,39 @@
     },
     {
       "family": "sized",
+      "lang": "less",
+      "file": "less.large.less",
+      "bytes": 98310,
+      "lines": 4972,
+      "hash": "cdc86c585803788c",
+      "sources": [
+        "large tier, target ~100KB, 23 unit(s) cycled from 4 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "less",
+      "file": "less.medium.less",
+      "bytes": 10966,
+      "lines": 577,
+      "hash": "8779d9ac547ab87a",
+      "sources": [
+        "medium tier, target ~10KB, 3 unit(s) cycled from 4 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
+      "lang": "less",
+      "file": "less.small.less",
+      "bytes": 1174,
+      "lines": 69,
+      "hash": "1a937425781692ae",
+      "sources": [
+        "small tier, target ~1KB, 1 unit(s) cycled from 4 distinct source(s)"
+      ]
+    },
+    {
+      "family": "sized",
       "lang": "markdown",
       "file": "markdown.large.md",
       "bytes": 101226,
@@ -2676,6 +2767,17 @@
       "hash": "edc44e124726a7f4",
       "sources": [
         "https://github.com/shikijs/textmate-grammars-themes@45e292ef67d3 samples/jsonc.sample"
+      ]
+    },
+    {
+      "family": "upstream",
+      "lang": "less",
+      "file": "less.less",
+      "bytes": 377,
+      "lines": 32,
+      "hash": "3fb471f1bcfbc983",
+      "sources": [
+        "https://github.com/shikijs/textmate-grammars-themes@45e292ef67d3 samples/less.sample"
       ]
     },
     {

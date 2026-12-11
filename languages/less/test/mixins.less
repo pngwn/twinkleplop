@@ -1,0 +1,37 @@
+// mixins, guards and namespaces
+.bordered(@width: 2px; @style: solid) {
+  border: @width @style black;
+}
+
+.mixin(@color; @padding: 2px; @rest...) when (iscolor(@color)) and not (@padding < 0) {
+  color-3: @color;
+  padding: @padding @rest;
+  box-shadow+: @arguments;
+}
+.mixin(@a) when (default()) { x: @a }
+.m(@a) when (@a > 10), (@a < -10) { width: @a }
+.truth(@a) when (@a = true) { truth: @a }
+
+#namespace {
+  .mixin() { color: red; }
+  .ruleset when (@mode = dark) { background: black; }
+}
+
+.c {
+  .bordered(4px; dashed);
+  .mixin(#008000; 4px; a, b);
+  #namespace > .mixin();
+  #namespace.mixin() !important;
+  .clearfix;
+  .m(@switch: light);
+  .mixin({ color: red; });
+  @result: .average(16px, 50px)[@result];
+  width: #namespace.mixin()[@width];
+}
+
+.guard when (@my-option = true) and (ispixel(@w)) {
+  &:extend(.c all);
+  button { color: white; }
+}
+
+.d:extend(.f, .g all) {}
