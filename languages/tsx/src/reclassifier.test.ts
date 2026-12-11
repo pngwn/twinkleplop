@@ -663,3 +663,118 @@ describe("TSX type as a name", () => {
     expect(words.map((w) => type_of(`${w}(a);`, w))).toEqual(words.map(() => "function"));
   });
 });
+
+describe("TSX regex or division by what the slash follows", () => {
+  const read = (src: string) => {
+    const result = language(src);
+    const out: { type: string; value: string }[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      const value = src.slice(result.tokens[i + 1], result.tokens[i + 2]);
+      out.push({ type: result.token_types[result.tokens[i]], value });
+    }
+    return out;
+  };
+  const regexes = (src: string) =>
+    read(src)
+      .filter((t) => t.type === "regex")
+      .map((t) => t.value);
+  const kinds = (src: string, word: string) =>
+    read(src)
+      .filter((t) => t.value === word)
+      .map((t) => t.type);
+  const check = (cases: [string, string[]][]) =>
+    expect(cases.map(([src]) => [src, regexes(src)])).toEqual(cases);
+
+  it("a regex runs on past a semicolon to its closing slash", () => {
+    check([
+      ["x = s.split(/;/);\ny = 1;", ["/;/"]],
+      ["x = /;/;", ["/;/"]],
+      ["x = /a;b/.test(s) && /;/g;", ["/a;b/", "/;/g"]],
+      ["if (a) /a;b/.test(s);", ["/a;b/"]],
+      ["f(/a;b/, c);", ["/a;b/"]],
+      ["x = `${/a;b/.source}`;", ["/a;b/"]],
+    ]);
+  });
+
+  it("a slash after the closing brace of a block opens a regex", () => {
+    check([
+      ["if (a) {}\n/b/.test(s);", ["/b/"]],
+      ["{}\n/b/.test(s);", ["/b/"]],
+      ["x = 1;\n{}\n/b/.test(s);", ["/b/"]],
+      ["if (a) { x = 1; }\n/b/.test(s);", ["/b/"]],
+      ["if (a) {} else {}\n/b/.test(s);", ["/b/"]],
+      ["while (a) {}\n/b/.test(s);", ["/b/"]],
+      ["for (const x of xs) {}\n/b/.test(s);", ["/b/"]],
+      ["do {} while (a)\n/b/.test(s);", ["/b/"]],
+      ["switch (a) { case 1: {} }\n/b/.test(s);", ["/b/"]],
+      ["try {} catch (e) {}\n/b/.test(s);", ["/b/"]],
+      ["try {} catch {}\n/b/.test(s);", ["/b/"]],
+      ["try {} finally {}\n/b/.test(s);", ["/b/"]],
+      ["if (a) { if (b) {} }\n/b/.test(s);", ["/b/"]],
+      ["if (a) { f({ k: 1 }); }\n/b/.test(s);", ["/b/"]],
+      ["function g() {}\n/b/.test(s);", ["/b/"]],
+      ["class K {}\n/b/.test(s);", ["/b/"]],
+      ["x = () => {}\n/b/.test(s);", ["/b/"]],
+    ]);
+  });
+
+  it("a slash after the closing brace of an object or a function expression divides", () => {
+    check([
+      ["x = {}\n/ 2 / b;", []],
+      ["x = { a: {} } / 2 / b;", []],
+      ["x = function () {}\n/ 2 / b;", []],
+      ["x = f({ a: 1 }) / 2 / b;", []],
+      ["if (a) { x = {} / 2 / b; }", []],
+      ["x = [{}] / 2 / b;", []],
+    ]);
+  });
+
+  it("a control head inside a template hole is followed by a statement", () => {
+    check([
+      ["x = `${() => { if (a) /b/.test(s) }}`;", ["/b/"]],
+      ["x = `${() => { while (a) /b/.test(s) }}`;", ["/b/"]],
+      ["x = `${() => { for (const y of a) /b/.test(s) }}`;", ["/b/"]],
+      ["x = `${() => { if (f(a) / 2) /b/.test(s) }}`;", ["/b/"]],
+      ["x = `${() => { if (a) {} /b/.test(s) }}`;", ["/b/"]],
+      ["x = `${() => { if ((a)) /b/.test(s) }}`;", ["/b/"]],
+      ["x = `${a.if / 2 / b}`;", []],
+    ]);
+  });
+
+  it("a slash after do opens a regex, and of used as a name divides", () => {
+    check([
+      ["do /a/.test(s); while (x)", ["/a/"]],
+      ["do\n/a/.test(s);\nwhile (x)", ["/a/"]],
+      ["x = `${() => { do /a/.test(s); while (x) }}`;", ["/a/"]],
+      ["for (const x of of / 2 / b) {}", []],
+      ["for (const of of /a/g.exec(s)) y;", ["/a/g"]],
+      ["if ((of / 2 / b)) c;", []],
+      ["x = `${() => { for (const x of of / 2 / b) {} }}`;", []],
+    ]);
+    expect(kinds("for (const x of of / 2) {}", "of")).toEqual(["keyword", "identifier"]);
+  });
+
+  it("a line comment ends at every line break", () => {
+    check([
+      ["a = 1 // note b = /x/.test(s);", ["/x/"]],
+      ["a = 1 // note b = /x/.test(s);", ["/x/"]],
+      ["a = 1 // note\rb = /x/.test(s);", ["/x/"]],
+      ["x = `${a // note + /x/.source}`;", ["/x/"]],
+    ]);
+    expect(kinds("a = 1 // note if (b) c;", "if")).toEqual(["keyword"]);
+  });
+
+  it("a keyword operator after a member name in a group is a keyword", () => {
+    const cases: [string, string][] = [
+      ["f((a.b in c));", "in"],
+      ["f((a.b instanceof c));", "instanceof"],
+      ["f((a.b\nin c));", "in"],
+      ["f((a?.b in c));", "in"],
+      ["f((a.b /* c */ in d));", "in"],
+      ["x = [(a.b in c)];", "in"],
+    ];
+    expect(cases.map(([src, word]) => [src, kinds(src, word)])).toEqual(
+      cases.map(([src]) => [src, ["keyword"]]),
+    );
+  });
+});

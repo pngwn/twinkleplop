@@ -87,6 +87,27 @@ describe("stack balance", () => {
       ["punctuation", ";"],
     ]);
   });
+  it("tokenizes the tail after 300 blocks, objects and function bodies", () => {
+    const unit =
+      "if (a) { x = { b: {} } / 2; }\n" +
+      "x = function () { if (b) {} } / 2;\n" +
+      "f({ c: 1 }, () => { d(); });\n" +
+      "x = `${() => { if (a) { e(); } }}`;\n" +
+      "try {} catch {} finally {}\n";
+    const input = `${unit.repeat(300)}{}\n/re/.test(y);`;
+    const tail = get_tokens(input)
+      .slice(-7)
+      .map((t) => [t.type, input.slice(t.start, t.end)]);
+    expect(tail).toEqual([
+      ["punctuation", "{}"],
+      ["regex", "/re/"],
+      ["punctuation", "."],
+      ["function", "test"],
+      ["punctuation", "("],
+      ["identifier", "y"],
+      ["punctuation", ");"],
+    ]);
+  });
   it("tokenizes the tail after 300 control-statement heads", () => {
     const unit =
       "if (f(a, (b), g(c))) /re/.test(d);\n" +
