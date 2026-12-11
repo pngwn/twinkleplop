@@ -398,10 +398,9 @@ const copy = visible_text(code, result, options);`;
 			<Signature html={visible_text_sig} />
 			<CodeBlock fname="copy.ts" html={visible_text_example} />
 			<Callout mark="▸" variant="warn">
-				Once a snippet has any overlay, every line loses its trailing whitespace, including a
-				<code>\r</code> before the newline, just as the render does. The same code copies with CRLF
-				line endings without annotations and LF with them. Set <code>whitespace</code> to keep
-				trailing whitespace on lines with nothing hidden at the end.
+				A line keeps its trailing whitespace and the <code>\r</code> of a CRLF, with or without
+				overlays. When a line ends in a hidden marker, the marker goes with the whitespace around it,
+				but the <code>\r</code> stays, just as the render does.
 			</Callout>
 			<Signature html={visible_text_map_sig} />
 			<p>

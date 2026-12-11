@@ -922,21 +922,6 @@ function to_html_overlay(
   const skip_count = skip_ranges.length / 2;
   const blanked_count = blanked.length / 2;
 
-  // returns the index of the skip range containing `pos`, or -1. binary
-  // search over the sorted [start, end) pairs.
-  function find_skip_containing(pos: number): number {
-    if (skip_count === 0) return -1;
-    let lo = 0;
-    let hi = skip_count - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >>> 1;
-      if (skip_ranges[mid * 2] <= pos) lo = mid;
-      else hi = mid - 1;
-    }
-    if (skip_ranges[lo * 2] <= pos && pos < skip_ranges[lo * 2 + 1]) return lo;
-    return -1;
-  }
-
   // a hand built result may break the verbatim rules, those ranges render as plain text
   const verbatim: Verbatim[] = [];
   const verbatim_by_line = new Map<number, Verbatim[]>();
@@ -962,17 +947,9 @@ function to_html_overlay(
     }
   }
 
-  // per-line: byte position past the last byte that should be emitted —
-  // i.e., one past the last source byte that is non-whitespace AND not
-  // inside a skip range. trailing whitespace and skip-range bytes (the
-  // substituted-to-space remains of an elided comment) are dropped from
-  // the output entirely. cached because each line is touched many times
-  // (once per token plus inter-token gaps).
-  //
-  // when whitespace is being rendered the caller asked to see it, so a
-  // trailing run of source whitespace is kept. a tail that holds a hidden
-  // range is still dropped whole: the whitespace around a marker went with
-  // the marker, as it does without the option.
+  // per-line: where the line's text stops, see line_emit_end. cached
+  // because each line is touched many times (once per token plus
+  // inter-token gaps).
   const line_emit_end_cache = new Map<number, number>();
   function last_emit_byte_in_line(line: number): number {
     const cached = line_emit_end_cache.get(line);
@@ -980,23 +957,20 @@ function to_html_overlay(
     const ls = get_line_starts();
     const line_start = ls[line - 1];
     const line_end = line < ls.length ? ls[line] - 1 : input.length;
-    let p = line_end - 1;
-    let tail_has_skip = false;
-    while (p >= line_start) {
-      const sk = find_skip_containing(p);
-      if (sk >= 0) {
-        // jump to the byte immediately before the skip range.
-        tail_has_skip = true;
-        p = skip_ranges[sk * 2] - 1;
-        continue;
-      }
-      const c = input.charCodeAt(p);
-      if (c !== 32 && c !== 9 && c !== 13) break;
-      p--;
-    }
-    const emit_end = ws_active && !tail_has_skip ? line_end : p + 1;
+    const emit_end = line_emit_end(input, skip_ranges, line_start, line_end);
     line_emit_end_cache.set(line, emit_end);
     return emit_end;
+  }
+
+  // the kept \r goes out raw, after the clamped text of the chunk holding it
+  function emit_kept_cr(from: number, to: number, max_end: number) {
+    const ls = get_line_starts();
+    const line_end = line_no < ls.length ? ls[line_no] - 1 : input.length;
+    const cr = kept_cr(input, max_end, line_end);
+    if (cr < from || cr >= to) return;
+    if (wrapper_open !== null) close_wrapper();
+    else close_span();
+    out.push("\r");
   }
 
   // per-line wrappers, computed lazily as we cross line boundaries. each
@@ -1254,6 +1228,7 @@ function to_html_overlay(
         const max_end = last_emit_byte_in_line(line_no);
         const clamped = i < max_end ? i : max_end;
         if (clamped > chunk_start) emit_chunk(chunk_start, clamped, base_cls);
+        emit_kept_cr(chunk_start, i, max_end);
       }
       close_line_at_newline();
       maybe_open_line();
@@ -1264,6 +1239,7 @@ function to_html_overlay(
       const max_end = last_emit_byte_in_line(line_no);
       const clamped = end < max_end ? end : max_end;
       if (clamped > chunk_start) emit_chunk(chunk_start, clamped, base_cls);
+      emit_kept_cr(chunk_start, end, max_end);
     }
   }
 
@@ -1290,7 +1266,10 @@ function to_html_overlay(
     if (line_no <= elided_lines.length && elided_lines[line_no - 1] === 1) return;
     const max_end = last_emit_byte_in_line(line_no);
     const end = v.end < max_end ? v.end : max_end;
-    if (end <= v.start) return;
+    if (end <= v.start) {
+      emit_kept_cr(v.start, v.end, max_end);
+      return;
+    }
     close_span();
     if (wrapper_open !== null && v.start >= wrapper_open.end) close_wrapper();
     let cls = v.type.length === 0 ? "tok" : "tok " + v.type;
@@ -1354,6 +1333,53 @@ function to_html_overlay(
 }
 
 const EMPTY_WRAPPERS: { start: number; end: number; cls: string }[] = [];
+
+// one past the last byte of the line's text. the whole line is kept, trailing
+// whitespace and the \r of a CRLF too, unless its tail holds a hidden range:
+// then that range and the whitespace around it go (kept_cr brings back the \r)
+export function line_emit_end(
+  input: string,
+  skip_ranges: Uint32Array,
+  line_start: number,
+  line_end: number,
+): number {
+  const skip_count = skip_ranges.length / 2;
+  if (skip_count === 0) return line_end;
+  let p = line_end - 1;
+  let tail_has_skip = false;
+  while (p >= line_start) {
+    const k = skip_index_containing(skip_ranges, skip_count, p);
+    if (k >= 0) {
+      tail_has_skip = true;
+      p = skip_ranges[k * 2] - 1;
+      continue;
+    }
+    const c = input.charCodeAt(p);
+    if (c !== 32 && c !== 9 && c !== 13) break;
+    p--;
+  }
+  return tail_has_skip ? p + 1 : line_end;
+}
+
+// the \r of a CRLF is part of the line break, so a trimmed tail keeps it. -1 when there is none
+export function kept_cr(input: string, emit_end: number, line_end: number): number {
+  const cr = line_end - 1;
+  if (emit_end > cr || line_end >= input.length || input.charCodeAt(cr) !== 13) return -1;
+  return cr;
+}
+
+function skip_index_containing(skip_ranges: Uint32Array, skip_count: number, pos: number): number {
+  if (skip_count === 0) return -1;
+  let lo = 0;
+  let hi = skip_count - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >>> 1;
+    if (skip_ranges[mid * 2] <= pos) lo = mid;
+    else hi = mid - 1;
+  }
+  if (skip_ranges[lo * 2] <= pos && pos < skip_ranges[lo * 2 + 1]) return lo;
+  return -1;
+}
 
 // an empty type means no type class
 interface Verbatim {
