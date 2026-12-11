@@ -1078,12 +1078,58 @@ const VALUE_KEYWORDS: ReadonlySet<string> = new Set([
   "const",
 ]);
 
+function has_line_break(view: TokenView, from: number, to: number): boolean {
+  const input = view.input;
+  for (let c = from; c < to; c++) {
+    const ch = input.charCodeAt(c);
+    if (ch === 0x0a || ch === 0x0d || ch === 0x2028 || ch === 0x2029) return true;
+  }
+  return false;
+}
+
+/**
+ * does token p end an expression? a postfix `++`, `--` or non-null `!` ends
+ * one when the token before it does and no line break parts them
+ * @example a
+ * @example f(x)
+ * @example x!
+ */
+function ends_expression(
+  view: TokenView,
+  p: number,
+  keyword_id: number,
+  operator_id: number,
+  punctuation_id: number,
+): boolean {
+  for (;;) {
+    const kind = view.kind_of(p);
+    const text = view.text_of(p);
+    if (kind === operator_id) {
+      if (text !== "!" && text !== "++" && text !== "--") return false;
+      const q = view.prev_non_trivia(p - 1);
+      if (q < 0 || has_line_break(view, view.tokens[q * 3 + 2], view.tokens[p * 3 + 1])) {
+        return false;
+      }
+      p = q;
+      continue;
+    }
+    if (kind === keyword_id) return VALUE_KEYWORDS.has(text);
+    if (kind === punctuation_id) {
+      const last = text[text.length - 1];
+      return last === ")" || last === "]" || last === "}";
+    }
+    return true;
+  }
+}
+
 /**
  * does a semicolon go in before token k (automatic semicolon insertion)?
  * true when a line break parts k from an expression that has ended and k
- * starts a new statement
+ * starts a new statement: an identifier, a keyword that is not a binary
+ * operator, or a prefix `++` / `--`
  * @example const a = 1\nlet b = 2
  * @example const a = x as const\nfoo = 1
+ * @example const a = b\n++c
  */
 function statement_ends_before(
   view: TokenView,
@@ -1096,26 +1142,16 @@ function statement_ends_before(
   const kind = view.kind_of(k);
   if (kind === keyword_id) {
     if (BINARY_KEYWORDS.has(view.text_of(k))) return false;
+  } else if (kind === operator_id) {
+    const text = view.text_of(k);
+    if (text !== "++" && text !== "--") return false;
   } else if (kind !== identifier_id) {
     return false;
   }
   const p = view.prev_non_trivia(k - 1);
   if (p < 0) return false;
-  const p_kind = view.kind_of(p);
-  if (p_kind === operator_id) return false;
-  const p_text = view.text_of(p);
-  if (p_kind === keyword_id && !VALUE_KEYWORDS.has(p_text)) return false;
-  if (p_kind === punctuation_id) {
-    const last = p_text[p_text.length - 1];
-    if (last !== ")" && last !== "]" && last !== "}") return false;
-  }
-  const input = view.input;
-  const end = view.tokens[k * 3 + 1];
-  for (let c = view.tokens[p * 3 + 2]; c < end; c++) {
-    const ch = input.charCodeAt(c);
-    if (ch === 0x0a || ch === 0x0d || ch === 0x2028 || ch === 0x2029) return true;
-  }
-  return false;
+  if (!ends_expression(view, p, keyword_id, operator_id, punctuation_id)) return false;
+  return has_line_break(view, view.tokens[p * 3 + 2], view.tokens[k * 3 + 1]);
 }
 
 const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink) => {
@@ -1167,6 +1203,8 @@ const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink)
     // pop, or at `;` at depth 0.
     let skipping_rhs = false;
     let skip_base_depth = 0;
+    // next token is a key of an object pattern (just past its `{` or `,`)
+    let at_key = false;
 
     let k = view.next_non_trivia(i + 1);
     if (k < 0) continue;
@@ -1188,12 +1226,17 @@ const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink)
         break;
       }
 
+      if (kind !== punctuation_id) at_key = false;
+
       if (kind === punctuation_id) {
         for (let c = start; c < text.length; c++) {
           const ch = text[c];
-          if (skipping_rhs && (ch === "{" || ch === "[" || ch === "(")) {
-            // a value's brackets hold no binding of this declaration, and
-            // walking them from every const would cost quadratic work
+          const key = at_key;
+          at_key = false;
+          if ((skipping_rhs && (ch === "{" || ch === "[" || ch === "(")) || (ch === "[" && key)) {
+            // a value's brackets, or a computed key's, hold no binding of
+            // this declaration, and walking them from every const would
+            // cost quadratic work
             closes ??= bracket_closes(input, tokens, punctuation_id);
             const b = bracket_at(closes, input, tokens, k, c);
             const close_k = closes.close_token[b];
@@ -1214,6 +1257,7 @@ const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink)
             depth++;
             is_object_pattern.push(true);
             at_binding_start = true;
+            at_key = true;
           } else if (ch === "[") {
             depth++;
             is_object_pattern.push(false);
@@ -1237,7 +1281,10 @@ const promote_js_const_bindings_fn: ClaimFn = (input, tokens, token_types, sink)
             if (skipping_rhs && depth === skip_base_depth && angle_depth === 0) {
               skipping_rhs = false;
             }
-            if (!skipping_rhs) at_binding_start = true;
+            if (!skipping_rhs) {
+              at_binding_start = true;
+              at_key = depth > 0 && is_object_pattern[is_object_pattern.length - 1];
+            }
           } else if (ch === ";") {
             if (depth === 0) {
               k = n;
