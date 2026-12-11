@@ -102,6 +102,7 @@ const mode = (prefix: string, escape: string): Record<string, GrammarState> => {
       ],
     },
     [s("directive")]: {
+      word_chars: "-",
       rules: [
         match(WS, TOKENS.comment),
         keyword(ESCAPE, goto(s("escape_equals")), TOKENS.directive),

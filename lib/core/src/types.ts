@@ -54,6 +54,12 @@ export interface GrammarState {
   rules?: GrammarRule[];
   mode?: "probe" | "tokenise";
   fallback?: string;
+  // ascii chars that continue a name in this state besides letters, digits,
+  // `_` and `$`, so a boundary rule does not match before them. `-` for
+  // languages whose names hold dashes, as toml's `true-x` or html's
+  // `<script-x>`. per state, so states embedded from another language keep
+  // that language's names
+  word_chars?: string;
 }
 
 export interface Grammar {
@@ -95,6 +101,9 @@ export interface CompiledGrammar {
   boundary_rules?: Set<number>;
   // boundary_rules as a dense array
   boundary_flags?: Uint8Array;
+  // per state, 128 flags over ascii where 1 continues a name, for states
+  // that set word_chars. undefined when no state does
+  word_chars?: (Uint8Array | undefined)[];
   // indexed like boundary_rules, holds one of the run kind codes below
   run_kinds: Uint8Array;
   // true when any rule sets seal: true or boundary: true. lets the

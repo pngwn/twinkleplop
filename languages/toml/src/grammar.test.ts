@@ -52,3 +52,28 @@ describe("TOML Grammar", () => {
     });
   }
 });
+
+describe("a value word ends at a dash", () => {
+  const pairs = (input: string) => get_tokens(input).map((t) => [t.type, t.match]);
+
+  it.each([
+    ["a = true-x", "true"],
+    ["a = false-x", "false"],
+    ["a = nan-x", "nan"],
+    ["a = [inf-x]", "inf"],
+    ["a = -inf-x", "inf"],
+  ])("%j does not read %j as a value", (input, word) => {
+    expect(pairs(input)).not.toContainEqual(expect.arrayContaining([word]));
+  });
+
+  it("still reads a value before a comma or a space", () => {
+    expect(pairs("a = [true, -inf, nan ]").filter(([type]) => type !== "punctuation")).toEqual([
+      ["property", "a"],
+      ["operator", "="],
+      ["boolean", "true"],
+      ["operator", "-"],
+      ["keyword", "inf"],
+      ["keyword", "nan"],
+    ]);
+  });
+});

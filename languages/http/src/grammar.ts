@@ -333,6 +333,7 @@ export default define_grammar({
 
     // name and prompt define a variable, a separate state so the keyword only matches the whole key
     pre_meta_key_start: {
+      word_chars: "-",
       rules: [
         keyword(["name", "prompt"], goto("pre_meta_var_ws"), TOKENS.decorator),
         fallback(goto("pre_meta_key")),

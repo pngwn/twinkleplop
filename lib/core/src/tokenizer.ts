@@ -45,8 +45,9 @@ function delimited_length(input: string, pos: number, span: DelimitedMatch): num
   return 0;
 }
 
-// helper function to check if a character is an identifier continuation character
-function is_identifier_char(char_code: number): boolean {
+// the ascii chars that continue a name by default. the compiler seeds each
+// state's word_chars table from it
+export function is_identifier_char(char_code: number): boolean {
   return (
     (char_code >= 97 && char_code <= 122) || // a-z
     (char_code >= 65 && char_code <= 90) || // A-Z
@@ -62,11 +63,13 @@ const ID_CONTINUE = /[\p{ID_Continue}\u200c\u200d]/uy;
 // continue a name. outside ascii that is a char that continues a unicode
 // identifier, an astral one read as one code point. the char before is the
 // grammar's to rule out: a number suffix such as rust's `42u8` is a boundary
-// rule right after a name char
-function continues_word(input: string, pos: number): boolean {
+// rule right after a name char. a state with word_chars decides ascii by its
+// own table
+function continues_word(input: string, pos: number, table: Uint8Array | undefined): boolean {
   if (pos >= input.length) return false;
   const char_code = input.charCodeAt(pos);
-  if (char_code < 128) return is_identifier_char(char_code);
+  if (char_code < 128)
+    return table === undefined ? is_identifier_char(char_code) : table[char_code] === 1;
   ID_CONTINUE.lastIndex = pos;
   return ID_CONTINUE.test(input);
 }
@@ -122,6 +125,7 @@ export function tokenize(
     probe_mask,
     probe_fallbacks,
     boundary_flags,
+    word_chars,
     run_kinds,
     has_seals,
     seal_flags,
@@ -291,7 +295,8 @@ export function tokenize(
             }
             if (matched) {
               // check boundary if required
-              if (pat.boundary && continues_word(input, pos + p_len)) continue;
+              if (pat.boundary && continues_word(input, pos + p_len, word_chars?.[current_state]))
+                continue;
 
               // check if this rule has failed before (only if we have failed probes)
               if (has_failed_probes) {
@@ -333,7 +338,7 @@ export function tokenize(
           boundary_flags !== undefined &&
           boundary_flags[(current_state << 8) + char_class] === 1
         ) {
-          if (continues_word(input, pos + 1)) char_class = 65535;
+          if (continues_word(input, pos + 1, word_chars?.[current_state])) char_class = 65535;
         }
 
         // check if this single-char char_maps rule has previously failed as a

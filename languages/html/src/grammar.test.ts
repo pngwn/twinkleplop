@@ -217,3 +217,24 @@ describe("HTML grammar — `<` in text", () => {
     ]);
   });
 });
+
+describe("HTML grammar — a custom element named like script or style", () => {
+  it("reads `<script-x>` as a plain tag", () => {
+    expect(tokens_of("<script-x>a < b</script-x>").map((t) => [t.type, t.value])).toEqual([
+      ["punctuation", "<"],
+      ["tag_name", "script-x"],
+      ["punctuation", ">"],
+      ["punctuation", "</"],
+      ["tag_name", "script-x"],
+      ["punctuation", ">"],
+    ]);
+  });
+
+  it("reads `<style-x>` as a plain tag", () => {
+    const tokens = tokens_of("<style-x>a{}</style-x>");
+    expect(tokens.filter((t) => t.type === "tag_name").map((t) => t.value)).toEqual([
+      "style-x",
+      "style-x",
+    ]);
+  });
+});
