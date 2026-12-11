@@ -51,6 +51,29 @@ describe("Rust Grammar", () => {
   }
 });
 
+describe("astral chars", () => {
+  const typed = (input: string) =>
+    get_tokens(input).map((t) => [t.type, input.slice(t.start, t.end)]);
+
+  it("keeps an emoji char literal whole", () => {
+    expect(typed("'😀'")).toEqual([["string", "'😀'"]]);
+  });
+
+  it("keeps an emoji char literal whole before more code", () => {
+    expect(typed("let c = '😀';")).toEqual([
+      ["keyword", "let"],
+      ["identifier", "c"],
+      ["operator", "="],
+      ["string", "'😀'"],
+      ["punctuation", ";"],
+    ]);
+  });
+
+  it("keeps an emoji byte char whole", () => {
+    expect(typed("b'😀'")).toEqual([["string", "b'😀'"]]);
+  });
+});
+
 describe("stack balance", () => {
   it("tokenizes the tail after 300 of every number form", () => {
     const unit =
