@@ -36,6 +36,13 @@ describe("Svelte language — script embedding", () => {
     expect(type_of(tokens, "const")).toBe("keyword");
     expect(type_of(tokens, "inc")).toBe("function"); // function-variable rule
   });
+
+  it("colors the script after a `</` in a string as JavaScript", () => {
+    const tokens = enrich(`<script>const s = "</div>"; let x = 1;</script>`);
+    expect(type_of(tokens, '"</div>"')).toBe("string");
+    expect(type_of(tokens, "let")).toBe("keyword");
+    expect(type_of(tokens, "1")).toBe("number");
+  });
 });
 
 describe("Svelte language — style embedding", () => {

@@ -110,6 +110,21 @@ describe("HTML language — style embedding", () => {
   });
 });
 
+describe("HTML language — `</` inside script and style", () => {
+  it("colors the script after a `</` in a string as JavaScript", () => {
+    const tokens = tokens_of(`<script>const s = "</div>"; let x = 1;</script>`);
+    expect(type_of(tokens, '"</div>"')).toBe("string");
+    expect(type_of(tokens, "let")).toBe("keyword");
+    expect(type_of(tokens, "1")).toBe("number");
+  });
+
+  it("colors the style after a `</` in a string as CSS", () => {
+    const tokens = tokens_of(`<style>a { content: "</div>"; color: red }</style>`);
+    expect(type_of(tokens, '"</div>"')).toBe("string");
+    expect(type_of(tokens, "color")).toBe("property");
+  });
+});
+
 describe("HTML language — combined document", () => {
   it("composes HTML + CSS + JS in a single pass", () => {
     const src = `<!DOCTYPE html>

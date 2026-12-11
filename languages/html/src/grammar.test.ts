@@ -185,6 +185,93 @@ describe("HTML grammar — style element", () => {
   });
 });
 
+describe("HTML grammar — `</` inside script and style", () => {
+  const raw_of = (src: string, type: string) =>
+    tokens_of(src)
+      .filter((t) => t.type === type)
+      .map((t) => t.value);
+  const names_of = (src: string) =>
+    tokens_of(src)
+      .filter((t) => t.type === "tag_name")
+      .map((t) => t.value);
+
+  it.each([
+    ['const s = "</div>"; let x = 1;'],
+    ["const s = `</div>`; let x = 1;"],
+    ["// </div>\nlet x = 1;"],
+    ["/* </p> */ let x = 1;"],
+    ["let ok = /</.test(s); let x = 1;"],
+    ["if (a </b/.x) f();"],
+    ["</"],
+    ["x </scripts> y </scrip> z"],
+    ["a </é b"],
+  ])("keeps a `</` that is not `</script` as script text in %j", (body) => {
+    const src = `<script>${body}</script><p>`;
+    expect(raw_of(src, "raw_script")).toEqual([body]);
+    expect(names_of(src)).toEqual(["script", "script", "p"]);
+  });
+
+  it.each([
+    ['a { content: "</div>"; color: red }'],
+    ["/* </div> */ a { color: red }"],
+    ["a::after { content: '</' }"],
+    ["x </styles> y"],
+  ])("keeps a `</` that is not `</style` as style text in %j", (body) => {
+    const src = `<style>${body}</style><p>`;
+    expect(raw_of(src, "raw_style")).toEqual([body]);
+    expect(names_of(src)).toEqual(["style", "style", "p"]);
+  });
+
+  it.each([["</script >"], ["</script\n>"], ["</SCRIPT\t>"], ["</script/>"], ['</script x=">">']])(
+    "ends script data at %j, as a browser does",
+    (close) => {
+      const src = `<script>a()${close}<p>`;
+      expect(raw_of(src, "raw_script")).toEqual(["a()"]);
+      expect(names_of(src).at(-1)).toBe("p");
+      const last = tokens_of(src).at(-1);
+      expect(last).toMatchObject({ type: "punctuation", value: ">" });
+      expect(last?.end).toBe(src.length);
+    },
+  );
+
+  it.each([["</style >"], ["</STYLE\n>"], ["</style/>"]])(
+    "ends style data at %j, as a browser does",
+    (close) => {
+      const src = `<style>a {}${close}<p>`;
+      expect(raw_of(src, "raw_style")).toEqual(["a {}"]);
+      expect(names_of(src).at(-1)).toBe("p");
+    },
+  );
+
+  // the main loop reads one char per step, so charCodeAt calls count the work.
+  // doubling the input adds about twice the work of the last doubling when
+  // linear, about four times when quadratic
+  it.each([
+    ["<script>", "a </b "],
+    ["<style>", "a </b "],
+  ])("work grows linearly with many `</` after %j and no closer", (open, unit) => {
+    const [w400, w800, w1600] = [400, 800, 1600].map((n) =>
+      char_reads(() => tokens_of(open + unit.repeat(n))),
+    );
+    expect((w1600 - w800) / (w800 - w400)).toBeLessThan(2.5);
+  });
+});
+
+function char_reads(work: () => void): number {
+  const saved = String.prototype.charCodeAt;
+  let calls = 0;
+  String.prototype.charCodeAt = function (this: string, index: number) {
+    calls++;
+    return saved.call(this, index);
+  };
+  try {
+    work();
+  } finally {
+    String.prototype.charCodeAt = saved;
+  }
+  return calls;
+}
+
 describe("HTML grammar — `<` in text", () => {
   const pairs = (src: string) => tokens_of(src).map((t) => [t.type, t.value]);
 
