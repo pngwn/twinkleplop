@@ -1575,4 +1575,15 @@ describe("TypeScript private names", () => {
   it("a private name is one name, even spelled like a keyword, and a slash after it divides", () => {
     expect(cases.map(([src]) => [src, read(src)])).toEqual(cases);
   });
+  it("a # not followed by a name start, as in a shebang, gets no token", () => {
+    const hashes = (src: string) => read(src).filter((t) => t.includes("#"));
+    const srcs = [
+      "#!/usr/bin/env node\nclass A { #x; }",
+      "f(a, #!b);\nclass A { #x; }",
+      "x = `${a + #!b}`;\nclass A { #x; }",
+      "if (#!b) c;\nclass A { #x; }",
+      "x = this.# / 2;\nclass A { #x; }",
+    ];
+    expect(srcs.map(hashes)).toEqual(srcs.map(() => ["property #x"]));
+  });
 });

@@ -725,4 +725,46 @@ describe("TSX private names", () => {
   it("a private name is one name, even spelled like a keyword, and a slash after it divides", () => {
     expect(cases.map(([src]) => [src, read(src)])).toEqual(cases);
   });
+  it("a # not followed by a name start, as in a shebang, gets no token", () => {
+    const hashes = (src: string) => read(src).filter((t) => t.includes("#"));
+    const srcs = [
+      "#!/usr/bin/env node\nclass A { #x; }",
+      "f(a, #!b);\nclass A { #x; }",
+      "x = `${a + #!b}`;\nclass A { #x; }",
+      "if (#!b) c;\nclass A { #x; }",
+      "x = this.# / 2;\nclass A { #x; }",
+    ];
+    expect(srcs.map(hashes)).toEqual(srcs.map(() => ["property #x"]));
+  });
+});
+
+describe("TSX slash after an element", () => {
+  // the tokens that read a slash, as `type value`
+  const slashes = (src: string) => {
+    const result = language(src);
+    const out: string[] = [];
+    for (let i = 0; i < result.tokens.length; i += 3) {
+      const type = result.token_types[result.tokens[i]];
+      const value = src.slice(result.tokens[i + 1], result.tokens[i + 2]);
+      if (type === "regex" || (type === "operator" && value.startsWith("/")))
+        out.push(`${type} ${value}`);
+    }
+    return out;
+  };
+  const cases: [string, string[]][] = [
+    ["x = <p>a</p> / 2 / b;", ["operator /", "operator /"]],
+    ["x = <p /> / 2 / b;", ["operator /", "operator /"]],
+    ['x = <p a="1" /> / 2 / b;', ["operator /", "operator /"]],
+    ["x = <>a</> / 2 / b;", ["operator /", "operator /"]],
+    ["f(<p>a</p>\n  / 2 / b);", ["operator /", "operator /"]],
+    ["x = `${<p>a</p> / 2 / b}`;", ["operator /", "operator /"]],
+    ["if (<p>a</p> / 2 / b) c;", ["operator /", "operator /"]],
+    ["x = <p>a</p> /* c */ /= 2;", ["operator /="]],
+    ["x = <p>{a} /c/ <b /> / d</p>;", []],
+    ["x = <p>a</p>;\n/c/.test(s);", ["regex /c/"]],
+  ];
+
+  it("a slash after an element divides, and one in its text is text", () => {
+    expect(cases.map(([src]) => [src, slashes(src)])).toEqual(cases);
+  });
 });
