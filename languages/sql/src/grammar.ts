@@ -50,6 +50,7 @@ import {
   DIGIT,
   HEX,
   LETTER,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -136,6 +137,7 @@ const OPERATORS = [
 // ---------------------------------------------------------------------------
 
 const WS = on([" ", "\t", "\n", "\r"]);
+const ASTRAL = astral_escape(TOKENS.string_escape);
 const LINE_COMMENT_DASH = within("--", "\n", TOKENS.comment);
 const LINE_COMMENT_HASH = { ...within("#", "\n", TOKENS.comment), seal: true };
 
@@ -330,15 +332,18 @@ export default define_grammar({
     // so remaining chars fall back to the parent string body.
     // -----------------------------------------------------------------
     esc_simple: {
-      rules: [fallback({ token: TOKENS.string_escape, exit: true })],
+      rules: [ASTRAL.rule, fallback({ token: TOKENS.string_escape, exit: true })],
     },
 
     e_esc_start: {
       rules: [
         match(range([["0", "7"]]), TOKENS.string_escape, goto("esc_oct_d2")),
+        ASTRAL.rule,
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },
+
+    ...ASTRAL.states,
 
     esc_hex_d1: {
       rules: [match(HEX, TOKENS.string_escape, goto("esc_hex_d2")), fallback(leave())],

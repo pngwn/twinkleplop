@@ -47,6 +47,8 @@ const ATTRIBUTE_OPERATORS = match(["~=", "|=", "^=", "$=", "*=", "="], TOKENS.op
 const COMBINATORS = match([">", "+", "~"], TOKENS.operator);
 
 const ASTRAL = astral_escape(TOKENS.string_escape);
+// an escape in a string or a name (css-syntax-3 §4.3.7) takes the same sub-machine
+const ESCAPE = match("\\", TOKENS.string_escape, enter("esc_start"));
 
 /**
  * Simplified CSS Grammar — no nested block tracking.
@@ -281,6 +283,7 @@ export default define_grammar({
       rules: [
         match(ALNUM, TOKENS.selector),
         match(["-", "_"], TOKENS.selector),
+        ESCAPE,
         // Handle pseudo-class
         match(":", TOKENS.selector_pseudo, enter("pseudo")),
         match("{", TOKENS.punctuation, enter("declaration")),
@@ -293,6 +296,7 @@ export default define_grammar({
       rules: [
         match(ALNUM, TOKENS.selector_id),
         match(["-", "_"], TOKENS.selector_id),
+        ESCAPE,
         fallback(leave()),
       ],
     },
@@ -302,6 +306,7 @@ export default define_grammar({
       rules: [
         match(ALNUM, TOKENS.selector_class),
         match(["-", "_"], TOKENS.selector_class),
+        ESCAPE,
         fallback(leave()),
       ],
     },
@@ -463,7 +468,12 @@ export default define_grammar({
 
     // General identifier state
     identifier: {
-      rules: [match(ALNUM, TOKENS.selector), match(["-", "_"], TOKENS.selector), fallback(leave())],
+      rules: [
+        match(ALNUM, TOKENS.selector),
+        match(["-", "_"], TOKENS.selector),
+        ESCAPE,
+        fallback(leave()),
+      ],
     },
 
     // Negative number or identifier starting with dash
@@ -482,19 +492,11 @@ export default define_grammar({
     // `string_double` and `string_single` is the terminator quote.
     // -----------------------------------------------------------------
     string_double: {
-      rules: [
-        match("\\", TOKENS.string_escape, enter("esc_start")),
-        match('"', TOKENS.string, leave()),
-        fallback({ token: TOKENS.string }),
-      ],
+      rules: [ESCAPE, match('"', TOKENS.string, leave()), fallback({ token: TOKENS.string })],
     },
 
     string_single: {
-      rules: [
-        match("\\", TOKENS.string_escape, enter("esc_start")),
-        match("'", TOKENS.string, leave()),
-        fallback({ token: TOKENS.string }),
-      ],
+      rules: [ESCAPE, match("'", TOKENS.string, leave()), fallback({ token: TOKENS.string })],
     },
 
     // -----------------------------------------------------------------
