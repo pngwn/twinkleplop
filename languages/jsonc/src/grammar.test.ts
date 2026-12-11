@@ -129,3 +129,18 @@ describe("key promotion", () => {
     expect(pairs(input, tokenize(input, grammar))[1]).toEqual(["string", '"a"']);
   });
 });
+
+describe("an escape takes a whole astral char", () => {
+  it.each([['{ "a": "\\😀" }']])(
+    "an escaped astral char in %j is one escape, not split between its halves",
+    (input) => {
+      const escapes = get_tokens(input).filter((t) => t.type === "string_escape");
+      expect(escapes.map((t) => t.match)).toEqual(["\\😀"]);
+    },
+  );
+
+  it("a lone high half after a backslash is still taken alone", () => {
+    const escapes = get_tokens('{ "a": "\\\ud83dx" }').filter((t) => t.type === "string_escape");
+    expect(escapes.map((t) => t.match)).toEqual(["\\\ud83d"]);
+  });
+});

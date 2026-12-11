@@ -229,3 +229,28 @@ describe("Dockerfile grammar", () => {
     expect(html).not.toContain("raw_");
   });
 });
+
+describe("an escape takes a whole astral char", () => {
+  it.each([
+    ["RUN echo ${a\\😀}", ["variable", "${a"]],
+    ["ENV a=${b:-\\😀}", ["variable", "${b:-"]],
+  ])("an escaped astral char in %j is one escape, not split between its halves", (input, open) => {
+    expect(
+      tokens(input)
+        .slice(-3)
+        .map((t) => [t.type, t.match]),
+    ).toEqual([open, ["string", "\\😀"], ["variable", "}"]]);
+  });
+
+  it("a lone high half after a backslash is still taken alone", () => {
+    expect(
+      tokens("RUN echo ${a\\\ud83dx}")
+        .slice(-3)
+        .map((t) => [t.type, t.match]),
+    ).toEqual([
+      ["variable", "${a"],
+      ["string", "\\\ud83d"],
+      ["variable", "x}"],
+    ]);
+  });
+});

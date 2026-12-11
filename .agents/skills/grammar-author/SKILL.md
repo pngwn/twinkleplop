@@ -132,7 +132,7 @@ range([
 ]); // letter range
 ```
 
-Pre-built: LETTER, DIGIT, ALNUM, HEX, LOWER, UPPER. Mix exact strings and ranges in one match():
+Pre-built: LETTER, DIGIT, ALNUM, HEX, LOWER, UPPER, HIGH_SURROGATE, LOW_SURROGATE (the two UTF-16 halves of an astral char; an escape state that takes one char should take both halves, with `astral_escape(token)`: put its `rule` before the fallback and spread its `states`). Mix exact strings and ranges in one match():
 
 ```js
 match(["_", "$", LETTER], TOKENS.identifier);

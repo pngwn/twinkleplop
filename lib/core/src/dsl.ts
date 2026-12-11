@@ -2,7 +2,7 @@
 // All helpers are pure factories producing GrammarRule objects (or arrays/partial
 // rules) that the compiler already understands — no compiler changes required.
 
-import type { GrammarRule } from "./types";
+import type { GrammarRule, GrammarState } from "./types";
 
 // ---------------------------------------------------------------------------
 // Range tag — lets a single `match(...)` call mix exact strings with char ranges
@@ -43,6 +43,10 @@ export const HEX: RangeTag = range([
   ["a", "f"],
   ["A", "F"],
 ]);
+/** The first UTF-16 unit of a char outside the basic plane, such as an emoji. */
+export const HIGH_SURROGATE: RangeTag = range([[0xd800, 0xdbff]]);
+/** The second UTF-16 unit of a char outside the basic plane. */
+export const LOW_SURROGATE: RangeTag = range([[0xdc00, 0xdfff]]);
 
 // ---------------------------------------------------------------------------
 // Transition helpers — partial rules that spread into a full rule
@@ -150,4 +154,29 @@ export const within = (
 export const fallback = (opts: Partial<GrammarRule> = {}): GrammarRule => ({
   any: true,
   ...opts,
+});
+
+// ---------------------------------------------------------------------------
+// Astral escape helper
+// ---------------------------------------------------------------------------
+
+/**
+ * An escape that takes any one char must take an astral char (an emoji, many
+ * CJK chars) whole, both of its UTF-16 halves. Put `rule` before the escape
+ * state's fallback and spread `states` into the grammar's states. A lone high
+ * half is still taken alone. The state is named after the token unless named,
+ * so calls with different tokens get their own states.
+ *
+ * ```ts
+ * const ASTRAL = astral_escape(TOKENS.string_escape);
+ * esc_simple: { rules: [ASTRAL.rule, fallback({ token: TOKENS.string_escape, exit: true })] },
+ * ...ASTRAL.states,
+ * ```
+ */
+export const astral_escape = (
+  token: string,
+  state = `${token}_low_surrogate`,
+): { rule: GrammarRule; states: Record<string, GrammarState> } => ({
+  rule: match(HIGH_SURROGATE, token, goto(state)),
+  states: { [state]: { rules: [match(LOW_SURROGATE, token, leave()), fallback(leave())] } },
 });

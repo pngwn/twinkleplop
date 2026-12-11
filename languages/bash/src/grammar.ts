@@ -85,6 +85,7 @@ import {
   DIGIT,
   HEX,
   LETTER,
+  astral_escape,
   enter,
   fallback,
   goto,
@@ -431,6 +432,8 @@ const CMD_CONTEXT_RULES = cmd_context_rules(false);
 // grammar
 // ---------------------------------------------------------------------------
 
+const ASTRAL = astral_escape(TOKENS.string_escape, "ansi_esc_low_surrogate");
+
 export default define_grammar({
   name: "bash",
   states: {
@@ -627,11 +630,14 @@ export default define_grammar({
         match("U", TOKENS.string_escape, goto("ansi_esc_u8_d1")),
         match("c", TOKENS.string_escape, goto("ansi_esc_control")),
         match(range([["0", "7"]]), TOKENS.string_escape, goto("ansi_esc_oct_d2")),
+        ASTRAL.rule,
         // any other char is a simple 2-char escape — recognised
         // (\a \b \e \E \f \n \r \t \v \\ \' \" \?) or literal.
         fallback({ token: TOKENS.string_escape, exit: true }),
       ],
     },
+
+    ...ASTRAL.states,
 
     // \xHH — 1 to 2 hex digits.
     ansi_esc_hex_d1: {
@@ -683,7 +689,7 @@ export default define_grammar({
 
     // \cX — control character (any one char after \c).
     ansi_esc_control: {
-      rules: [fallback({ token: TOKENS.string_escape, exit: true })],
+      rules: [ASTRAL.rule, fallback({ token: TOKENS.string_escape, exit: true })],
     },
 
     // \NNN octal — 1 to 3 octal digits. first digit consumed by

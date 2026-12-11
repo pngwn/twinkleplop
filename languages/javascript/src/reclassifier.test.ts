@@ -1099,3 +1099,21 @@ describe("may_embed_groups", () => {
     expect(may_embed_groups("styled.div`a {}`")).toBe(false);
   });
 });
+
+describe("JavaScript escapes take a whole astral char", () => {
+  it.each([["'\\😀'"], ['"\\😀"'], ["`\\😀`"]])("%j has one escape, not split", (input) => {
+    expect(
+      enrich(input)
+        .filter((t) => t.type === "string_escape")
+        .map((t) => t.value),
+    ).toEqual(["\\😀"]);
+  });
+
+  it("a lone high half after a backslash is still taken alone", () => {
+    expect(
+      enrich("'\\\ud83dx'")
+        .filter((t) => t.type === "string_escape")
+        .map((t) => t.value),
+    ).toEqual(["\\\ud83d"]);
+  });
+});
