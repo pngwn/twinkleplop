@@ -402,14 +402,47 @@ export default define_grammar({
       rules: [match("<", TOKENS.operator, leave())],
     },
 
-    // emit `<` as tag-boundary and begin a jsx opening tag name.
+    // emit `<` as tag-boundary and begin a jsx opening tag name. the element
+    // pops back here, and a value is what came before, see jsx_after_probe
     jsx_tag_start: {
-      rules: [match("<", TOKENS.punctuation, goto("jsx_tag_name"))],
+      rules: [
+        on([...JS_SPACE, "/"], goto("jsx_after_probe")),
+        match("<", TOKENS.punctuation, enter("jsx_tag_name")),
+        fallback(leave()),
+      ],
     },
 
     // emit `<>` as tag-boundary and begin a jsx fragment children region.
     jsx_fragment_start: {
-      rules: [match("<>", TOKENS.punctuation, goto("jsx_children"))],
+      rules: [
+        on([...JS_SPACE, "/"], goto("jsx_after_probe")),
+        match("<>", TOKENS.punctuation, enter("jsx_children")),
+        fallback(leave()),
+      ],
+    },
+
+    // after an element, a slash is a division; anything else goes back to the
+    // state that read the element, which never sees the space looked past
+    jsx_after_probe: {
+      mode: "probe",
+      rules: [
+        on(JS_SPACE),
+        on(["//", "/*"], goto("jsx_after_gap")),
+        on("/", goto("jsx_after_slash")),
+        fallback(goto("jsx_after_leave")),
+      ],
+    },
+    jsx_after_leave: { rules: [fallback(leave())] },
+    jsx_after_gap: {
+      rules: [
+        SINGLE_LINE_COMMENT,
+        MULTI_LINE_COMMENT,
+        on(JS_SPACE),
+        fallback(goto("jsx_tag_start")),
+      ],
+    },
+    jsx_after_slash: {
+      rules: [on(JS_SPACE), match(["/=", "/"], TOKENS.operator, leave())],
     },
 
     // -------------------------------------------------------------------

@@ -369,12 +369,21 @@ export const tmpl_block_brace_state = (division_rules: object[]) => ({
 
 // A private name, as in `this.#x` or `#x in o`, is one name even when it is
 // spelled like a keyword (`#return`), and a value, so a slash after it
-// divides. `state` reads the rest of the name and goes on in the state after
-// a value of the context the `#` was read in
-export const private_name = (state: string) => match("#", TOKENS.property, goto(state));
+// divides. `state` reads the name and goes on in the state after a value of
+// the context the `#` was read in. A `#` without a name start after it (a
+// shebang `#!`) looks ahead in `${state}_probe` and gets no token
+export const private_name = (state: string) => on("#", goto(`${state}_probe`));
 export const private_name_state = (dest: string) => ({
-  rules: [match(NAME_CHARS, TOKENS.property), fallback(goto(dest))],
+  rules: [match(["#", ...NAME_CHARS], TOKENS.property), fallback(goto(dest))],
 });
+export const private_name_probe_state = (state: string) => ({
+  mode: "probe" as const,
+  rules: [on("#"), on(NAME_START, goto(state)), fallback(enter("private_hash"))],
+});
+// a `#` that starts no name, read without a token in the state that saw it
+export const private_hash_state = {
+  rules: [on("#", enter("private_hash")), fallback(leave())],
+};
 
 // Member access. After a `.` or `?.` only a name can follow, so the
 // keyword rules must not apply — `obj.default` is a property, not a
@@ -821,7 +830,10 @@ export default define_grammar({
       "private_name_tmpl",
     ),
     private_name: private_name_state("division"),
+    private_name_probe: private_name_probe_state("private_name"),
+    private_hash: private_hash_state,
     private_name_tmpl: private_name_state("tmpl_division"),
+    private_name_tmpl_probe: private_name_probe_state("private_name_tmpl"),
 
     identifier_probe: {
       mode: "probe",
@@ -860,6 +872,7 @@ export default define_grammar({
     paren_open: paren_open_state,
     paren_name: paren_name_state,
     paren_private_name: private_name_state("paren_value"),
+    paren_private_name_probe: private_name_probe_state("paren_private_name"),
     ...regex_literal_states("paren_regex_pattern", "paren_regex_flags", "paren_value", ["\n"]),
 
     call_operand: call_operand_state("division"),
@@ -893,6 +906,7 @@ export default define_grammar({
       "head_private_name",
     ),
     head_private_name: private_name_state("head_division"),
+    head_private_name_probe: private_name_probe_state("head_private_name"),
     head_identifier_probe: {
       mode: "probe",
       fallback: "head_identifier",
