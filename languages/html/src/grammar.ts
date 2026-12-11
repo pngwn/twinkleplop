@@ -183,7 +183,7 @@ export default define_grammar({
     },
 
     // -------------------------------------------------------------------
-    // script_content — raw text until `</script>`
+    // script_content — raw text until `</script` (any case) then whitespace, `/` or `>`
     // -------------------------------------------------------------------
     //
     // We can't atomically match `</script>` and emit three tokens
@@ -250,7 +250,7 @@ export default define_grammar({
     },
 
     // -------------------------------------------------------------------
-    // style_content — raw text until `</style>` (same probe-chain shape
+    // style_content — raw text until `</style` (any case) then whitespace, `/` or `>` (same probe-chain shape
     // as script_content; see the comment on script_content above).
     // -------------------------------------------------------------------
     style_content: {
