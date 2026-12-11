@@ -65,12 +65,11 @@ export function build_annotation_extractor(
   token_types: string[],
 ): AnnotationExtractor {
   const verb_to_plugin = build_verb_map(config.plugins);
-  const comment_id = token_types.indexOf("comment");
-  // when the host grammar has no comment token, annotation is inert: every
-  // call returns undefined immediately. this is the only no-op the extractor
-  // ever takes when annotation IS configured; we still hit the closure but
-  // the body short-circuits on the first comment-token lookup.
+  const host_comment_id = token_types.indexOf("comment");
+  // an embedded language can add the comment type after the host grammar, so look it up in the result
   return (input, result, open = false, comment_cut = -1) => {
+    const comment_id =
+      result.token_types === token_types ? host_comment_id : result.token_types.indexOf("comment");
     if (comment_id < 0) return undefined;
     // whole-input short-circuit: if `[!` doesn't appear anywhere in the
     // source, no comment can contain a marker, so we skip the per-comment

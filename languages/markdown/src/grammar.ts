@@ -27,7 +27,8 @@
 //   - inline constructs: code span (single-backtick only), emphasis / strong
 //     via * and _, gfm strikethrough (~~), links `[text](url)`, images
 //     `![alt](url)`, reference link shapes, angle-bracket autolinks,
-//     html-style entity references, backslash escapes, hard line breaks
+//     html comments, html-style entity references, backslash escapes,
+//     hard line breaks
 //   - gfm task list markers `[ ]` / `[x]` / `[X]` at the start of a list item
 //
 // known limitations (deliberate, per RESEARCH.md and the design plan):
@@ -126,9 +127,12 @@ const HARD_BREAK_UNWIND = on("\\\n", leave());
 // the body states close with matching *-close markers. the same delimiter
 // string appears as both open and close, but they're in DIFFERENT rules
 // and DIFFERENT states, so they can carry different types.
+const COMMENT = within("<!--", "-->", TOKENS.comment);
+
 const LINK_OPENERS = [
   match("![", TOKENS.link_text_open, enter("link_text")),
   match("[", TOKENS.link_text_open, enter("link_text")),
+  COMMENT,
   match("<", TOKENS.autolink_open, enter("autolink_body")),
   match("&", TOKENS.entity, enter("entity_body")),
   match("`", TOKENS.code_open, enter("code_body")),
@@ -376,6 +380,7 @@ export default define_grammar({
         match("]", TOKENS.link_text_close, goto("link_after_close")),
         on("\n", leave()),
         ...NESTED_SUB_RULES,
+        COMMENT,
         match("<", TOKENS.autolink_open, enter("autolink_body")),
         match("&", TOKENS.entity, enter("entity_body")),
         match("`", TOKENS.code_open, enter("code_body")),
