@@ -152,9 +152,13 @@ function take_memo(): ProbeMemo {
   memo.clock = 0;
   memo.rec_ok = false;
   memo.walk = null;
-  // a long input's buffer is not kept past the call that needed it
-  if (memo.cells.length > MAX_RETAINED_MEMO * MEMO_COLUMNS * 2) memo.cells = new Uint16Array(0);
   return memo;
+}
+
+// a long input's buffer is not kept past the call that needed it
+function release_memo(memo: ProbeMemo): void {
+  if (memo.cells.length > MAX_RETAINED_MEMO * MEMO_COLUMNS * 2) memo.cells = new Uint16Array(0);
+  spare_memo = memo;
 }
 
 function start_walk(memo: ProbeMemo, sp: number, len: number): void {
@@ -1585,7 +1589,7 @@ export function tokenize(
   }
   // INTROSPECTION_END
 
-  if (active_memo !== null) spare_memo = active_memo;
+  if (active_memo !== null) release_memo(active_memo);
   active_memo = outer_memo;
   stack_pool.push(state_stack);
 
