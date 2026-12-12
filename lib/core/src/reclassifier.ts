@@ -1897,18 +1897,30 @@ export function is_value_only_operator(input: string, s: number, e: number): boo
   return k < e && input.charCodeAt(k) === CH_EQ;
 }
 
-// close of each `<` by token index, valid only at single `<` operators, -1 when unclosed
-// one pass answers every `<`: open scans are grouped by the brace level they
+// angle group closes by token index, filled lazily as callers ask in token order
+// one walk answers every `<`: open scans are grouped by the brace level they
 // started at, a `<` raises every open scan, a `>` run lowers only the top
-// group, and later scans in a group always sit lower than earlier ones
+// group, and later scans in a group always sit lower than earlier ones.
+// with no scan open nothing before the next asked `<` matters, so the walk
+// jumps there: ordinary code walks only its angle groups
+const AM_PENDING = -2;
 let am_close = new Int32Array(0);
+let am_gen = new Int32Array(0);
 let am_scan = new Int32Array(64);
 let am_key = new Int32Array(64);
 let am_group_start = new Int32Array(64);
 let am_group_pops = new Int32Array(64);
+let am_generation = 0;
+let am_cursor = 0;
+let am_sp = 0;
+let am_gp = 1;
+let am_raised = 0;
+let am_input = "";
+let am_tokens = new Uint32Array(0);
+let am_count = 0;
+let am_op = -1;
+let am_punct = -1;
 let am_built_run = -1;
-let am_built_op = -1;
-let am_built_punct = -1;
 
 function grow_int32(a: Int32Array, need: number): Int32Array {
   if (need < a.length) return a;
@@ -1917,7 +1929,7 @@ function grow_int32(a: Int32Array, need: number): Int32Array {
   return grown;
 }
 
-function fill_angle_closes(
+function angle_reset(
   input: string,
   tokens: Uint32Array,
   count: number,
@@ -1925,80 +1937,144 @@ function fill_angle_closes(
   punct_id: number,
 ): void {
   if (am_close.length < count) {
-    am_close = new Int32Array(Math.max(count, am_close.length * 2));
+    const size = Math.max(count, am_close.length * 2);
+    am_close = new Int32Array(size);
+    am_gen = new Int32Array(size);
   }
-  let sp = 0;
-  let gp = 1;
+  am_generation++;
+  am_input = input;
+  am_tokens = tokens;
+  am_count = count;
+  am_op = operator_id;
+  am_punct = punct_id;
+  am_cursor = 0;
+  am_sp = 0;
+  am_gp = 1;
   am_group_start[0] = 0;
   am_group_pops[0] = 0;
-  let raised = 0;
-  for (let j = 0; j < count; j++) {
-    const base = j * 3;
-    const t = tokens[base];
-    const s = tokens[base + 1];
-    const e = tokens[base + 2];
-    if (t === operator_id) {
-      if (e - s === 1 && input.charCodeAt(s) === CH_LT) {
-        raised++;
-        am_close[j] = -1;
-        if (sp === am_scan.length) {
-          am_scan = grow_int32(am_scan, sp);
-          am_key = grow_int32(am_key, sp);
-        }
-        am_scan[sp] = j;
-        am_key[sp] = raised - am_group_pops[gp - 1];
-        sp++;
-      } else {
-        const pops = angle_pops(input, s, e);
-        if (pops > 0) {
-          const g = gp - 1;
-          const level = raised - (am_group_pops[g] += pops);
-          const floor = am_group_start[g];
-          // a scan's depth is 1 + level - key
-          while (sp > floor && level < am_key[sp - 1]) am_close[am_scan[--sp]] = j;
-        } else if (is_value_only_operator(input, s, e)) {
-          sp = 0;
-          gp = 1;
-          am_group_start[0] = 0;
-        }
+}
+
+// ends the open scans from `to` up, unclosed
+function angle_end_scans(to: number): void {
+  for (let k = to; k < am_sp; k++) am_close[am_scan[k]] = -1;
+  am_sp = to;
+}
+
+function angle_step(): void {
+  const j = am_cursor++;
+  const input = am_input;
+  const tokens = am_tokens;
+  const base = j * 3;
+  const t = tokens[base];
+  const s = tokens[base + 1];
+  const e = tokens[base + 2];
+  if (t === am_op) {
+    if (e - s === 1 && input.charCodeAt(s) === CH_LT) {
+      am_raised++;
+      am_close[j] = AM_PENDING;
+      am_gen[j] = am_generation;
+      const sp = am_sp;
+      if (sp === am_scan.length) {
+        am_scan = grow_int32(am_scan, sp);
+        am_key = grow_int32(am_key, sp);
       }
-    } else if (t === punct_id) {
-      for (let p = s; p < e; p++) {
-        const c = input.charCodeAt(p);
-        if (c === CH_BRACE_OPEN) {
-          if (gp === am_group_start.length) {
-            am_group_start = grow_int32(am_group_start, gp);
-            am_group_pops = grow_int32(am_group_pops, gp);
-          }
-          am_group_start[gp] = sp;
-          am_group_pops[gp] = 0;
-          gp++;
-        } else if (c === CH_BRACE_CLOSE) {
-          sp = am_group_start[gp - 1];
-          if (gp > 1) gp--;
-        } else if (c === CH_SEMI) {
-          sp = am_group_start[gp - 1];
+      am_scan[sp] = j;
+      am_key[sp] = am_raised - am_group_pops[am_gp - 1];
+      am_sp = sp + 1;
+    } else {
+      const pops = angle_pops(input, s, e);
+      if (pops > 0) {
+        const g = am_gp - 1;
+        // a scan's depth is 1 + level - key
+        const level = am_raised - (am_group_pops[g] += pops);
+        const floor = am_group_start[g];
+        let sp = am_sp;
+        while (sp > floor && level < am_key[sp - 1]) am_close[am_scan[--sp]] = j;
+        am_sp = sp;
+      } else if (is_value_only_operator(input, s, e)) {
+        angle_end_scans(0);
+        am_gp = 1;
+      }
+    }
+  } else if (t === am_punct) {
+    for (let p = s; p < e; p++) {
+      const c = input.charCodeAt(p);
+      if (c === CH_BRACE_OPEN) {
+        const gp = am_gp;
+        if (gp === am_group_start.length) {
+          am_group_start = grow_int32(am_group_start, gp);
+          am_group_pops = grow_int32(am_group_pops, gp);
         }
+        am_group_start[gp] = am_sp;
+        am_group_pops[gp] = 0;
+        am_gp = gp + 1;
+      } else if (c === CH_BRACE_CLOSE) {
+        angle_end_scans(am_group_start[am_gp - 1]);
+        if (am_gp > 1) am_gp--;
+      } else if (c === CH_SEMI) {
+        angle_end_scans(am_group_start[am_gp - 1]);
       }
     }
   }
 }
 
+function angle_close_of(open: number): number {
+  if (open < 0 || open >= am_count) return -1;
+  const ob = open * 3;
+  if (
+    am_tokens[ob] !== am_op ||
+    am_tokens[ob + 2] - am_tokens[ob + 1] !== 1 ||
+    am_input.charCodeAt(am_tokens[ob + 1]) !== CH_LT
+  ) {
+    return -1;
+  }
+  if (am_gen[open] !== am_generation) {
+    if (open < am_cursor) {
+      // asked out of order behind a jump: start over from here
+      am_sp = 0;
+      am_cursor = open;
+    }
+    while (am_cursor < open) {
+      if (am_sp === 0) {
+        am_cursor = open;
+        break;
+      }
+      angle_step();
+    }
+    if (am_sp === 0) {
+      am_gp = 1;
+      am_group_start[0] = 0;
+    }
+  }
+  while (
+    am_cursor < am_count &&
+    (am_gen[open] !== am_generation || am_close[open] === AM_PENDING)
+  ) {
+    angle_step();
+  }
+  if (am_close[open] === AM_PENDING) angle_end_scans(0);
+  return am_close[open];
+}
+
 /**
- * Finds where every angle group in a token stream closes, in one pass. For
- * each single `<` operator token it records the index of the operator token
- * whose `>` run brings the group back to depth zero, or -1 when the group
- * never closes. A group counts every later `<`, takes `>` runs of one to
- * three chars only at its own brace level, and fails at a `;` at its own
- * brace level, at a `}` that closes that level, or at an operator only a
- * value expression can hold (see `is_value_only_operator`).
+ * Finds where angle groups in a token stream close, reading each token at
+ * most once however many groups never close. The returned lookup takes the
+ * token index of a single `<` operator and gives the index of the operator
+ * token whose `>` run brings its group back to depth zero, or -1 when the
+ * group never closes (or the token is not a single `<`). A group counts every
+ * later `<`, takes `>` runs of one to three chars only at its own brace level,
+ * and fails at a `;` at its own brace level, at a `}` that closes that level,
+ * or at an operator only a value expression can hold (see
+ * `is_value_only_operator`).
  *
- * The returned table is shared and is overwritten by the next call. Entries
- * at tokens other than a single `<` operator are not set.
+ * Ask in token order: the walk stops at the last answer and skips ahead to
+ * the next `<` asked about. Asking about an earlier `<` still answers right,
+ * at the cost of walking again. The lookup is shared and is reset by the next
+ * call, and the tokens it reads must not change while it is in use.
  *
  * @example
- * const closes = angle_group_closes(input, tokens, tokens.length / 3, operator_id, punct_id);
- * const close = closes[lt]; // -1 when the `<` at token lt never closes
+ * const close_of = angle_group_closes(input, tokens, tokens.length / 3, operator_id, punct_id);
+ * const close = close_of(lt); // -1 when the `<` at token lt never closes
  */
 export function angle_group_closes(
   input: string,
@@ -2006,27 +2082,26 @@ export function angle_group_closes(
   count: number,
   operator_id: number,
   punct_id: number,
-): Int32Array {
+): (open: number) => number {
   am_built_run = -1;
-  fill_angle_closes(input, tokens, count, operator_id, punct_id);
-  return am_close;
+  angle_reset(input, tokens, count, operator_id, punct_id);
+  return angle_close_of;
 }
 
-// the per-run table behind type_span_verify_angle, built on first use in a rewrite loop
-function angle_closes_for_run(
+// the per-run lookup behind type_span_verify_angle, reset on first use in a rewrite loop
+function angle_close_for_run(
   input: string,
   tokens: Uint32Array,
   count: number,
   operator_id: number,
   punct_id: number,
-): Int32Array {
-  if (am_built_run !== bm_run || am_built_op !== operator_id || am_built_punct !== punct_id) {
-    fill_angle_closes(input, tokens, count, operator_id, punct_id);
+  open: number,
+): number {
+  if (am_built_run !== bm_run || am_op !== operator_id || am_punct !== punct_id) {
+    angle_reset(input, tokens, count, operator_id, punct_id);
     am_built_run = bm_run;
-    am_built_op = operator_id;
-    am_built_punct = punct_id;
   }
-  return am_close;
+  return angle_close_of(open);
 }
 
 // does the angle group opening at `idx` close and hand straight over to a
@@ -2146,7 +2221,7 @@ function type_span_verify_angle(
     tokens[ob] === spec.operator_id &&
     tokens[ob + 2] - tokens[ob + 1] === 1 &&
     input.charCodeAt(tokens[ob + 1]) === CH_LT
-      ? angle_closes_for_run(input, tokens, count, spec.operator_id, spec.punct_id)[open]
+      ? angle_close_for_run(input, tokens, count, spec.operator_id, spec.punct_id, open)
       : type_span_scan_angle(spec, tokens, idx, count, input, trivia);
   if (matched_close < 0) return false;
   const after = params_next_non_trivia(tokens, matched_close + 1, count, trivia);

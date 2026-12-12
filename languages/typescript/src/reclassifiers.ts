@@ -912,7 +912,7 @@ export const promote_ts_generic_calls: Reclassifier = (input, result) => {
     token_types.push("function");
   }
   const view = make_token_view(input, tokens, token_types);
-  let closes: Int32Array | null = null;
+  let close_of: ((open: number) => number) | null = null;
 
   for (
     let lt = next_lt_operator(view, input, tokens, 0, operator_id);
@@ -921,8 +921,8 @@ export const promote_ts_generic_calls: Reclassifier = (input, result) => {
   ) {
     const i = view.prev_non_trivia(lt - 1);
     if (i < 0 || view.kind_of(i) !== identifier_id) continue;
-    closes ??= angle_group_closes(input, tokens, view.count, operator_id, punctuation_id);
-    const matched_close = closes[lt];
+    close_of ??= angle_group_closes(input, tokens, view.count, operator_id, punctuation_id);
+    const matched_close = close_of(lt);
     if (matched_close < 0) continue;
     const after = view.next_non_trivia(matched_close + 1);
     if (after < 0) continue;
@@ -1013,8 +1013,8 @@ export const retag_generic_angles: Reclassifier = (input, result) => {
     return false;
   };
 
-  // built before any retag; each lookup is past the last retagged group
-  let closes: Int32Array | null = null;
+  // each lookup is past the last retagged group, so the walk never reads a retag
+  let close_of: ((open: number) => number) | null = null;
   let i = next_lt_operator(view, input, tokens, 0, operator_id);
   while (i >= 0) {
     const prev = view.prev_non_trivia(i - 1);
@@ -1023,8 +1023,8 @@ export const retag_generic_angles: Reclassifier = (input, result) => {
       continue;
     }
 
-    closes ??= angle_group_closes(input, tokens, view.count, operator_id, punctuation_id);
-    const close_idx = closes[i];
+    close_of ??= angle_group_closes(input, tokens, view.count, operator_id, punctuation_id);
+    const close_idx = close_of(i);
     if (close_idx < 0) {
       i = next_lt_operator(view, input, tokens, i + 1, operator_id);
       continue;

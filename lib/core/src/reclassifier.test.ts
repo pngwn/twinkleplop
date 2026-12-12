@@ -2660,10 +2660,17 @@ describe("angle_group_closes", () => {
         input += text;
       }
       const tokens = Uint32Array.from(spans);
-      const closes = angle_group_closes(input, tokens, len, OP, PUNCT);
+      const lts: number[] = [];
       for (let k = 0; k < len; k++) {
-        if (types[k] !== OP || input.slice(tokens[k * 3 + 1], tokens[k * 3 + 2]) !== "<") continue;
-        expect([input, k, closes[k]]).toEqual([input, k, scan(input, tokens, k)]);
+        if (types[k] === OP && input.slice(tokens[k * 3 + 1], tokens[k * 3 + 2]) === "<")
+          lts.push(k);
+      }
+      // ask about every `<`, about some in token order, and once out of order
+      const asked = round % 3 === 0 ? lts : lts.filter(() => next(2) === 0);
+      if (round % 5 === 0) asked.push(...lts.slice(0, 2));
+      const close_of = angle_group_closes(input, tokens, len, OP, PUNCT);
+      for (const k of asked) {
+        expect([input, k, close_of(k)]).toEqual([input, k, scan(input, tokens, k)]);
       }
     }
   });
@@ -2677,8 +2684,9 @@ describe("angle_group_closes", () => {
       spans.push(t, input.length, input.length + p.length);
       input += p;
     }
-    const closes = angle_group_closes(input, Uint32Array.from(spans), parts.length, OP, PUNCT);
-    expect(closes[0]).toBe(6);
-    expect(closes[8]).toBe(-1);
+    const close_of = angle_group_closes(input, Uint32Array.from(spans), parts.length, OP, PUNCT);
+    expect(close_of(0)).toBe(6);
+    expect(close_of(8)).toBe(-1);
+    expect(close_of(1)).toBe(-1);
   });
 });
