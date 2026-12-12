@@ -211,9 +211,11 @@ describe("process_type", () => {
     })(`const x = 1\n//    ^?\n`);
     expect(seen).toEqual(["const x: 1", "const x: 1"]);
     expect(html).toContain(
-      `<span class="twoslash-popover-type"><span class="constant">CONST</span>`,
+      `<span class="twoslash-popover-type"><span class="tok constant">CONST</span>`,
     );
-    expect(html).toContain(`<span class="twoslash-query-type"><span class="constant">CONST</span>`);
+    expect(html).toContain(
+      `<span class="twoslash-query-type"><span class="tok constant">CONST</span>`,
+    );
   });
 
   it("renders an empty type element for an empty return", () => {
@@ -254,6 +256,29 @@ const v = make({ a: 1 })
     const html = build()(code, { escape: BRACES });
     expect(html).toBe(build({ escape: BRACES })(code));
     expect(build({ escape: { "{": "x" } })(code, { escape: BRACES })).toBe(html);
+  });
+
+  it("takes the map from render options given to render directly, over options", () => {
+    const source = "const a = { b: 1 }";
+    const result = {
+      code: source,
+      nodes: [
+        {
+          type: "hover",
+          start: 6,
+          length: 1,
+          line: 0,
+          character: 6,
+          text: "const a: { b: number }",
+        },
+      ],
+    } as unknown as TwoslashReturn;
+    const direct = (options: HighlightOptions) =>
+      render(source, language(source), result, options, { escape: BRACES });
+    const html = direct({});
+    expect(html).not.toMatch(/[{}]/);
+    expect(html).toContain("&#123;");
+    expect(direct({ escape: { "{": "x" } })).toBe(html);
   });
 
   it("leaves render_docs output as it is", () => {

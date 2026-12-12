@@ -115,6 +115,8 @@ describe("process_type", () => {
       },
     })(fixture("query.svelte"));
     expect(seen.some((type) => type.startsWith("const user:"))).toBe(true);
-    expect(html).toContain(`<span class="twoslash-query-type"><span class="constant">CONST</span>`);
+    expect(html).toContain(
+      `<span class="twoslash-query-type"><span class="tok constant">CONST</span>`,
+    );
   });
 });

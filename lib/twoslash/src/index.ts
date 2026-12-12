@@ -1,4 +1,5 @@
 import { createTwoslasher } from "twoslash";
+import { tokenize } from "@twinkleplop/typescript";
 import { language } from "./language.js";
 import { create_pipeline, resolve_twoslash_options } from "./options.js";
 import type { HighlightOptions } from "./types.js";
@@ -7,7 +8,9 @@ import type { HighlightOptions } from "./types.js";
 export function create_highlighter(options: HighlightOptions = {}) {
   const twoslasher = createTwoslasher(resolve_twoslash_options(options));
   const lang = options.lang ?? "ts";
-  return create_pipeline((code) => twoslasher(code, lang), language, options);
+  const annotation = options.annotation;
+  const tokenize_fn = annotation === undefined ? language : tokenize({ annotation });
+  return create_pipeline((code) => twoslasher(code, lang), tokenize_fn, options);
 }
 
 export { language };

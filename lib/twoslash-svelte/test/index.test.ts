@@ -59,7 +59,7 @@ describe("@twinkleplop/twoslash-svelte", () => {
     // the caret sits after `fin`, so the host lands between the two halves
     // of the identifier and wraps no text — it holds only the list.
     expect(html).toMatch(
-      /fin<\/span><span class="twoslash-completion" data-prefix="fin"><span class="twoslash-completions">.*?<\/span><\/span><span class="identifier">d<\/span>/s,
+      /fin<\/span><span class="twoslash-completion" data-prefix="fin"><span class="twoslash-completions">.*?<\/span><\/span><span class="tok identifier">d<\/span>/s,
     );
     const opens = (html.match(/<span\b/g) ?? []).length;
     const closes = (html.match(/<\/span>/g) ?? []).length;

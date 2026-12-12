@@ -1,5 +1,12 @@
 import { OVERLAY_LINE_MODE, OVERLAY_VERBATIM } from "./types";
-import type { BlockParts, HookResult, OverlayResult, RenderOptions, TokenizeResult } from "./types";
+import type {
+  BlockParts,
+  HookResult,
+  MarkupLayer,
+  OverlayResult,
+  RenderOptions,
+  TokenizeResult,
+} from "./types";
 import { hold_tail, render_range } from "./held_tail";
 import { resolve_overlays } from "./overlays";
 import { line_of } from "./annotation";
@@ -155,9 +162,12 @@ interface Prepared {
 }
 
 function prepare(input: string, result: TokenizeResult, options: RenderOptions): Prepared {
-  if (options.held_tail !== undefined && result.stable_end !== undefined) {
-    ({ input, result } = hold_tail(input, result, options.held_tail));
+  const hold = options.held_tail !== undefined && result.stable_end !== undefined;
+  // the layer's offsets and lines count in the whole input
+  if (result.markup !== undefined && (hold || options.range !== undefined)) {
+    throw new TypeError("a result with a markup layer cannot be drawn with range or held_tail");
   }
+  if (hold) ({ input, result } = hold_tail(input, result, options.held_tail!));
   const overlays = resolve_overlays(input, result, options.overlays, is_open(result, options));
   if (options.range === undefined) {
     return { input, result, overlays, options, block_overlays: overlays, empty: false };
@@ -265,7 +275,7 @@ function render(
   open: string,
   close: string,
 ): string {
-  if (overlays !== undefined) {
+  if (overlays !== undefined || token_result.markup !== undefined) {
     return to_html_overlay(input, token_result, overlays, options, esc, open, close);
   }
   const { tokens, token_types } = token_result;
@@ -822,7 +832,8 @@ function escape_range(input: string, start: number, end: number, esc: EscapeTabl
 function to_html_overlay(
   input: string,
   token_result: TokenizeResult,
-  overlays: OverlayResult,
+  // undefined for a result with markup and no overlays, whose text is the source
+  overlays: OverlayResult | undefined,
   options: RenderOptions,
   esc: EscapeTables,
   open: string,
@@ -837,7 +848,10 @@ function to_html_overlay(
   const ws_mode = whitespace_mode(options.whitespace);
   const indent_size = indent_guide_size(options.indent_guides);
   const ws_active = ws_mode !== 0 || indent_size !== 0;
-  const { ranges, classifications, skip_ranges, elided_lines } = overlays;
+  const { ranges, classifications, skip_ranges, elided_lines } = overlays ?? NO_OVERLAYS;
+  // a layer alone keeps the text and the token spans as they are without one
+  const trims = overlays !== undefined;
+  const keeps_tail = ws_active || !trims;
 
   // built on first use, a render with no ranges and no skip ranges never needs it
   let line_starts: Int32Array | null = null;
@@ -990,7 +1004,7 @@ function to_html_overlay(
       if (c !== 32 && c !== 9 && c !== 13) break;
       p--;
     }
-    const emit_end = ws_active && !tail_has_skip ? line_end : p + 1;
+    const emit_end = keeps_tail && !tail_has_skip ? line_end : p + 1;
     line_emit_end_cache.set(line, emit_end);
     return emit_end;
   }
@@ -1039,6 +1053,93 @@ function to_html_overlay(
   let line_wrappers: LineWrapper[] = EMPTY_WRAPPERS;
   let wrapper_idx = 0;
   let wrapper_open: LineWrapper | null = null;
+
+  const markup = token_result.markup === undefined ? null : prepare_markup(token_result.markup);
+  let wrap_next = 0;
+  let point_next = 0;
+  // wraps covering the position last synced to, and the ones written open, both outer first
+  let active: MarkupWrap[] = [];
+  const opened: MarkupWrap[] = [];
+
+  // brings the open wraps in line with pos and writes the points up to it, outside
+  // the token span and the overlay wrapper, which reopens inside them
+  function sync_markup(pos: number) {
+    if (markup === null) return;
+    const wraps = markup.wraps;
+    let ended = false;
+    for (let i = 0; i < active.length; i++) {
+      if (active[i].end <= pos) {
+        ended = true;
+        break;
+      }
+    }
+    if (ended) active = active.filter((w) => w.end > pos);
+    while (wrap_next < wraps.length && wraps[wrap_next].start <= pos) {
+      const w = wraps[wrap_next++];
+      if (w.end > pos) active.push(w);
+    }
+    const points = markup.points;
+    const has_points = point_next < points.length && points[point_next].at <= pos;
+    let common = 0;
+    while (common < opened.length && common < active.length && opened[common] === active[common]) {
+      common++;
+    }
+    if (!has_points && common === opened.length && common === active.length) return;
+    close_span();
+    const suspended = wrapper_open;
+    if (suspended !== null) {
+      out.push("</span>");
+      wrapper_open = null;
+    }
+    while (opened.length > common) out.push(opened.pop()!.close);
+    while (opened.length < active.length) {
+      const w = active[opened.length];
+      out.push(w.open);
+      opened.push(w);
+    }
+    while (point_next < points.length && points[point_next].at <= pos) {
+      out.push(points[point_next++].html);
+    }
+    if (suspended !== null && pos < suspended.end) {
+      out.push(`<span class="tok ${suspended.cls}">`);
+      wrapper_open = suspended;
+    }
+  }
+
+  // the first offset past pos where the open wraps or the points change
+  function next_markup_event(pos: number, limit: number): number {
+    if (markup === null) return limit;
+    let next = limit;
+    if (wrap_next < markup.wraps.length && markup.wraps[wrap_next].start < next) {
+      next = markup.wraps[wrap_next].start;
+    }
+    for (let i = 0; i < active.length; i++) if (active[i].end < next) next = active[i].end;
+    if (point_next < markup.points.length && markup.points[point_next].at < next) {
+      next = markup.points[point_next].at;
+    }
+    return next > pos ? next : limit;
+  }
+
+  function close_markup() {
+    if (markup === null) return;
+    close_wrapper();
+    while (opened.length > 0) out.push(opened.pop()!.close);
+  }
+
+  // points on a hidden line go with it
+  function end_markup_line(end: number) {
+    if (markup === null) return;
+    const points = markup.points;
+    if (line_open && point_next < points.length && points[point_next].at <= end) sync_markup(end);
+    while (point_next < points.length && points[point_next].at <= end) point_next++;
+    close_markup();
+  }
+
+  function after_line(line: number) {
+    if (markup === null) return;
+    const html = markup.after_line.get(line);
+    if (html !== undefined) out.push(html);
+  }
 
   function reset_line_wrappers() {
     line_wrappers = wrappers_for_line(line_no);
@@ -1095,12 +1196,14 @@ function to_html_overlay(
     }
   }
 
-  function close_line_at_newline() {
+  function close_line_at_newline(newline: number) {
+    if (markup !== null) end_markup_line(newline);
     close_wrapper();
     if (line_open) {
       out.push(line_break);
       line_open = false;
     }
+    if (markup !== null) after_line(line_no);
     line_no++;
   }
 
@@ -1115,7 +1218,7 @@ function to_html_overlay(
       push_substituted_gap(seg_start, seg_end);
       return;
     }
-    if (chunk_renders_whitespace(seg_start, seg_end)) {
+    if (chunk_renders_whitespace(seg_start, seg_end) && trims) {
       close_span();
       push_substituted(out, input, seg_start, seg_end, skip_ranges, skip_idx_after, esc);
       return;
@@ -1131,6 +1234,7 @@ function to_html_overlay(
     if (chunk_start >= chunk_end) return;
     let cursor = chunk_start;
     while (cursor < chunk_end) {
+      if (markup !== null) sync_markup(cursor);
       // close the active wrapper if its end falls at-or-before the cursor.
       if (wrapper_open !== null && cursor >= wrapper_open.end) {
         close_wrapper();
@@ -1147,7 +1251,7 @@ function to_html_overlay(
         }
       }
       // determine how far we can emit before the next wrapper transition.
-      let stop = chunk_end;
+      let stop = markup === null ? chunk_end : next_markup_event(cursor, chunk_end);
       if (wrapper_open !== null && wrapper_open.end < stop) stop = wrapper_open.end;
       else if (wrapper_open === null && wrapper_idx < line_wrappers.length) {
         const next_w = line_wrappers[wrapper_idx];
@@ -1247,7 +1351,7 @@ function to_html_overlay(
         const clamped = i < max_end ? i : max_end;
         if (clamped > chunk_start) emit_chunk(chunk_start, clamped, base_cls);
       }
-      close_line_at_newline();
+      close_line_at_newline(i);
       maybe_open_line();
       chunk_start = i + 1;
     }
@@ -1283,6 +1387,7 @@ function to_html_overlay(
     const max_end = last_emit_byte_in_line(line_no);
     const end = v.end < max_end ? v.end : max_end;
     if (end <= v.start) return;
+    if (markup !== null) sync_markup(v.start);
     close_span();
     if (wrapper_open !== null && v.start >= wrapper_open.end) close_wrapper();
     let cls = v.type.length === 0 ? "tok" : "tok " + v.type;
@@ -1337,12 +1442,39 @@ function to_html_overlay(
   }
   if (last_end < input.length) emit(last_end, input.length, null);
 
+  end_markup_line(input.length);
   close_wrapper();
-  if (!inline) {
-    if (line_open) out.push("</span>");
-    out.push(close);
-  }
+  if (!inline && line_open) out.push("</span>");
+  after_line(line_no);
+  if (!inline) out.push(close);
   return out.join("");
+}
+
+const NO_OVERLAYS: OverlayResult = {
+  ranges: new Uint32Array(0),
+  classifications: [],
+  skip_ranges: new Uint32Array(0),
+  elided_lines: new Uint8Array(0),
+};
+
+type MarkupWrap = MarkupLayer["wraps"][number];
+
+interface PreparedMarkup {
+  wraps: MarkupWrap[];
+  points: MarkupLayer["points"];
+  after_line: Map<number, string>;
+}
+
+// sorted copies, so the layer can be given in any order
+function prepare_markup(markup: MarkupLayer): PreparedMarkup {
+  const wraps = markup.wraps.filter((w) => w.start < w.end);
+  wraps.sort((a, b) => a.start - b.start || b.end - a.end);
+  const points = markup.points.slice().sort((a, b) => a.at - b.at);
+  const after_line = new Map<number, string>();
+  for (const { line, html } of markup.after_line) {
+    after_line.set(line, (after_line.get(line) ?? "") + html);
+  }
+  return { wraps, points, after_line };
 }
 
 const EMPTY_WRAPPERS: { start: number; end: number; cls: string }[] = [];

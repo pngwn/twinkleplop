@@ -1,4 +1,5 @@
 // hover, error, error-line, highlight, completion, tag, query
+import type { AnnotationConfig } from "@twinkleplop/core";
 import type { NodeCompletion, NodeError, TwoslashOptions } from "twoslash";
 
 /** a jsdoc tag as twoslash reports it: `["param", "a the first operand"]`. */
@@ -40,6 +41,8 @@ export interface HighlightOptions {
   docs_tags?: "split" | "raw";
   /** extra characters to encode, as in core RenderOptions, render_docs output is left as is */
   escape?: Record<string, string>;
+  /** annotation plugins read `// [!verb]` markers in the code, as a language's `annotation` option does */
+  annotation?: AnnotationConfig;
 }
 
 interface BaseWrapper {

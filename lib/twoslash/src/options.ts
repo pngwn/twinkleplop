@@ -25,14 +25,16 @@ export function resolve_twoslash_options(options: HighlightOptions): TwoslashOpt
  * call alone: a rejected snippet is the caller's to fall back from, a failure
  * in tokenizing or rendering is a bug here and should surface as one.
  *
- * only escape is read from render_options, and it wins over options
+ * render_options are those a language takes, and their escape wins over
+ * options. class_name stays the one in options, and offsets and lines in
+ * overlays count in the code twoslash returns, after its notation is removed.
  */
 export function create_pipeline(
   run_twoslash: (code: string) => TwoslashReturn,
   tokenize: (code: string) => TokenizeResult,
   options: HighlightOptions,
 ) {
-  return (code: string, render_options?: Pick<RenderOptions, "escape">) => {
+  return (code: string, render_options: RenderOptions = {}) => {
     let result: TwoslashReturn;
     try {
       result = run_twoslash(code);
@@ -41,8 +43,6 @@ export function create_pipeline(
       if (typeof fallback === "string") return fallback;
       throw error;
     }
-    const escape = render_options?.escape;
-    const resolved = escape === undefined ? options : { ...options, escape };
-    return render(result.code, tokenize(result.code), result, resolved);
+    return render(result.code, tokenize(result.code), result, options, render_options);
   };
 }
