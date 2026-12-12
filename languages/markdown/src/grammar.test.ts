@@ -883,6 +883,25 @@ describe("link reference definitions get url and title tokens (#242)", () => {
     expect(typed(input, "url_title")).toBe("");
   });
 
+  it.each([
+    ["* [a]:\n* \n"],
+    ["> [a]:\n> > q\n"],
+    ['[a]: /u "t\n> u"\n'],
+    ['[a]: /u "t\n# u"\n'],
+    ['[a]: /u "t\n- u"\n'],
+    ["[a]:\n[^f]: x\n"],
+    ["    code\n[a]: /u\n"],
+  ])("a definition over a line that may start a block reads as before (%j)", (input) => {
+    expect(typed(input, "url")).toBe("");
+    expect(typed(input, "url_title")).toBe("");
+  });
+
+  it("a title on the next line after a `>` is read as a new block", () => {
+    const input = '[a]: /u\n> "t"\n';
+    expect(typed(input, "url")).toBe("/u");
+    expect(typed(input, "url_title")).toBe("");
+  });
+
   it("a title on the next line that does not close leaves the definition without one", () => {
     const input = '[a]: /u\n"t\nx\n\nnext';
     expect(typed(input, "url")).toBe("/u");
