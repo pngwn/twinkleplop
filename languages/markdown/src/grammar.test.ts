@@ -459,16 +459,6 @@ describe("link titles end where the paragraph ends", () => {
   );
 
   it.each([
-    ['[a](/u\r"t") after', '"t"'],
-    ['[a](/u \r"t") after', '"t"'],
-    ["[a](\r/u) after", ""],
-  ])("a lone cr in a link destination does not end the link (%j)", (input, title) => {
-    expect(titles(input).join("")).toBe(title);
-    const close = input.lastIndexOf(")");
-    expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
-  });
-
-  it.each([
     ['[a](/u "t" x) after', "x) after"],
     ["[a](/u (t)\r\r## h", "## h"],
     ["[a](/u 't'x) after", "x) after"],
@@ -597,17 +587,14 @@ describe("link titles end where the paragraph ends", () => {
         `${hashes} h\r[a](<u v> "t\rz") *b*`,
       ].map((input) => [input]),
     ),
-  )(
-    "a title after a heading in a file with lone cr line ends goes on over a cr, as before (%j)",
-    (input) => {
-      const close = input.lastIndexOf(")");
-      expect(titles(input).join("")).toBe(/["']t\rz["']/.exec(input)?.[0]);
-      expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
-      expect(get_tokens(input).find((t) => t.start === input.lastIndexOf("b"))?.type).toMatch(
-        /italic/,
-      );
-    },
-  );
+  )("a title after a heading goes on over a lone cr line end, as over an lf (%j)", (input) => {
+    const close = input.lastIndexOf(")");
+    expect(titles(input).join("")).toBe(/["']t\rz["']/.exec(input)?.[0]);
+    expect(get_tokens(input).find((t) => t.start === close)?.type).toBe("url_link");
+    expect(get_tokens(input).find((t) => t.start === input.lastIndexOf("b"))?.type).toMatch(
+      /italic/,
+    );
+  });
 
   it.each([
     ['[a](<u "x"> "t") after', '"t"', '<u "x">'],
@@ -662,33 +649,6 @@ describe("link titles end where the paragraph ends", () => {
       expect(from(input, 0)).toEqual(from(`${input}\n`, 0));
     },
   );
-
-  it.each([
-    ['# h\r[b](/u "t\nz")\n'],
-    ["## h\r[b](/u 't\r\nz')\n"],
-    ['# *a\r[b](/u "t\nz")*\n'],
-    ['# **a\r[b](/u "t\nz")**\n'],
-    ['# ~~a\r[b](/u "t\nz")~~\n'],
-    ['# *a\rb* [c](/u "t\nz")\n'],
-    ['# [a\rb](/u "t\nz")\n'],
-    ['# [a](/u\r"t\nz")\n'],
-    ['# [a](\r/u "t\nz")\n'],
-    ['# [a](/u "t\rx\nz")\n'],
-    ['# h x\r[b](/u "t\nz")\n'],
-    ['# h_x\r[b](/u "t\nz")\n'],
-    ['# h\r> [b](/u "t\nz")\n'],
-    ['# h\r[b](<u> "t\nz")\n'],
-    ['# h\r![b](/u "t\nz")\n'],
-  ])("a title after a lone cr in a heading goes on over a line break, as before (%j)", (input) => {
-    const tokens = get_tokens(input);
-    const type_at = (at: number) => tokens.find((t) => t.start <= at && at < t.end)?.type ?? "";
-    const open = input.search(/["']t/);
-    const close = input.lastIndexOf(input[open]);
-    for (let at = open; at <= close; at++) {
-      if (input[at] !== "\n" && input[at] !== "\r") expect(type_at(at)).toMatch(/url_title/);
-    }
-    expect(type_at(input.lastIndexOf(")"))).toMatch(/url_link/);
-  });
 });
 
 describe("emphasis of the same kind nests in emphasis (#220)", () => {
@@ -788,29 +748,6 @@ describe("a crlf ends a link destination or title as an lf does", () => {
     ['> [a](u "t\n> x\n\nc'],
   ])("%j", (input) => {
     expect(read(input.replace(/\n/g, "\r\n"))).toEqual(read(input));
-  });
-});
-
-// a lone cr is no line break for the grammar, but micromark ends a paragraph
-// at one before a blank line or a block start, and a heading at every one
-describe("same-kind emphasis over a lone cr that ends the paragraph does not nest", () => {
-  const emphasis = (input: string) => {
-    const result = language(input);
-    const marks = [...input].map(() => ".");
-    for (let i = 0; i < result.tokens.length; i += 3) {
-      if (/\b(italic|bold|strike)\b/.test(result.token_types[result.tokens[i]])) {
-        marks.fill("e", result.tokens[i + 1], result.tokens[i + 2]);
-      }
-    }
-    return marks.join("");
-  };
-  it.each([
-    ["_a *b\r\rc* d_ e", "eeeeeeee.ee..."],
-    ["_a *b\r# c* d_ e", "eeeeeeeee.ee..."],
-    ["# _a *b\rc* d_ e", "..eeeeeee.ee..."],
-    ["**a __b\r\rc__ d**", "eeeeeeeeee..ee.."],
-  ])("%j", (input, marks) => {
-    expect(emphasis(input)).toBe(marks);
   });
 });
 
@@ -966,6 +903,15 @@ describe("a lone cr is a line break, as an lf is (#201)", () => {
     ['[a]: /u "t"\n'],
     ['[a]: /u\n"t"\n'],
     ['[a]:\n/u "t\nz"\n'],
+    ['[a](/u\n"t") after'],
+    ['[a](/u \n"t") after'],
+    ["[a](\n/u) after"],
+    ['# [a\nb](/u "t\nz")\n'],
+    ['# [a](/u "t\nx\nz")\n'],
+    ["_a *b\n\nc* d_ e"],
+    ["_a *b\n# c* d_ e"],
+    ["# _a *b\nc* d_ e"],
+    ["**a __b\n\nc__ d**"],
   ])("%j", (input) => {
     expect(read(with_cr(input))).toEqual(read(input));
   });
@@ -977,9 +923,15 @@ describe("a lone cr is a line break, as an lf is (#201)", () => {
 
   // front matter is read only with lf line ends, a known limit of the grammar
   for (const file of md_files.filter((name) => name !== "front_matter.md")) {
-    it(`reads ${file} with lone cr line ends as with lf`, () => {
+    it(`reads ${file} with lone cr or crlf line ends as with lf`, () => {
       const input = fs.readFileSync(path.join(md_path, file), "utf-8");
-      expect(read(with_cr(input))).toEqual(read(input.replace(/\r\n/g, "\n")));
+      const lf = read(input);
+      expect(read(with_cr(input))).toEqual(lf);
+      const crlf = get_tokens(input.replace(/\n/g, "\r\n")).map((t) => [
+        t.type,
+        t.match.replace(/\r\n/g, "\n"),
+      ]);
+      expect(crlf).toEqual(lf);
     });
   }
 });

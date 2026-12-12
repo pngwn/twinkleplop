@@ -19,6 +19,19 @@ interface OpenStyleMap {
   pairs: Map<string, SurelyPairs>;
 }
 
+// the first line break (an lf or a lone cr) at or after a position that only
+// grows. each kind is searched again only once the position passes it, so an
+// input without one kind is scanned for it once
+function line_breaks(input: string): (from: number) => number {
+  let lf = -2;
+  let cr = -2;
+  return (from) => {
+    if (lf !== -1 && lf < from) lf = input.indexOf("\n", from);
+    if (cr !== -1 && cr < from) cr = input.indexOf("\r", from);
+    return lf === -1 ? cr : cr === -1 ? lf : Math.min(lf, cr);
+  };
+}
+
 function resolve_style_map(token_types: string[], config: CompoundComposeConfig): OpenStyleMap {
   const by_open_id = new Map<number, string>();
   const by_close_id = new Map<number, string>();
@@ -107,9 +120,8 @@ export function compound_compose(config: CompoundComposeConfig): Reclassifier {
     // intern returns a base id unchanged unless the vocabulary repeats a name,
     // where the last copy wins
     const unique_names = type_index.size === base_count;
-    // the first newline at or after last_end, reused until last_end passes it
-    // since last_end only grows, starting behind every position forces a search
-    let next_nl = -2;
+    // the first line break at or after last_end
+    const next_break = line_breaks(input);
 
     // closes[k] is the token that closes the frame token 3k opens, or -1:
     // the last open of its style before a close of it, on the same line.
@@ -124,12 +136,12 @@ export function compound_compose(config: CompoundComposeConfig): Reclassifier {
       const close_of = new Int32Array(tokens.length / 3).fill(-1);
       sure = new Uint8Array(close_of.length);
       const opens: number[] = [];
-      let nl = -2;
+      const break_after = line_breaks(input);
       let end = 0;
       for (let i = 0; i < tokens.length; i += 3) {
         const start = tokens[i + 1];
         if (config.auto_pop_on_newline && opens.length > 0) {
-          if (nl !== -1 && nl < end) nl = input.indexOf("\n", end);
+          const nl = break_after(end);
           if (nl !== -1 && nl < start) while (opens.length > 0) opens.pop();
         }
         const style = close_by_id[tokens[i]];
@@ -186,8 +198,8 @@ export function compound_compose(config: CompoundComposeConfig): Reclassifier {
       const end = tokens[i + 2];
 
       if (config.auto_pop_on_newline && stack.length > 0) {
-        if (next_nl !== -1 && next_nl < last_end) next_nl = input.indexOf("\n", last_end);
-        if (next_nl !== -1 && next_nl < start) set_depth(0);
+        const nl = next_break(last_end);
+        if (nl !== -1 && nl < start) set_depth(0);
       }
 
       const open_style = open_by_id[old_type_id];
