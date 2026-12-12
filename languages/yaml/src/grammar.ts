@@ -53,7 +53,14 @@ import { define_grammar } from "@twinkleplop/core/compile";
 import * as TOKENS from "@twinkleplop/core/tokens";
 
 const ws_chars = [" ", "\t"];
+// a line ends at an lf, a crlf or a lone cr (yaml 1.2 b-break). a one-char
+// rule that moves to another state does not take its char, so a rule that
+// leaves the line end to the next state matches its first char (eol_chars),
+// and a token takes it one char at a time, so the chars join the token. after
+// a cr, a token's line end goes on in a cr state, which takes an lf after it
+const LINE_END = ["\r\n", "\n", "\r"];
 const eol_chars = ["\n", "\r"];
+const after_cr = (token: string) => ({ rules: [match("\n", token, leave()), fallback(leave())] });
 const ws_eol_chars = [...ws_chars, ...eol_chars];
 
 const anchor_chars = [
@@ -103,8 +110,8 @@ const tag_chars = [
   "!",
 ];
 
-// shared comment rule; comments run from `#` to end of line
-const COMMENT = { ...within("#", "\n", TOKENS.comment, { multiline: false }), seal: true };
+// shared comment rule; comments run from `#` to end of line and take it
+const COMMENT = { ...match("#", TOKENS.comment, enter("comment_body")), seal: true };
 
 // shared quoted strings. yaml `"..."` supports a rich set of \-escapes
 // (short forms, `\xNN`, `\uNNNN`, `\UNNNNNNNN`, `\<LF>` line-continuation);
@@ -155,21 +162,22 @@ const MAX_BLOCK_INDENT = 32;
 
 function block_scalar_states() {
   const states: Record<string, { mode?: "probe"; fallback?: string; rules: unknown[] }> = {
-    block_exit: { rules: [match("\n", TOKENS.string, leave())] },
+    block_exit: {
+      rules: [match("\n", TOKENS.string, leave()), match("\r", TOKENS.string, goto("string_cr"))],
+    },
   };
   for (let j = 0; j <= MAX_BLOCK_INDENT; j++) {
     states[`block_indent_${j}`] = {
       rules: [
         match(" ", TOKENS.string, goto(`block_indent_${Math.min(j + 1, MAX_BLOCK_INDENT)}`)),
-        match("\r", TOKENS.string),
-        match("\n", TOKENS.string, goto("block_indent_0")),
+        match(eol_chars, TOKENS.string, goto("block_indent_0")),
         fallback(j === 0 ? leave() : goto(`block_body_${j}`)),
       ],
     };
   }
   for (let n = 1; n <= MAX_BLOCK_INDENT; n++) {
     states[`block_body_${n}`] = {
-      rules: [on("\n", enter(`block_nl_${n}`)), fallback({ token: TOKENS.string })],
+      rules: [on(LINE_END, enter(`block_nl_${n}`)), fallback({ token: TOKENS.string })],
     };
     // the probe rewinds to the newline so stay and exit consume it
     states[`block_nl_${n}`] = {
@@ -187,8 +195,10 @@ function block_scalar_states() {
       fallback: `block_stay_${n}`,
       rules: [on(ws_chars), on(eol_chars, goto(`block_stay_${n}`)), fallback(goto("block_exit"))],
     };
+    // a cr of a crlf takes it to the body, which reads the lf as a line end
+    // of its own and probes the next line again
     states[`block_stay_${n}`] = {
-      rules: [match("\n", TOKENS.string, goto(`block_body_${n}`))],
+      rules: [match(eol_chars, TOKENS.string, goto(`block_body_${n}`))],
     };
   }
   return states;
@@ -463,12 +473,26 @@ export default define_grammar({
         match(DIGIT, TOKENS.number),
         WS,
         COMMENT,
-        on("\n", goto("block_indent_0")),
+        on(eol_chars, goto("block_indent_0")),
         fallback({ token: TOKENS.string }),
       ],
     },
 
     ...block_scalar_states(),
+
+    // a comment after its `#`, see COMMENT
+    comment_body: {
+      rules: [
+        match("\n", TOKENS.comment, leave()),
+        match("\r", TOKENS.comment, goto("comment_cr")),
+        fallback({ token: TOKENS.comment }),
+      ],
+    },
+
+    // a cr that ends a line in a token, see LINE_END: an lf after it joins
+    // the token too
+    comment_cr: after_cr(TOKENS.comment),
+    string_cr: after_cr(TOKENS.string),
 
     // ------------------------------------------------------------------
     // double-quoted string body. yaml 1.2 short escapes (\0 \a \b \t \n
