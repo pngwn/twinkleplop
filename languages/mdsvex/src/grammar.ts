@@ -8,6 +8,7 @@
 // known limitations
 //   link text, subscript and superscript stop at a line end
 //   emphasis over a line end stops at a block quote marker and at an indented block start
+//   emphasis sees a list item that ends its paragraph only at the line start, not after spaces
 //   a delimiter opens after anything that is not an ascii letter or digit
 //   a delimiter other than `:` rejected inside emphasis, link text or a label has no token
 //   subscript and superscript read as italic
@@ -162,6 +163,88 @@ const QUOTE_MARKERS = [">", "> ", ">\t"];
 // up to three spaces may come before what starts a block
 const at_line_start = (starts: string[]) =>
   ["", " ", "  ", "   "].flatMap((indent) => starts.map((start) => `\n${indent}${start}`));
+
+interface SureEnds {
+  // more line starts it stops at
+  stops?: string[];
+  // delimiters that cannot close after the spaces that start a line
+  after_space?: string[];
+  // it reads past quote markers, a quoted line may go on in the paragraph
+  quotes?: boolean;
+  // a list item ends it only at the line start, not after spaces
+  unindented_items?: boolean;
+}
+
+const spaced = (spaces: string[], delimiters: string[]) =>
+  spaces.flatMap((space) => delimiters.map((delimiter) => space + delimiter));
+
+// a look-ahead `probe` stops where its paragraph surely ends and rejects into `literal`.
+// it goes on over a line that only starts like a blank line or a list item
+function sure_end_rules(probe: string, literal: string, ends: SureEnds = {}): GrammarRule[] {
+  const { stops = [], after_space = [] } = ends;
+  return [
+    // first, so a stop wins over a list item of the same length
+    ...(stops.length > 0 ? [on(stops, enter(literal))] : []),
+    on(at_line_start(LINE_ENDS), enter(literal)),
+    on(
+      ends.unindented_items ? LINE_ITEMS.map((item) => `\n${item}`) : at_line_start(LINE_ITEMS),
+      goto(`${probe}_item`),
+    ),
+    ...(ends.quotes ? [on(at_line_start(QUOTE_MARKERS), goto(`${probe}_quote`))] : []),
+    ...(after_space.length > 0 ? [on(spaced(["\n ", "\n\t"], after_space))] : []),
+    on(["\n ", "\n\t"], goto(`${probe}_blank`)),
+  ];
+}
+
+function sure_end_states(
+  probe: string,
+  literal: string,
+  ends: SureEnds = {},
+): Record<string, GrammarState> {
+  const { after_space = [] } = ends;
+  const states: Record<string, GrammarState> = {
+    // a line of spaces is a blank line
+    [`${probe}_blank`]: {
+      mode: "probe",
+      fallback: literal,
+      rules: [
+        on(WS),
+        on(["\n", "\r"], enter(literal)),
+        ...(after_space.length > 0 ? [on(spaced(WS, after_space), goto(probe))] : []),
+        fallback(goto(probe)),
+      ],
+    },
+    // an empty list item does not end a paragraph
+    [`${probe}_item`]: {
+      mode: "probe",
+      fallback: literal,
+      rules: [on(WS), on(["\n", "\r"], goto(probe)), fallback(enter(literal))],
+    },
+  };
+  if (ends.quotes) {
+    states[`${probe}_quote`] = {
+      mode: "probe",
+      fallback: literal,
+      rules: [
+        on(QUOTE_MARKERS),
+        on(LINE_ENDS, enter(literal)),
+        on(LINE_ITEMS, goto(`${probe}_item`)),
+        fallback(goto(probe)),
+      ],
+    };
+  }
+  return states;
+}
+
+// emphasis also ends at the block starts of PARAGRAPH_ENDS, as its body does. a strong whose `**`
+// comes before punctuation is not read, so its closing `**` would lose its color where an
+// indented list item ended the look-ahead, and emphasis sees list items only at the line start
+const emphasis_ends = (delimiter?: string): SureEnds => ({
+  stops: PARAGRAPH_ENDS,
+  after_space: delimiter === undefined ? [] : [delimiter],
+  unindented_items: true,
+});
+
 const CLOSE_TAG = match("</", TOKENS.punctuation, enter("close_tag"));
 const EXPRESSION = match("{", TOKENS.expression, enter("brace_start"));
 
@@ -237,8 +320,14 @@ function colon_states(context: string, token: string | undefined): Record<string
 function line_states(context: string, token: string | undefined): Record<string, GrammarState> {
   const states: Record<string, GrammarState> = {};
   const name = (state: string) => `${context}${state}`;
-  // a heading is one line
-  const line_ends = token === undefined ? PARAGRAPH_ENDS : ["\n"];
+  // a look-ahead in a paragraph stops where it surely ends, one in a heading at its line end
+  const end_rules = (probe: string, literal_state: string, ends?: SureEnds) =>
+    token === undefined
+      ? sure_end_rules(probe, literal_state, ends)
+      : [on("\n", enter(literal_state))];
+  const add_end_states = (probe: string, literal_state: string, ends?: SureEnds) => {
+    if (token === undefined) Object.assign(states, sure_end_states(probe, literal_state, ends));
+  };
 
   for (const [kind, char] of [
     ["under", "_"],
@@ -249,18 +338,21 @@ function line_states(context: string, token: string | undefined): Record<string,
       fallback: name(`${kind}_literal`),
       rules: [on(WS_EOL, enter(name(`${kind}_literal`))), fallback(enter(name(`${kind}_scan`)))],
     };
-    states[name(`${kind}_scan`)] = {
+    const scan = name(`${kind}_scan`);
+    const literal_state = name(`${kind}_literal`);
+    states[scan] = {
       mode: "probe",
-      fallback: name(`${kind}_literal`),
+      fallback: literal_state,
       rules: [
-        on(line_ends, enter(name(`${kind}_literal`))),
+        ...end_rules(scan, literal_state, emphasis_ends(char)),
         on([` ${char}`, `\t${char}`, ...(token === undefined ? [`\n${char}`] : [])]),
         { ...on(char, enter(`${kind}_open`)), boundary: true },
         // the boundary check counts `_` as a word character
         ...(kind === "star" ? [on("*_", enter("star_open"))] : []),
       ],
     };
-    states[name(`${kind}_literal`)] = literal(char, token);
+    add_end_states(scan, literal_state, emphasis_ends(char));
+    states[literal_state] = literal(char, token);
   }
 
   for (const [kind, char] of [
@@ -287,44 +379,18 @@ function line_states(context: string, token: string | undefined): Record<string,
   for (const count of [1, 2]) {
     const ticks = "`".repeat(count);
     const literal_state = name(`code_literal_${count}`);
-    states[name(`code_probe_${count}`)] = {
+    const probe = name(`code_probe_${count}`);
+    states[probe] = {
       mode: "probe",
       fallback: literal_state,
       rules: [
         on(LONGER_TICKS[count]),
         on(ticks, enter(`code_open_${count}`)),
-        ...(token === undefined
-          ? [
-              on(at_line_start(LINE_ENDS), enter(literal_state)),
-              on(at_line_start(LINE_ITEMS), goto(name(`code_item_${count}`))),
-              on(["\n ", "\n\t"], goto(name(`code_blank_${count}`))),
-            ]
-          : [on("\n", enter(literal_state))]),
+        ...end_rules(probe, literal_state),
       ],
     };
     states[literal_state] = literal(ticks, token);
-    // a line of spaces is a blank line
-    if (token === undefined) {
-      states[name(`code_blank_${count}`)] = {
-        mode: "probe",
-        fallback: literal_state,
-        rules: [
-          on(WS),
-          on(["\n", "\r"], enter(literal_state)),
-          fallback(goto(name(`code_probe_${count}`))),
-        ],
-      };
-      // an empty list item does not end a paragraph
-      states[name(`code_item_${count}`)] = {
-        mode: "probe",
-        fallback: literal_state,
-        rules: [
-          on(WS),
-          on(["\n", "\r"], goto(name(`code_probe_${count}`))),
-          fallback(enter(literal_state)),
-        ],
-      };
-    }
+    add_end_states(probe, literal_state);
   }
 
   states[name("strike_probe")] = {
@@ -338,8 +404,12 @@ function line_states(context: string, token: string | undefined): Record<string,
   states[name("strike_scan")] = {
     mode: "probe",
     fallback: name("strike_literal"),
-    rules: [on("~~", enter("strike_open")), on(line_ends, enter(name("strike_literal")))],
+    rules: [
+      on("~~", enter("strike_open")),
+      ...end_rules(name("strike_scan"), name("strike_literal"), emphasis_ends()),
+    ],
   };
+  add_end_states(name("strike_scan"), name("strike_literal"), emphasis_ends());
   states[name("strike_literal")] = literal("~~", token);
 
   states[name("bracket_probe")] = {
@@ -384,17 +454,10 @@ function line_states(context: string, token: string | undefined): Record<string,
     fallback: name("comment_literal"),
     rules: [
       on(["-->", "<!--"], enter("comment_open")),
-      // a heading is one line
-      ...(token === undefined
-        ? [
-            on(at_line_start(LINE_ENDS), enter(name("comment_literal"))),
-            on(at_line_start(LINE_ITEMS), goto("comment_item")),
-            on(at_line_start(QUOTE_MARKERS), goto("comment_quote")),
-            on(["\n ", "\n\t"], goto("comment_blank")),
-          ]
-        : [on("\n", enter(name("comment_literal")))]),
+      ...end_rules(name("comment_probe"), name("comment_literal"), { quotes: true }),
     ],
   };
+  add_end_states(name("comment_probe"), name("comment_literal"), { quotes: true });
   states[name("comment_literal")] = literal("<!--", token);
 
   return states;
@@ -403,21 +466,26 @@ function line_states(context: string, token: string | undefined): Record<string,
 // a delimiter inside its own body opens a nested one only when two closers follow,
 // one for each body, otherwise the outer body would never close
 function nested_states(kind: string, char: string, token: string): Record<string, GrammarState> {
-  const scan = (found: string): GrammarState => ({
-    mode: "probe",
-    fallback: `${kind}_nested_literal`,
-    rules: [
-      on(PARAGRAPH_ENDS, enter(`${kind}_nested_literal`)),
-      on([` ${char}`, `\t${char}`, `\n${char}`]),
-      { ...on(char, enter(found)), boundary: true },
-      // the boundary check counts `_` as a word character, two of them close both bodies
-      ...(kind === "star" ? [on("*_", enter(found))] : [on("__", enter(`${kind}_open`))]),
-    ],
+  const literal_state = `${kind}_nested_literal`;
+  const ends = emphasis_ends(char);
+  const scan = (state: string, found: string): Record<string, GrammarState> => ({
+    [state]: {
+      mode: "probe",
+      fallback: literal_state,
+      rules: [
+        ...sure_end_rules(state, literal_state, ends),
+        on([` ${char}`, `\t${char}`, `\n${char}`]),
+        { ...on(char, enter(found)), boundary: true },
+        // the boundary check counts `_` as a word character, two of them close both bodies
+        ...(kind === "star" ? [on("*_", enter(found))] : [on("__", enter(`${kind}_open`))]),
+      ],
+    },
+    ...sure_end_states(state, literal_state, ends),
   });
   return {
-    [`${kind}_nested`]: scan(`${kind}_nested_second`),
-    [`${kind}_nested_second`]: scan(`${kind}_open`),
-    [`${kind}_nested_literal`]: { rules: [match(char, token, leave())] },
+    ...scan(`${kind}_nested`, `${kind}_nested_second`),
+    ...scan(`${kind}_nested_second`, `${kind}_open`),
+    [literal_state]: { rules: [match(char, token, leave())] },
   };
 }
 
@@ -660,39 +728,6 @@ export default define_grammar({
     // a short comment that starts a line is an html block that ends with its line
     block_comment_line: {
       rules: [on("\n", goto("block_start")), fallback({ token: TOKENS.comment })],
-    },
-
-    comment_quote: {
-      mode: "probe",
-      fallback: "p_comment_literal",
-      rules: [
-        on(QUOTE_MARKERS),
-        on(LINE_ENDS, enter("p_comment_literal")),
-        on(LINE_ITEMS, goto("comment_item")),
-        fallback(goto("p_comment_probe")),
-      ],
-    },
-
-    // a line of spaces is a blank line
-    comment_blank: {
-      mode: "probe",
-      fallback: "p_comment_literal",
-      rules: [
-        on(WS),
-        on(["\n", "\r"], enter("p_comment_literal")),
-        fallback(goto("p_comment_probe")),
-      ],
-    },
-
-    // an empty list item does not end a paragraph
-    comment_item: {
-      mode: "probe",
-      fallback: "p_comment_literal",
-      rules: [
-        on(WS),
-        on(["\n", "\r"], goto("p_comment_probe")),
-        fallback(enter("p_comment_literal")),
-      ],
     },
 
     comment_open: {
