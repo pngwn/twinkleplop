@@ -2689,4 +2689,14 @@ describe("angle_group_closes", () => {
     expect(close_of(8)).toBe(-1);
     expect(close_of(1)).toBe(-1);
   });
+
+  test("an older lookup throws once a later call takes over, never answers wrong", () => {
+    const ta = Uint32Array.from([OP, 0, 1, NAME, 1, 2, OP, 2, 3]);
+    const tb = Uint32Array.from([OP, 0, 1, NAME, 1, 2, PUNCT, 2, 3]);
+    const ca = angle_group_closes("<a>", ta, 3, OP, PUNCT);
+    expect(ca(0)).toBe(2);
+    const cb = angle_group_closes("<a;", tb, 3, OP, PUNCT);
+    expect(() => ca(0)).toThrow(/stale/);
+    expect(cb(0)).toBe(-1);
+  });
 });
