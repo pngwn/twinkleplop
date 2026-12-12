@@ -938,3 +938,81 @@ describe("link reference definitions read in linear time", () => {
     }
   });
 });
+
+// commonmark ends a line at an lf, a crlf or a lone cr
+describe("a lone cr is a line break, as an lf is (#201)", () => {
+  // the tokens, with each lone cr in their text read as an lf
+  const read = (input: string) =>
+    get_tokens(input).map((t) => [t.type, t.match.replace(/\r(?!\n)/g, "\n")]);
+  const with_cr = (input: string) => input.replace(/\r?\n/g, "\r");
+
+  it.each([
+    ["para\nnext *em*"],
+    ["para\n# heading *em*"],
+    ["para\n- item\n- [x] task"],
+    ["para\n> quote *em*"],
+    ["para\n\n```js\ncode *x*\n```\nafter *em*"],
+    ["~~~\nraw *x*\n~~~\n"],
+    ["    code *x*\npara *em*"],
+    ["*a\nb* c"],
+    ["a \\\nb *c*"],
+    ["`a\nb`"],
+    ["<a\nb>"],
+    ["***\n# h"],
+    ['# h\n[a](/u "t\nz")'],
+    ['[a](/u "t\nz") *b*'],
+    ['[a](/u "t\n\nz") *b*'],
+    ['[a](/u\n"t") *b*'],
+    ['[a]: /u "t"\n'],
+    ['[a]: /u\n"t"\n'],
+    ['[a]:\n/u "t\nz"\n'],
+  ])("%j", (input) => {
+    expect(read(with_cr(input))).toEqual(read(input));
+  });
+
+  it("mixed line ends read as lf line ends", () => {
+    const input = "a *b\r\nc* d\r# h\n- [x] e\r\r```\rf\r```\r";
+    expect(read(input)).toEqual(read(input.replace(/\r\n?/g, "\n")));
+  });
+
+  // front matter is read only with lf line ends, a known limit of the grammar
+  for (const file of md_files.filter((name) => name !== "front_matter.md")) {
+    it(`reads ${file} with lone cr line ends as with lf`, () => {
+      const input = fs.readFileSync(path.join(md_path, file), "utf-8");
+      expect(read(with_cr(input))).toEqual(read(input.replace(/\r\n/g, "\n")));
+    });
+  }
+});
+
+describe("lone cr line ends read in linear time", () => {
+  test.each([
+    ["paragraph lines", "a *b `c [d\r"],
+    ["unclosed titles", '[a](/u "t\r'],
+    ["unclosed definition titles", '[a]: /u "t\r'],
+    ["unclosed definition titles in list items", '- [a]: /u "t\r'],
+    ["unclosed titles before blank lines", '[a]: /u "t\r\r'],
+    ["headings", "# h [a](/u 't\r"],
+  ])("%s", (_, unit) => {
+    const counts = [1, 2, 4, 8].map((times) => reads(unit.repeat(times * 100)));
+    for (let i = 1; i < counts.length; i++) {
+      expect(counts[i] / counts[i - 1]).toBeLessThan(2.2);
+    }
+  });
+});
+
+describe("a heading ends at its line end", () => {
+  it.each([["\n"], ["\r\n"], ["\r"]])(
+    "a backslash before the line end is heading text (%j)",
+    (eol) => {
+      const input = `### foo\\${eol}bar`;
+      expect(
+        get_tokens(input)
+          .slice(0, 2)
+          .map((t) => [t.type, t.match]),
+      ).toEqual([
+        ["heading_marker", "###"],
+        ["heading", " foo\\"],
+      ]);
+    },
+  );
+});
