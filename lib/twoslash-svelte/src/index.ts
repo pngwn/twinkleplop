@@ -21,7 +21,9 @@ const svelte = svelte_tokenize();
 /** each call builds a typescript environment, so create one per set of options and reuse it */
 export function create_highlighter(options: HighlightOptions = {}) {
   const twoslasher = create_twoslasher(resolve_twoslash_options(options));
-  return create_pipeline((code) => twoslasher(code, "svelte"), svelte, options);
+  const annotation = options.annotation;
+  const tokenize = annotation === undefined ? svelte : svelte_tokenize({ annotation });
+  return create_pipeline((code) => twoslasher(code, "svelte"), tokenize, options);
 }
 
 export { create_twoslasher };

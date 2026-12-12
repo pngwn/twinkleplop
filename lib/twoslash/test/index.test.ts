@@ -68,8 +68,8 @@ describe("@twinkleplop/twoslash", () => {
     const html = highlight(`interface User { name: string }\ntype UserName = User["name"]\n`);
     // Cheap structural check: `interface` and `type` should both be
     // wrapped in a keyword span.
-    expect(html).toContain(`<span class="keyword">interface</span>`);
-    expect(html).toContain(`<span class="keyword">type</span>`);
+    expect(html).toContain(`<span class="tok keyword">interface</span>`);
+    expect(html).toContain(`<span class="tok keyword">type</span>`);
     expect(html).toMatchSnapshot();
   });
 

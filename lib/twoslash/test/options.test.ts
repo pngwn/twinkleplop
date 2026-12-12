@@ -211,9 +211,11 @@ describe("process_type", () => {
     })(`const x = 1\n//    ^?\n`);
     expect(seen).toEqual(["const x: 1", "const x: 1"]);
     expect(html).toContain(
-      `<span class="twoslash-popover-type"><span class="constant">CONST</span>`,
+      `<span class="twoslash-popover-type"><span class="tok constant">CONST</span>`,
     );
-    expect(html).toContain(`<span class="twoslash-query-type"><span class="constant">CONST</span>`);
+    expect(html).toContain(
+      `<span class="twoslash-query-type"><span class="tok constant">CONST</span>`,
+    );
   });
 
   it("renders an empty type element for an empty return", () => {

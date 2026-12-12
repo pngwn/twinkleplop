@@ -132,6 +132,27 @@ export interface TokenizeResult {
   stable_end?: number;
   // set only for an open input that ends partway through a comment opener, where that opener starts
   comment_cut?: number;
+  // html another tool lays over the tokens, such as type popovers. undefined for a language
+  markup?: MarkupLayer;
+}
+
+/**
+ * html written around and between the tokens by a tool that renders on top of
+ * a language, such as twoslash. every render option applies as it does without
+ * it but range and held_tail, which refuse a result with a layer. html strings
+ * are written as given, so they must be escaped already.
+ */
+export interface MarkupLayer {
+  /**
+   * `[start, end)` wrapped in `open` and `close`, outside token spans and
+   * token-mode overlays and inside the line. a wrap is closed and opened again
+   * at each line break, and nests by start, then the longer one outside.
+   */
+  wraps: { start: number; end: number; open: string; close: string }[];
+  /** written at an offset, inside the wraps there and outside token spans and overlays */
+  points: { at: number; html: string }[];
+  /** written after a 1-based line's break, before the next line opens, or at the end for the last line */
+  after_line: { line: number; html: string }[];
 }
 
 // Frame tracker types
