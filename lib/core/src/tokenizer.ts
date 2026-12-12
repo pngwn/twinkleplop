@@ -305,6 +305,11 @@ export function set_probe_memo(on: boolean): void {
   memo_enabled = on;
 }
 
+// tests read how many memo cells stay held between calls
+export function retained_probe_memo_cells(): number {
+  return spare_memo === null ? 0 : spare_memo.cells.length;
+}
+
 // helper function to check if a character is an identifier continuation character
 function is_identifier_char(char_code: number): boolean {
   return (

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { set_probe_memo, tokenize } from "./tokenizer";
+import { retained_probe_memo_cells, set_probe_memo, tokenize } from "./tokenizer";
 import { compile } from "./compiler";
 import type { Grammar } from "./types";
 import type { TokenizerIntrospector } from "./introspector";
@@ -164,4 +164,11 @@ describe("a look-ahead that skips ahead ends as it would have", () => {
       }
     }
   });
+});
+
+test("a long input's memo buffer is let go when its call ends, not at the next call that probes", () => {
+  const compiled = compile(grammar);
+  set_probe_memo(true);
+  tokenize("[*a".repeat(200000), compiled);
+  expect(retained_probe_memo_cells()).toBeLessThanOrEqual((1 << 16) * 4 * 2);
 });
