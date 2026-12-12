@@ -1200,13 +1200,13 @@ function to_html_overlay(
   }
 
   function close_line_at_newline(newline: number) {
-    end_markup_line(newline);
+    if (markup !== null) end_markup_line(newline);
     close_wrapper();
     if (line_open) {
       out.push(line_break);
       line_open = false;
     }
-    after_line(line_no);
+    if (markup !== null) after_line(line_no);
     line_no++;
   }
 
@@ -1237,7 +1237,7 @@ function to_html_overlay(
     if (chunk_start >= chunk_end) return;
     let cursor = chunk_start;
     while (cursor < chunk_end) {
-      sync_markup(cursor);
+      if (markup !== null) sync_markup(cursor);
       // close the active wrapper if its end falls at-or-before the cursor.
       if (wrapper_open !== null && cursor >= wrapper_open.end) {
         close_wrapper();
@@ -1254,7 +1254,7 @@ function to_html_overlay(
         }
       }
       // determine how far we can emit before the next wrapper transition.
-      let stop = next_markup_event(cursor, chunk_end);
+      let stop = markup === null ? chunk_end : next_markup_event(cursor, chunk_end);
       if (wrapper_open !== null && wrapper_open.end < stop) stop = wrapper_open.end;
       else if (wrapper_open === null && wrapper_idx < line_wrappers.length) {
         const next_w = line_wrappers[wrapper_idx];
@@ -1390,7 +1390,7 @@ function to_html_overlay(
     const max_end = last_emit_byte_in_line(line_no);
     const end = v.end < max_end ? v.end : max_end;
     if (end <= v.start) return;
-    sync_markup(v.start);
+    if (markup !== null) sync_markup(v.start);
     close_span();
     if (wrapper_open !== null && v.start >= wrapper_open.end) close_wrapper();
     let cls = v.type.length === 0 ? "tok" : "tok " + v.type;
