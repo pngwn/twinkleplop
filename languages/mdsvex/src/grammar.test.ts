@@ -1,5 +1,6 @@
 import { describe, it, expect, test } from "vitest";
 import { tokenize } from "@twinkleplop/core";
+import type { TokenizerIntrospector } from "@twinkleplop/core";
 import { verify } from "@twinkleplop/core/compile";
 import { grammar, raw_grammar } from "./index.js";
 import fs from "node:fs";
@@ -137,8 +138,79 @@ describe("emphasis", () => {
     },
   );
 
+  it.each([
+    ["a line of spaces", "*a\n \nb* c"],
+    ["a line of four spaces", "*a\n    \nb* c"],
+    ["a line of a tab", "*a\n\t\nb* c"],
+    ["a crlf line of spaces", "*a\r\n \r\nb* c"],
+    ["an ordered list item", "a *b\n1. c*"],
+    ["an ordered list item with a paren", "a *b\n1) c*"],
+    ["an indented heading", "*a\n  # b*"],
+    ["a heading after an empty list item", "*a\n1. \n# b*"],
+    ["a line of spaces, in underscores", "_a\n \nb_ c"],
+    ["an ordered list item, in underscores", "a _b\n1. c_"],
+    ["a line of spaces, in nested emphasis", "*a *b\n \nc* d*"],
+    ["an ordered list item, in nested emphasis", "*a *b\n1. c* d*"],
+    ["a line of spaces, in nested underscores", "_a _b\n \nc_ d_"],
+  ])("ends with the paragraph at %s", (_, input) => {
+    const found = pairs(input).map(([type]) => type);
+    expect(found).not.toContain("bold_open");
+    expect(found).not.toContain("italic_open");
+  });
+
+  it.each([
+    ["a line of spaces", "~~a\n \nb~~ c"],
+    ["an ordered list item", "a ~~b\n1. c~~"],
+  ])("strike ends with the paragraph at %s", (_, input) => {
+    expect(pairs(input).map(([type]) => type)).not.toContain("strike_open");
+  });
+
+  it("leaves the list marker of an ordered item after open emphasis", () => {
+    expect(pairs("a *b\n1. c*")).toEqual([
+      ["list_marker", "1"],
+      ["list_marker", ". "],
+    ]);
+  });
+
+  it("runs over an empty ordered list item", () => {
+    expect(pairs("*a\n1. \nb* c").map(([type]) => type)).toContain("bold_close");
+  });
+
+  it("does not close at a delimiter after the spaces that start a line", () => {
+    expect(pairs("*a\n *b c").map(([type]) => type)).not.toContain("bold_open");
+    expect(pairs("*a\n  *b c").map(([type]) => type)).not.toContain("bold_open");
+  });
+
   it("opens a nested delimiter only when both can close", () => {
     expect(pairs("*a *b c* d").map(([type]) => type)).toEqual(["bold_open", "bold", "bold_close"]);
+  });
+});
+
+// every character the tokenizer looks at, look-ahead included
+const reads = (input: string) => {
+  let count = 0;
+  const counter = new Proxy(
+    {},
+    { get: (_, key) => (key === "before_char" ? () => count++ : () => undefined) },
+  ) as TokenizerIntrospector;
+  tokenize(input, grammar, counter);
+  return count;
+};
+
+// each doubling of the input about doubles the characters read, a rescan per opener would
+// quadruple them
+describe("emphasis reads in linear time", () => {
+  test.each([
+    ["over lines of spaces", "*a b\n \n"],
+    ["with an unclosed comment over lines of spaces", "*a <!-- b\n \n"],
+    ["in underscores over lines of spaces", "_a b\n \n"],
+    ["in strike over lines of spaces", "~~a b\n \n"],
+    ["over ordered list items", "*a b\n1. c\n"],
+  ])("%s", (_, unit) => {
+    const counts = [1, 2, 4, 8].map((times) => reads(unit.repeat(times * 100)));
+    for (let i = 1; i < counts.length; i++) {
+      expect(counts[i] / counts[i - 1]).toBeLessThan(2.2);
+    }
   });
 });
 
