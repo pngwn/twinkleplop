@@ -1484,7 +1484,7 @@ describe("JavaScript regex or division by what the slash follows", () => {
   const check = (cases: [string, string[]][]) =>
     expect(cases.map(([src]) => [src, regexes(src)])).toEqual(cases);
 
-  it.fails("a regex runs on past a semicolon to its closing slash", () => {
+  it("a regex runs on past a semicolon to its closing slash", () => {
     check([
       ["x = s.split(/;/);\ny = 1;", ["/;/"]],
       ["x = /;/;", ["/;/"]],
@@ -1717,10 +1717,10 @@ describe("JavaScript a slash read as division, a brace or a group after it", () 
     expect(inputs.map((src) => last_kind(src, "test"))).toEqual(inputs.map(() => "function"));
   });
 
-  it("the tail of a regex cut at its semicolon closes the brace after it", () => {
+  it("a regex with a semicolon before a closing brace reads whole, and the brace closes", () => {
     check([
-      ["if (a) { x = /a;b/}\n/c/.test(s);", ["/a", "/c/"]],
-      ["if (f({ k: /a;b/})) /c/.test(s);", ["/a", "/c/"]],
+      ["if (a) { x = /a;b/}\n/c/.test(s);", ["/a;b/", "/c/"]],
+      ["if (f({ k: /a;b/})) /c/.test(s);", ["/a;b/", "/c/"]],
     ]);
   });
 

@@ -1127,21 +1127,6 @@ export default [
 	{
 		"type": "regex",
 		"start": 486,
-		"end": 488
-	},
-	{
-		"type": "punctuation",
-		"start": 488,
-		"end": 489
-	},
-	{
-		"type": "identifier",
-		"start": 489,
-		"end": 490
-	},
-	{
-		"type": "operator",
-		"start": 490,
 		"end": 491
 	},
 	{

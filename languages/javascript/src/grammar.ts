@@ -341,20 +341,14 @@ export const regex_literal = (pattern: string) => match("/", TOKENS.regex, goto(
 export const REGEX_FLAGS = ["g", "i", "m", "s", "u", "y", "d"];
 
 // the pattern and flags states of a regex that goes on in `division`. A
-// pattern holds no line break, so an unclosed one ends at the line, and
-// outside a group it also ends at a `;`
-export const regex_literal_states = (
-  pattern: string,
-  flags: string,
-  division: string,
-  ends: typeof LINE_BREAK = [...LINE_BREAK, ";"],
-) => ({
+// pattern holds no line break, so an unclosed one ends at the line
+export const regex_literal_states = (pattern: string, flags: string, division: string) => ({
   [pattern]: {
     rules: [
       match("/", TOKENS.regex, goto(flags)),
       match("\\", TOKENS.regex, enter("regex_escape")),
       match("[", TOKENS.regex, enter("regex_class")),
-      on(ends, goto(division)),
+      on(LINE_BREAK, goto(division)),
       fallback({ token: TOKENS.regex }),
     ],
   },
@@ -1110,20 +1104,10 @@ export const head_division_state = (keywords: object[], lead: object[] = []) => 
   ],
 });
 
-// a group or a call in a head reads a regex right after its `(` as a group
-// does anywhere: a `;` does not end it, as no division can stand there
-export const head_group_open_state = {
-  rules: [
-    ...js_comments,
-    ...js_whitespace,
-    regex_literal("head_group_regex_pattern"),
-    fallback(goto("head_regex_allow")),
-  ],
-};
 // reached on an open paren without consuming it, the pop lands back here on its closing paren
 export const head_paren_state = {
   rules: [
-    match("(", TOKENS.punctuation, enter("head_group_open")),
+    match("(", TOKENS.punctuation, enter("head_regex_allow")),
     match(")", TOKENS.punctuation, goto("head_paren_close")),
     fallback(goto("head_division")),
   ],
@@ -1307,7 +1291,7 @@ export default define_grammar({
     paren_control_head: control_head_state("paren_group", "paren_value"),
     paren_open: paren_open_state,
     paren_name: paren_name_state,
-    ...regex_literal_states("paren_regex_pattern", "paren_regex_flags", "paren_value", LINE_BREAK),
+    ...regex_literal_states("paren_regex_pattern", "paren_regex_flags", "paren_value"),
 
     call_operand: call_operand_state("division"),
     call_operand_tmpl: call_operand_state("tmpl_division"),
@@ -1354,7 +1338,7 @@ export default define_grammar({
     head_function_name: {
       rules: [
         match(NAME_CHARS, TOKENS.function),
-        match("(", TOKENS.punctuation, enter("head_group_open")),
+        match("(", TOKENS.punctuation, enter("head_regex_allow")),
         match(")", TOKENS.punctuation, goto("head_paren_close")),
         on(JS_SPACE),
         // a `}` the call never opened pops back here, the head reads on after a value
@@ -1363,13 +1347,6 @@ export default define_grammar({
     },
     head_identifier: head_identifier_state,
     ...regex_literal_states("head_regex_pattern", "head_regex_flags", "head_division"),
-    head_group_open: head_group_open_state,
-    ...regex_literal_states(
-      "head_group_regex_pattern",
-      "head_group_regex_flags",
-      "head_division",
-      LINE_BREAK,
-    ),
 
     // -------------------------------------------------------------------------
     // Number states — argument/group context (pop back on exit)
