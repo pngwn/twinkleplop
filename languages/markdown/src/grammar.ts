@@ -60,6 +60,15 @@
 //     `(`. otherwise its `(` is url text, as before titles ran over lines.
 //   - a link destination does not run over a line break, so a title on the
 //     line after it is paragraph text.
+//   - a link reference definition (`[a]: /u "t"`) is read only when its probe
+//     sees all of it: a label on one line, a destination whose parens nest at
+//     most two deep, a `(` title on one line, and no line in it that starts
+//     with `>`, with `<` or with what may end the paragraph. the 999 char
+//     label limit is not checked, and a lone cr is no line break in one. as
+//     in commonmark none starts on a line that goes on a paragraph. none
+//     starts after a line read as indented code either, which may be
+//     paragraph text in a list item, and a `>` line after a paragraph is read
+//     as going on it, though it may start a block quote that holds one.
 //   - code span only recognises single backticks. multi-backtick runs like
 //     ``` ``foo `bar` baz`` ``` fall back to normal inline parsing.
 //   - angle-bracket raw html (`<div>`) is tokenized as autolink. no structural
@@ -460,11 +469,361 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
   },
 };
 
+// a link reference definition, `[label]: destination "title"`. it starts a
+// block, never a line that goes on a paragraph, so block_start probes for one
+// and paragraph_line_start does not. the probe reads the whole definition
+// first, as a line that only starts like one is a paragraph:
+//
+// - a label on one line, not blank, with no `[` or `]` but escaped ones, and
+//   not a footnote's `^`, then `:`
+// - spaces and at most one line break, then a destination: `<…>` on its line,
+//   or a run with no spaces whose parens balance, two deep at most
+// - then the end of the line, or spaces and a title that closes, and then
+//   only spaces to the end of the line. a quoted title may run over lines,
+//   not over a blank line or a line that starts a heading, a fence or a list
+//   item; a `(` title stays on its line, as in a link
+//
+// a title may also come on the line after the destination. a second probe
+// reads that line, and if it holds no title that closes, the definition ends
+// with its destination and the line is read as a new block. the tokens are
+// those of a link: link_text for the label, url and url_title. the title is
+// read by the link title states, so it ends where a link's title ends
+const DEFINITION_FAIL = goto("inline_content");
+const DEFINITION_DONE = goto("definition_open");
+
+// a line that may end the paragraph ends a definition that goes on over it:
+// a blank line, a heading, a fence, a list item that may interrupt, a
+// thematic break or setext underline, or a footnote definition. so does a
+// `>`, the probe cannot tell a marker that goes on a block quote from one that
+// starts one, and a `<`, which may start an html block on a lazy line
+const DEFINITION_LINE_ENDS = [
+  ...EOL,
+  ">",
+  "<",
+  "[^",
+  ...HEADING_STARTS,
+  "```",
+  "~~~",
+  "---",
+  "***",
+  "___",
+  ...["-", "*", "+"].flatMap((marker) => [" ", "\t", "\n", "\r"].map((after) => marker + after)),
+  ...["1.", "1)"].flatMap((marker) => [`${marker} `, `${marker}\t`]),
+];
+
+// the title probes named with `name`: `done` when the title closes and only
+// spaces follow it on its line, `fail` otherwise
+function definition_title_probes(
+  name: string,
+  done: Partial<GrammarRule>,
+  fail: Partial<GrammarRule>,
+  fail_state: string,
+): Record<string, GrammarState> {
+  const probe = (rules: GrammarState["rules"], eof = fail_state): GrammarState => ({
+    mode: "probe",
+    fallback: eof,
+    rules,
+  });
+  const states: Record<string, GrammarState> = {};
+  for (const [kind, quote] of [
+    ["double", '"'],
+    ["single", "'"],
+  ]) {
+    states[`${name}_${kind}`] = probe([
+      on([`\\${quote}`, "\\\\"]),
+      on(quote, enter(`${name}_end`)),
+      on(LINE_BREAKS, enter(`${name}_${kind}_next`)),
+      on("\r", fail),
+    ]);
+    states[`${name}_${kind}_next`] = probe([
+      on(SPACE),
+      on(DEFINITION_LINE_ENDS, fail),
+      fallback(goto(`${name}_${kind}`)),
+    ]);
+  }
+  states[`${name}_paren`] = probe([
+    on(["\\)", "\\\\"]),
+    on(")", enter(`${name}_end`)),
+    on(EOL, fail),
+  ]);
+  states[`${name}_end`] = probe(
+    [on(SPACE), on(LINE_BREAKS, done), fallback(fail)],
+    "definition_open",
+  );
+  return states;
+}
+
+const DESTINATION_ESCAPES = ["\\(", "\\)", "\\\\"];
+
+const definition_states: Readonly<Record<string, GrammarState>> = {
+  // the probe, entered at the `[`
+  definition_label_start: {
+    mode: "probe",
+    fallback: "inline_content",
+    rules: [
+      on(SPACE),
+      on(["[", "]", "^", ...EOL], DEFINITION_FAIL),
+      fallback(goto("definition_label")),
+    ],
+  },
+  definition_label: {
+    mode: "probe",
+    fallback: "inline_content",
+    rules: [
+      on(["\\[", "\\]", "\\\\"]),
+      on("]:", enter("definition_marker")),
+      on(["[", "]", ...EOL], DEFINITION_FAIL),
+    ],
+  },
+  definition_marker: {
+    mode: "probe",
+    fallback: "inline_content",
+    rules: [
+      on(SPACE),
+      on(LINE_BREAKS, enter("definition_marker_line")),
+      on("\r", DEFINITION_FAIL),
+      on("<", enter("definition_angle")),
+      fallback(goto("definition_raw")),
+    ],
+  },
+  // the line after the `:`, past its indent
+  definition_marker_line: {
+    mode: "probe",
+    fallback: "inline_content",
+    rules: [
+      on(SPACE),
+      on(DEFINITION_LINE_ENDS, DEFINITION_FAIL),
+      on("<", enter("definition_angle")),
+      fallback(goto("definition_raw")),
+    ],
+  },
+  definition_angle: {
+    mode: "probe",
+    fallback: "inline_content",
+    rules: [
+      on(ANGLE_ESCAPES),
+      on(">", enter("definition_angle_end")),
+      on(["<", ...EOL], DEFINITION_FAIL),
+    ],
+  },
+  definition_angle_end: {
+    mode: "probe",
+    fallback: "definition_open",
+    rules: [
+      on(SPACE, enter("definition_after")),
+      on(LINE_BREAKS, DEFINITION_DONE),
+      fallback(DEFINITION_FAIL),
+    ],
+  },
+  definition_raw: {
+    mode: "probe",
+    fallback: "definition_open",
+    rules: [
+      on(DESTINATION_ESCAPES),
+      on("(", enter("definition_raw_1")),
+      on(")", DEFINITION_FAIL),
+      on(SPACE, enter("definition_after")),
+      on(LINE_BREAKS, DEFINITION_DONE),
+      on("\r", DEFINITION_FAIL),
+    ],
+  },
+  definition_raw_1: {
+    mode: "probe",
+    fallback: "inline_content",
+    rules: [
+      on(DESTINATION_ESCAPES),
+      on("(", enter("definition_raw_2")),
+      on(")", enter("definition_raw")),
+      on([...SPACE, ...EOL], DEFINITION_FAIL),
+    ],
+  },
+  definition_raw_2: {
+    mode: "probe",
+    fallback: "inline_content",
+    rules: [
+      on(DESTINATION_ESCAPES),
+      on(")", enter("definition_raw_1")),
+      on(["(", ...SPACE, ...EOL], DEFINITION_FAIL),
+    ],
+  },
+  // spaces after the destination, then the line end or a title
+  definition_after: {
+    mode: "probe",
+    fallback: "definition_open",
+    rules: [
+      on(SPACE),
+      on(LINE_BREAKS, DEFINITION_DONE),
+      on('"', enter("definition_title_double")),
+      on("'", enter("definition_title_single")),
+      on("(", enter("definition_title_paren")),
+      fallback(DEFINITION_FAIL),
+    ],
+  },
+  ...definition_title_probes(
+    "definition_title",
+    DEFINITION_DONE,
+    DEFINITION_FAIL,
+    "inline_content",
+  ),
+
+  // the definition, as the probe read it
+  definition_open: {
+    rules: [match("[", TOKENS.link_text_open, goto("definition_label_text"))],
+  },
+  definition_label_text: {
+    rules: [
+      match("]", TOKENS.link_text_close, goto("definition_colon")),
+      ESCAPE_RULE,
+      fallback({ token: TOKENS.link_text }),
+    ],
+  },
+  definition_colon: {
+    rules: [match(":", TOKENS.punctuation, goto("definition_destination"))],
+  },
+  // a cr comes only before a line feed, the probe took no lone cr
+  definition_destination: {
+    rules: [
+      on([...SPACE, "\r"]),
+      on("\n", goto("definition_destination_line")),
+      match("<", TOKENS.url, goto("definition_destination_angle")),
+      fallback(goto("definition_destination_raw")),
+    ],
+  },
+  definition_destination_line: {
+    rules: [
+      on([...SPACE, "\n"]),
+      match("<", TOKENS.url, goto("definition_destination_angle")),
+      fallback(goto("definition_destination_raw")),
+    ],
+  },
+  definition_destination_angle: {
+    rules: [
+      match(ANGLE_ESCAPES, TOKENS.url),
+      match(">", TOKENS.url, goto("definition_after_destination")),
+      fallback({ token: TOKENS.url }),
+    ],
+  },
+  definition_destination_raw: {
+    rules: [
+      on(SPACE, goto("definition_after_destination")),
+      on("\r"),
+      on("\n", goto("definition_next_line")),
+      fallback({ token: TOKENS.url }),
+    ],
+  },
+  definition_after_destination: {
+    rules: [
+      on([...SPACE, "\r"]),
+      on("\n", goto("definition_next_line")),
+      on(['"', "'", "("], goto("definition_title")),
+      fallback(goto("block_start")),
+    ],
+  },
+  // at the line break after the destination, the probe reads the next line
+  // for a title. the end of input, a blank line and every other line are read
+  // from block_start
+  definition_next_line: {
+    rules: [on("\n", enter("definition_next_probe")), fallback(goto("block_start"))],
+  },
+  definition_next_probe: {
+    mode: "probe",
+    fallback: "block_start",
+    rules: [
+      on(SPACE),
+      on(DEFINITION_LINE_ENDS, goto("block_start")),
+      on('"', enter("definition_next_title_double")),
+      on("'", enter("definition_next_title_single")),
+      on("(", enter("definition_next_title_paren")),
+      fallback(goto("block_start")),
+    ],
+  },
+  ...definition_title_probes(
+    "definition_next_title",
+    goto("definition_title_line"),
+    goto("block_start"),
+    "block_start",
+  ),
+  definition_title_line: {
+    rules: [on([...SPACE, "\n"]), fallback(goto("definition_title"))],
+  },
+  definition_title: {
+    rules: [
+      on(SPACE),
+      match('"', TOKENS.url_title, enter("title_double")),
+      match("'", TOKENS.url_title, enter("title_single")),
+      match("(", TOKENS.url_title, enter("title_paren_line")),
+      fallback(goto("block_start")),
+    ],
+  },
+};
+
 // hard line break via `\<newline>`. must come before the escape rule so
-// the `\` + `\n` pair wins over the literal escape patterns.
-const LINE_SUB_RULES = [match("\\\n", TOKENS.hard_break, goto("block_start")), ESCAPE_RULE];
+// the `\` + `\n` pair wins over the literal escape patterns. `next` reads
+// the next line
+const line_sub_rules = (next: string) => [
+  match("\\\n", TOKENS.hard_break, goto(next)),
+  ESCAPE_RULE,
+];
 
 const NESTED_SUB_RULES = [HARD_BREAK_UNWIND, ESCAPE_RULE];
+
+// the rules at the start of a line. block_start reads a line after a blank
+// line or a block that is no paragraph, where a link reference definition may
+// start. a paragraph line ends in paragraph_line_start, which reads its line
+// break and the next line, where a definition may not start, and goes on in
+// paragraph_line after an indent or a `>` marker (a tokenless goto does not
+// take its char, so the line break is read here). a blank line goes back to
+// block_start. ordering matters, longer and more specific block prefixes come
+// first
+type LineStart = "block" | "paragraph_start" | "paragraph";
+function line_start_rules(kind: LineStart): GrammarRule[] {
+  const next = kind === "paragraph_start" ? goto("paragraph_line") : undefined;
+  return [
+    // blank lines / line endings consumed without emitting.
+    ...(kind === "block"
+      ? [on(["\n", "\r"])]
+      : kind === "paragraph_start"
+        ? [on(["\n\n", "\n\r"], goto("block_start")), on("\n")]
+        : [on(["\n", "\r"], goto("block_start"))]),
+
+    // indented code block: exactly 4 leading spaces (or tab).
+    match(["    ", "\t"], TOKENS.code_block, goto("indented_code")),
+
+    // fenced code blocks. backtick and tilde fences are separate
+    // states so the close must match the open character.
+    match(["``````", "`````", "````", "```"], TOKENS.code_fence, goto("fence_info_btick")),
+    match(["~~~~~~", "~~~~~", "~~~~", "~~~"], TOKENS.code_fence, goto("fence_info_tilde")),
+
+    // atx heading markers — 1 to 6 hashes followed by space/eol.
+    match(
+      ["######", "#####", "####", "###", "##", "#"],
+      TOKENS.heading_marker,
+      goto("heading_space"),
+    ),
+
+    // thematic break: ---, ***, ___. three or more chars.
+    match(["---", "***", "___"], TOKENS.hr, goto("thematic_break_tail")),
+
+    // blockquote marker. stays in this state so `> > foo` dispatches
+    // recursively: two markers, then the inner content is dispatched as a
+    // fresh line.
+    match(">", TOKENS.blockquote_marker, next),
+
+    // bullet list marker. `- `, `* `, `+ ` (marker + space).
+    match(["- ", "* ", "+ "], TOKENS.list_marker, goto("list_body_probe")),
+
+    // a link reference definition, see definition_states
+    ...(kind === "block" ? [on("[", enter("definition_label_start"))] : []),
+
+    // leading whitespace (1-3 spaces or a tab) — consume without
+    // emitting so the block dispatch continues correctly for
+    // indented lists and compositions like `> # heading`.
+    on([" ", "\t"], next),
+
+    // fallback: anything else on this line is a paragraph.
+    fallback(goto("inline_content")),
+  ];
+}
 
 type Prefix = "" | "h_";
 
@@ -631,51 +990,14 @@ export default define_grammar({
 
     // -------------------------------------------------------------------
     // block_start — entered at the beginning of every line (including
-    // blank lines). the state machine "resets" here between blocks.
-    // block_start stays at stack depth 0, line states that pick the next state are reached with goto
-    //
-    // ordering matters. longer / more-specific block prefixes come first.
+    // blank lines) that does not go on a paragraph, paragraph_line_start at
+    // the beginning of one that may. the state machine "resets" here between
+    // blocks. both stay at stack depth 0, line states that pick the next
+    // state are reached with goto
     // -------------------------------------------------------------------
-    block_start: {
-      rules: [
-        // blank lines / line endings consumed without emitting.
-        on(["\n", "\r"]),
-
-        // indented code block: exactly 4 leading spaces (or tab).
-        match(["    ", "\t"], TOKENS.code_block, enter("indented_code")),
-
-        // fenced code blocks. backtick and tilde fences are separate
-        // states so the close must match the open character.
-        match(["``````", "`````", "````", "```"], TOKENS.code_fence, goto("fence_info_btick")),
-        match(["~~~~~~", "~~~~~", "~~~~", "~~~"], TOKENS.code_fence, goto("fence_info_tilde")),
-
-        // atx heading markers — 1 to 6 hashes followed by space/eol.
-        match(
-          ["######", "#####", "####", "###", "##", "#"],
-          TOKENS.heading_marker,
-          goto("heading_space"),
-        ),
-
-        // thematic break: ---, ***, ___. three or more chars.
-        match(["---", "***", "___"], TOKENS.hr, goto("thematic_break_tail")),
-
-        // blockquote marker. stays in block_start so `> > foo` dispatches
-        // recursively: two markers, then the inner content is block-start
-        // dispatched as a fresh line.
-        match(">", TOKENS.blockquote_marker),
-
-        // bullet list marker. `- `, `* `, `+ ` (marker + space).
-        match(["- ", "* ", "+ "], TOKENS.list_marker, goto("list_body_probe")),
-
-        // leading whitespace (1-3 spaces or a tab) — consume without
-        // emitting so the block dispatch continues correctly for
-        // indented lists and compositions like `> # heading`.
-        on([" ", "\t"]),
-
-        // fallback: anything else on this line is a paragraph.
-        fallback(goto("inline_content")),
-      ],
-    },
+    block_start: { rules: line_start_rules("block") },
+    paragraph_line_start: { rules: line_start_rules("paragraph_start") },
+    paragraph_line: { rules: line_start_rules("paragraph") },
 
     // heading_space — between the `#` prefix and the heading text.
     // commonmark requires a space (or eol) after the hashes; without
@@ -706,7 +1028,7 @@ export default define_grammar({
     heading_body: {
       rules: [
         on("\n", goto("block_start")),
-        ...LINE_SUB_RULES,
+        ...line_sub_rules("block_start"),
         ...link_openers("h_"),
         ...emph_openers("h_"),
         fallback({ token: TOKENS.heading }),
@@ -715,7 +1037,7 @@ export default define_grammar({
     heading_body_cr: {
       rules: [
         on("\n", goto("block_start")),
-        ...LINE_SUB_RULES,
+        ...line_sub_rules("block_start"),
         ...link_openers(""),
         ...emph_openers(""),
         fallback({ token: TOKENS.heading }),
@@ -729,8 +1051,8 @@ export default define_grammar({
     // -------------------------------------------------------------------
     inline_content: {
       rules: [
-        on("\n", goto("block_start")),
-        ...LINE_SUB_RULES,
+        on("\n", goto("paragraph_line_start")),
+        ...line_sub_rules("paragraph_line"),
         ...link_openers(""),
         ...emph_openers(""),
         // paragraph text is untokenized — the generator copies it verbatim.
@@ -757,6 +1079,9 @@ export default define_grammar({
 
     // link title, see link_title_states
     ...link_title_states,
+
+    // link reference definitions, see definition_states
+    ...definition_states,
 
     link_reference_label: {
       rules: [
@@ -797,17 +1122,23 @@ export default define_grammar({
     list_body_probe: {
       rules: [
         match(["[ ] ", "[x] ", "[X] "], TOKENS.task_marker, goto("inline_content")),
+        // an item's first line starts a block, so it may hold a definition
+        on("[", enter("definition_label_start")),
         fallback(goto("inline_content")),
       ],
     },
 
     // indented_code — 4-space-indented code line. stays on its own line;
-    // the next line re-enters block_start for fresh dispatch. the \n is
-    // emitted as code-block so the token span is contiguous with the
+    // the next line re-enters paragraph_line for fresh dispatch: the line may
+    // be paragraph text in a list item, so no definition starts after it. the
+    // \n is emitted as code-block so the token span is contiguous with the
     // previous line's content if another indented_code line follows
     // (same token type = coalesced).
     indented_code: {
-      rules: [match("\n", TOKENS.code_block, leave()), fallback({ token: TOKENS.code_block })],
+      rules: [
+        match("\n", TOKENS.code_block, goto("paragraph_line")),
+        fallback({ token: TOKENS.code_block }),
+      ],
     },
 
     // thematic_break_tail — consumes any trailing `-` / `*` / `_` / space

@@ -1,8 +1,10 @@
 import { describe, expect, it, test } from "vitest";
+import { tokenize } from "@twinkleplop/core";
+import type { TokenizerIntrospector } from "@twinkleplop/core";
 import { verify } from "@twinkleplop/core/compile";
 import fs from "node:fs";
 import path from "node:path";
-import { tokenize as make_language, raw_grammar } from "./index.js";
+import { grammar, tokenize as make_language, raw_grammar } from "./index.js";
 
 const language = make_language();
 
@@ -809,5 +811,130 @@ describe("same-kind emphasis over a lone cr that ends the paragraph does not nes
     ["**a __b\r\rc__ d**", "eeeeeeeeee..ee.."],
   ])("%j", (input, marks) => {
     expect(emphasis(input)).toBe(marks);
+  });
+});
+
+describe("link reference definitions get url and title tokens (#242)", () => {
+  const typed = (input: string, type: string) =>
+    get_tokens(input)
+      .filter((t) => t.type === type)
+      .map((t) => t.match)
+      .join("");
+
+  it.each([["\n"], ["\r\n"]])("the issue's definition, line end %j", (eol) => {
+    const input = `[a]: https://example.com "title"${eol}`;
+    expect(get_tokens(input).map((t) => [t.type, t.match])).toEqual([
+      ["link_text", "["],
+      ["link_text", "a"],
+      ["link_text", "]"],
+      ["punctuation", ":"],
+      ["url", "https://example.com"],
+      ["url_title", '"title"'],
+    ]);
+  });
+
+  it.each([["\n"], ["\r\n"]])("a title may run over a line break (%j)", (eol) => {
+    const input = `[a]: /u "t${eol}u"${eol}after`;
+    expect(typed(input, "url")).toBe("/u");
+    expect(typed(input, "url_title")).toBe(`"t${eol}u"`);
+  });
+
+  it("a destination in angle brackets may hold spaces", () => {
+    const input = "[a]: <x y> 't'\n";
+    expect(typed(input, "url")).toBe("<x y>");
+    expect(typed(input, "url_title")).toBe("'t'");
+  });
+
+  it("a label may hold an escaped bracket", () => {
+    const input = '[a\\]b]: /u "t"\n';
+    expect(typed(input, "url")).toBe("/u");
+    expect(typed(input, "url_title")).toBe('"t"');
+  });
+
+  it.each([
+    ['> [a]: /u "t"\n'],
+    ['- [a]: /u "t"\n'],
+    ['   [a]: /u "t"\n'],
+    ['[a]:\n/u "t"\n'],
+    ['[a]: /u\n"t"\n'],
+    ["[a]: /u(b) (t)\n"],
+    ['[x]: /v\n[a]: /u "t"\n'],
+    ['p\n\n[a]: /u "t"\n'],
+    ['# h\n[a]: /u "t"\n'],
+  ])("a definition at the start of a block or after one (%j)", (input) => {
+    expect(typed(input, "url")).toContain("/u");
+    expect(typed(input, "url_title")).toMatch(/^["(]t[")]$/);
+  });
+
+  it.each([
+    ['p\n[a]: /u "t"\n'],
+    ['> p\n> [a]: /u "t"\n'],
+    ['- p\n  [a]: /u "t"\n'],
+    ['[a]: /u "t" x\n'],
+    ['[a]: /u "t\n\nx"\n'],
+    ["[a]: this is text\n"],
+    ["[a]: /u(b\n"],
+    ["[]: /u\n"],
+    ["[^a]: /u\n"],
+    ["[a]: <u>x\n"],
+    ['[a]: /u "t"x\n'],
+  ])("a line that is no definition reads as a paragraph (%j)", (input) => {
+    expect(typed(input, "url")).toBe("");
+    expect(typed(input, "url_title")).toBe("");
+  });
+
+  it.each([
+    ["* [a]:\n* \n"],
+    ["> [a]:\n> > q\n"],
+    ['[a]: /u "t\n> u"\n'],
+    ['[a]: /u "t\n# u"\n'],
+    ['[a]: /u "t\n- u"\n'],
+    ["[a]:\n[^f]: x\n"],
+    ["    code\n[a]: /u\n"],
+  ])("a definition over a line that may start a block reads as before (%j)", (input) => {
+    expect(typed(input, "url")).toBe("");
+    expect(typed(input, "url_title")).toBe("");
+  });
+
+  it("a title on the next line after a `>` is read as a new block", () => {
+    const input = '[a]: /u\n> "t"\n';
+    expect(typed(input, "url")).toBe("/u");
+    expect(typed(input, "url_title")).toBe("");
+  });
+
+  it("a title on the next line that does not close leaves the definition without one", () => {
+    const input = '[a]: /u\n"t\nx\n\nnext';
+    expect(typed(input, "url")).toBe("/u");
+    expect(typed(input, "url_title")).toBe("");
+  });
+});
+
+// every character the tokenizer looks at, look-ahead included
+const reads = (input: string) => {
+  let count = 0;
+  const counter = new Proxy(
+    {},
+    { get: (_, key) => (key === "before_char" ? () => count++ : () => undefined) },
+  ) as TokenizerIntrospector;
+  tokenize(input, grammar, counter);
+  return count;
+};
+
+// each doubling of the input about doubles the characters read, a rescan per
+// definition would quadruple them
+describe("link reference definitions read in linear time", () => {
+  test.each([
+    ["one long line of labels", "[a]: "],
+    ["one long line of unclosed labels", "[a "],
+    ["unclosed titles", '[a]: /u "t\n'],
+    ["unclosed titles in list items", '- [a]: /u "t\n'],
+    ["unclosed titles of every kind in list items", "- [a]: /u \"t\n- [a]: /u 't\n- [a]: /u (t\n"],
+    ["unclosed titles on the next line", '[a]: /u\n"t\n'],
+    ["unclosed titles before blank lines", '[a]: /u "t\n\n'],
+  ])("%s", (_, unit) => {
+    const counts = [1, 2, 4, 8].map((times) => reads(unit.repeat(times * 100)));
+    for (let i = 1; i < counts.length; i++) {
+      expect(counts[i] / counts[i - 1]).toBeLessThan(2.2);
+    }
   });
 });
