@@ -17,6 +17,8 @@ interface ProbeEntry {
   probe_state: number;
   resolved_state: number;
   resolved_pos: number;
+  // its first step is on ground a walk already read, so it may meet a kept walk
+  memo: boolean;
 }
 
 declare const INTROSPECTION: boolean;
@@ -43,6 +45,273 @@ function delimited_length(input: string, pos: number, span: DelimitedMatch): num
     cursor++;
   }
   return 0;
+}
+
+// a probe walk emits no tokens, and no failed probe sits past the place it
+// opened. so a later walk that stands where an earlier one stood, in the same
+// state with the same states above the depth the earlier one started at, goes
+// on exactly as the earlier one did: a walk only reads below that depth in the
+// step that ends it. the memo keeps what the last few complete walks saw at each
+// position they read. a later walk that matches one jumps to the last position
+// that walk read, on the stack it had there, and ends from there on its own, so
+// every effect of the ending (rewind, fallback, failed probe, open input marks)
+// is the later walk's own. a line of unclosed openers then reads in linear
+// time, where each opener would read to the end of the line. only a walk whose
+// first step is on ground already read is looked up and kept, the others cost
+// nothing more: a run of openers keeps its second walk and the rest match it.
+
+// complete walks kept, so openers of up to this many kinds can take turns on a line
+const MEMO_SLOTS = 3;
+// a column per kept walk, and one for the walk in progress
+const MEMO_COLUMNS = MEMO_SLOTS + 1;
+// states a walk may hold above the stack of its first step and still be kept
+const MEMO_WINDOW = 3;
+// per window: its length, then its states
+const WINDOW_WIDTH = MEMO_WINDOW + 1;
+// a position the column's walk never stood at
+const NO_STATE = 65535;
+// inputs longer than this get a memo buffer of their own, so this one is not pinned
+const MAX_RETAINED_MEMO = 1 << 16;
+// tests turn it off to check that it changes nothing
+let memo_enabled = true;
+
+interface MemoWalk {
+  // its column of the memo, and the first and last position it read, last is -1 before any
+  column: number;
+  first: number;
+  last: number;
+  // the stack depth at its first step
+  sp: number;
+  // the stacks above sp it stood on, a new one each time that changed
+  windows: Uint16Array;
+  window_count: number;
+  // when it was last kept or matched, the oldest is replaced
+  used: number;
+}
+
+interface ProbeMemo {
+  // per position and column: the state there, and the window of the column's walk
+  cells: Uint16Array;
+  clock: number;
+  kept: MemoWalk[];
+  // the last position any kept walk read
+  kept_last: number;
+  // the walk in progress, kept in place of the oldest once it ends without a match
+  rec: MemoWalk;
+  rec_ok: boolean;
+  // the walk in progress, the last position it read and its lowest stack depth
+  walk: ProbeEntry | null;
+  walk_pos: number;
+  walk_low: number;
+  // where a match moves the walk to
+  state: number;
+  depth: number;
+}
+
+function memo_walk(column: number): MemoWalk {
+  return {
+    column,
+    first: 0,
+    last: -1,
+    sp: 0,
+    windows: new Uint16Array(WINDOW_WIDTH * 8),
+    window_count: 0,
+    used: 0,
+  };
+}
+
+// the tokenize call running now takes the spare memo at its first probe step, a
+// call made from an introspector hook inside it makes its own
+let spare_memo: ProbeMemo | null = null;
+let active_memo: ProbeMemo | null = null;
+
+function take_memo(): ProbeMemo {
+  let memo = spare_memo;
+  if (memo === null) {
+    memo = {
+      cells: new Uint16Array(0),
+      clock: 0,
+      kept: Array.from({ length: MEMO_SLOTS }, (_, column) => memo_walk(column)),
+      kept_last: -1,
+      rec: memo_walk(MEMO_SLOTS),
+      rec_ok: false,
+      walk: null,
+      walk_pos: -1,
+      walk_low: 0,
+      state: 0,
+      depth: 0,
+    };
+  } else {
+    spare_memo = null;
+  }
+  for (const kept of memo.kept) {
+    kept.last = -1;
+    kept.used = 0;
+  }
+  memo.kept_last = -1;
+  memo.clock = 0;
+  memo.rec_ok = false;
+  memo.walk = null;
+  return memo;
+}
+
+// a long input's buffer is not kept past the call that needed it
+function release_memo(memo: ProbeMemo): void {
+  if (memo.cells.length > MAX_RETAINED_MEMO * MEMO_COLUMNS * 2) memo.cells = new Uint16Array(0);
+  spare_memo = memo;
+}
+
+function start_walk(memo: ProbeMemo, sp: number, len: number): void {
+  const rec = memo.rec;
+  if (memo.rec_ok && rec.last >= 0) {
+    // the walk before this one ended without a match, so it is whole
+    let oldest = 0;
+    for (let s = 1; s < MEMO_SLOTS; s++) if (memo.kept[s].used < memo.kept[oldest].used) oldest = s;
+    memo.rec = memo.kept[oldest];
+    memo.kept[oldest] = rec;
+    rec.used = ++memo.clock;
+    memo.kept_last = -1;
+    for (const kept of memo.kept) if (kept.last > memo.kept_last) memo.kept_last = kept.last;
+  }
+  memo.walk_pos = -1;
+  memo.walk_low = sp;
+  memo.rec_ok = true;
+  const row = MEMO_COLUMNS * 2;
+  if (memo.cells.length < len * row) {
+    const size =
+      len > MAX_RETAINED_MEMO
+        ? len
+        : Math.min(MAX_RETAINED_MEMO, Math.max(len, (memo.cells.length / row) * 2));
+    memo.cells = new Uint16Array(size * row);
+  }
+  const next = memo.rec;
+  next.last = -1;
+  next.sp = sp;
+  next.window_count = 0;
+}
+
+// at the head of each step of a walk that may meet a kept walk. returns the
+// position to jump to when it matches one here, else -1
+function memo_visit(
+  entry: ProbeEntry,
+  pos: number,
+  state: number,
+  stack: Uint16Array,
+  sp: number,
+  len: number,
+): number {
+  let memo = active_memo;
+  if (memo === null) memo = active_memo = take_memo();
+  if (memo.walk !== entry) {
+    memo.walk = entry;
+    start_walk(memo, sp, len);
+  }
+  return memo_step(memo, pos, state, stack, sp);
+}
+
+// the lookup and the record for one step. returns the position to jump to
+// when the walk matches a kept walk here, else -1
+function memo_step(
+  memo: ProbeMemo,
+  pos: number,
+  state: number,
+  stack: Uint16Array,
+  sp: number,
+): number {
+  // only the first step at a position, later steps there follow from it
+  if (pos <= memo.walk_pos) {
+    if (sp < memo.walk_low) memo.walk_low = sp;
+    return -1;
+  }
+  memo.walk_pos = pos;
+  if (sp < memo.walk_low) memo.walk_low = sp;
+  if (pos <= memo.kept_last) {
+    const cells = memo.cells;
+    for (let s = 0; s < MEMO_SLOTS; s++) {
+      const kept = memo.kept[s];
+      const at = (pos * MEMO_COLUMNS + kept.column) * 2;
+      if (
+        pos < kept.first ||
+        pos > kept.last ||
+        cells[at] !== state ||
+        !same_window(kept, cells[at + 1], stack, sp)
+      ) {
+        continue;
+      }
+      const last_at = (kept.last * MEMO_COLUMNS + kept.column) * 2;
+      const window = cells[last_at + 1] * WINDOW_WIDTH;
+      const n = kept.windows[window];
+      for (let i = 0; i < n; i++) stack[kept.sp + i] = kept.windows[window + 1 + i];
+      memo.state = cells[last_at];
+      memo.depth = kept.sp + n;
+      memo.walk_pos = kept.last;
+      memo.rec_ok = false;
+      kept.used = ++memo.clock;
+      return kept.last;
+    }
+  }
+  if (memo.rec_ok) record(memo, pos, state, stack, sp);
+  return -1;
+}
+
+function record(memo: ProbeMemo, pos: number, state: number, stack: Uint16Array, sp: number) {
+  const rec = memo.rec;
+  const n = sp - rec.sp;
+  if (memo.walk_low < rec.sp || n > MEMO_WINDOW) {
+    memo.rec_ok = false;
+    return;
+  }
+  // the window it stood on last time, or a new one
+  let window = rec.window_count - 1;
+  if (window < 0 || !same_window(rec, window, stack, sp)) {
+    // a window's index has to fit its cell
+    if (rec.window_count === NO_STATE) {
+      memo.rec_ok = false;
+      return;
+    }
+    window = rec.window_count++;
+    const at = window * WINDOW_WIDTH;
+    if (at + WINDOW_WIDTH > rec.windows.length) {
+      const grown = new Uint16Array(rec.windows.length * 2);
+      grown.set(rec.windows);
+      rec.windows = grown;
+    }
+    rec.windows[at] = n;
+    for (let i = 0; i < n; i++) rec.windows[at + 1 + i] = stack[rec.sp + i];
+  }
+  const cells = memo.cells;
+  if (rec.last < 0) {
+    rec.first = pos;
+  } else {
+    // a match longer than one character steps over positions the walk never stood at
+    for (let skipped = rec.last + 1; skipped < pos; skipped++) {
+      cells[(skipped * MEMO_COLUMNS + rec.column) * 2] = NO_STATE;
+    }
+  }
+  const at = (pos * MEMO_COLUMNS + rec.column) * 2;
+  cells[at] = state;
+  cells[at + 1] = window;
+  rec.last = pos;
+}
+
+// whether the stack above the walk's base is the window it stood on
+function same_window(walk: MemoWalk, index: number, stack: Uint16Array, sp: number): boolean {
+  const windows = walk.windows;
+  const at = index * WINDOW_WIDTH;
+  const base = walk.sp;
+  if (windows[at] !== sp - base) return false;
+  for (let i = base; i < sp; i++) if (windows[at + 1 + i - base] !== stack[i]) return false;
+  return true;
+}
+
+/** turns the probe memo off or on, for tests that check it changes no output */
+export function set_probe_memo(on: boolean): void {
+  memo_enabled = on;
+}
+
+// tests read how many memo cells stay held between calls
+export function retained_probe_memo_cells(): number {
+  return spare_memo === null ? 0 : spare_memo.cells.length;
 }
 
 // helper function to check if a character is an identifier continuation character
@@ -150,6 +419,9 @@ export function tokenize(
   // where an open input stops partway through a pattern that would emit a comment
   const open_comment_id = open ? token_types.indexOf("comment") : -1;
   let comment_cut = open_comment_id < 0 ? 0 : len;
+  // a call made from an introspector hook keeps the memo of the call it is in
+  const outer_memo = active_memo;
+  active_memo = null;
 
   // INTROSPECTION_START
   if (INTROSPECTION && introspector) {
@@ -221,13 +493,29 @@ export function tokenize(
       }
       prev_advanced_pos = pos;
     }
-    const char = input.charCodeAt(pos);
-    const start_pos = pos;
 
     // compute probe-state membership for this iteration
     let is_in_probe_state = probe_mask
       ? !!probe_mask[current_state]
       : !!(probe_states && probe_states.has(current_state));
+
+    // a probe walk that stands where a kept walk stood jumps to where that one ended.
+    // the memo lives outside this loop, whose speed depends on how few locals it carries
+    if (is_in_probe_state && probe_entry !== null && probe_entry.memo) {
+      const to = memo_visit(probe_entry, pos, current_state, state_stack, stack_ptr, len);
+      if (to >= 0) {
+        pos = to;
+        current_state = active_memo!.state;
+        stack_ptr = active_memo!.depth;
+        state_buckets = patterns_by_state[current_state];
+        char_map_base = current_state << 7;
+        trans_base3 = (current_state << 8) * 3;
+        non_ascii_state = non_ascii_by_state[current_state];
+      }
+    }
+
+    const char = input.charCodeAt(pos);
+    const start_pos = pos;
 
     // INTROSPECTION_START
     if (INTROSPECTION && introspector) {
@@ -467,6 +755,7 @@ export function tokenize(
             probe_state: target_state, // save the probe state we're entering
             resolved_state: -1,
             resolved_pos: -1,
+            memo: memo_enabled && probe_entry_pos < prev_advanced_pos,
           };
           // INTROSPECTION_START
           if (INTROSPECTION && introspector) {
@@ -805,6 +1094,7 @@ export function tokenize(
             probe_state: target_state,
             resolved_state: -1,
             resolved_pos: -1,
+            memo: memo_enabled && pos + 1 < prev_advanced_pos,
           };
           // INTROSPECTION_START
           if (INTROSPECTION && introspector) {
@@ -1063,6 +1353,7 @@ export function tokenize(
             probe_state: target_state,
             resolved_state: -1,
             resolved_pos: -1,
+            memo: memo_enabled && pos + 1 < prev_advanced_pos,
           };
           // INTROSPECTION_START
           if (INTROSPECTION && introspector) {
@@ -1298,6 +1589,8 @@ export function tokenize(
   }
   // INTROSPECTION_END
 
+  if (active_memo !== null) release_memo(active_memo);
+  active_memo = outer_memo;
   stack_pool.push(state_stack);
 
   // return token_types by reference. reclassifiers that mutate the array
