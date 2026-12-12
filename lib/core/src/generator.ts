@@ -851,6 +851,7 @@ function to_html_overlay(
   const { ranges, classifications, skip_ranges, elided_lines } = overlays ?? NO_OVERLAYS;
   // a layer alone keeps the text and the token spans as they are without one
   const trims = overlays !== undefined;
+  const keeps_tail = ws_active || !trims;
 
   // built on first use, a render with no ranges and no skip ranges never needs it
   let line_starts: Int32Array | null = null;
@@ -989,10 +990,6 @@ function to_html_overlay(
     const ls = get_line_starts();
     const line_start = ls[line - 1];
     const line_end = line < ls.length ? ls[line] - 1 : input.length;
-    if (!trims) {
-      line_emit_end_cache.set(line, line_end);
-      return line_end;
-    }
     let p = line_end - 1;
     let tail_has_skip = false;
     while (p >= line_start) {
@@ -1007,7 +1004,7 @@ function to_html_overlay(
       if (c !== 32 && c !== 9 && c !== 13) break;
       p--;
     }
-    const emit_end = ws_active && !tail_has_skip ? line_end : p + 1;
+    const emit_end = keeps_tail && !tail_has_skip ? line_end : p + 1;
     line_emit_end_cache.set(line, emit_end);
     return emit_end;
   }
@@ -1221,7 +1218,7 @@ function to_html_overlay(
       push_substituted_gap(seg_start, seg_end);
       return;
     }
-    if (trims && chunk_renders_whitespace(seg_start, seg_end)) {
+    if (chunk_renders_whitespace(seg_start, seg_end) && trims) {
       close_span();
       push_substituted(out, input, seg_start, seg_end, skip_ranges, skip_idx_after, esc);
       return;
