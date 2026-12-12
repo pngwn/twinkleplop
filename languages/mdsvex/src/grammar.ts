@@ -17,6 +17,10 @@
 //   `pre` and `textarea` content is read as markdown
 //   a fence in a block quote keeps the `>` markers in its code
 //   an unclosed `{` or tag runs on where pfm makes it text
+//   an inline comment or code span sees its paragraph end only at a blank line, a heading,
+//   a list item or a comment that starts a line, so it may close past other block starts
+//   when an inline comment never closes, the text up to its last `<!--` is still a comment
+//   a comment that starts a line in a block quote or list item runs past its end
 
 import {
   ALNUM,
@@ -124,9 +128,40 @@ const PARAGRAPH_ENDS = [
   "\n{#",
   "\n{:",
   "\n{/",
+  "\n<!--",
 ];
 
-const COMMENT = within("<!--", "-->", TOKENS.comment);
+// `<!-->` and `<!--->` are whole comments (commonmark 0.31)
+const SHORT_COMMENTS = ["<!--->", "<!-->"];
+
+// an inline `<!--` is a comment when its look-ahead finds `-->` or another `<!--` before the
+// paragraph ends, so the look-ahead never reads past the next opener and the read stays linear.
+// at another `<!--` the comment so far is read, then the next opener looks ahead again
+const comment_rules = (context: string): GrammarRule[] => [
+  match(SHORT_COMMENTS, TOKENS.comment),
+  on("<!--", enter(`${context}comment_probe`)),
+];
+
+// a paragraph surely ends at a line that starts with one of these, after any quote markers
+const LINE_ENDS = [
+  "\n",
+  "\r",
+  ...[6, 5, 4, 3, 2, 1].flatMap((count) =>
+    [" ", "\t", "\n", "\r"].map((after) => "#".repeat(count) + after),
+  ),
+  "<!--",
+];
+
+// a list item ends a paragraph when it is not empty
+const LINE_ITEMS = ["- ", "* ", "+ ", "1. ", "1) "].flatMap((marker) => [
+  marker,
+  marker.replace(" ", "\t"),
+]);
+
+const QUOTE_MARKERS = [">", "> ", ">\t"];
+// up to three spaces may come before what starts a block
+const at_line_start = (starts: string[]) =>
+  ["", " ", "  ", "   "].flatMap((indent) => starts.map((start) => `\n${indent}${start}`));
 const CLOSE_TAG = match("</", TOKENS.punctuation, enter("close_tag"));
 const EXPRESSION = match("{", TOKENS.expression, enter("brace_start"));
 
@@ -149,7 +184,7 @@ const INTRAWORD = [
 function line_openers(context: string, word: string): GrammarRule[] {
   return [
     on(ALNUM, goto(word)),
-    COMMENT,
+    ...comment_rules(context),
     CLOSE_TAG,
     on("<", enter(`${context}lt_probe`)),
     EXPRESSION,
@@ -249,19 +284,47 @@ function line_states(context: string, token: string | undefined): Record<string,
   }
 
   // a code span may run over lines in a paragraph, a longer run of backticks does not close it
-  const paragraph_end = token === undefined ? "\n\n" : "\n";
   for (const count of [1, 2]) {
     const ticks = "`".repeat(count);
+    const literal_state = name(`code_literal_${count}`);
     states[name(`code_probe_${count}`)] = {
       mode: "probe",
-      fallback: name(`code_literal_${count}`),
+      fallback: literal_state,
       rules: [
         on(LONGER_TICKS[count]),
         on(ticks, enter(`code_open_${count}`)),
-        on(paragraph_end, enter(name(`code_literal_${count}`))),
+        ...(token === undefined
+          ? [
+              on(at_line_start(LINE_ENDS), enter(literal_state)),
+              on(at_line_start(LINE_ITEMS), goto(name(`code_item_${count}`))),
+              on(["\n ", "\n\t"], goto(name(`code_blank_${count}`))),
+            ]
+          : [on("\n", enter(literal_state))]),
       ],
     };
-    states[name(`code_literal_${count}`)] = literal(ticks, token);
+    states[literal_state] = literal(ticks, token);
+    // a line of spaces is a blank line
+    if (token === undefined) {
+      states[name(`code_blank_${count}`)] = {
+        mode: "probe",
+        fallback: literal_state,
+        rules: [
+          on(WS),
+          on(["\n", "\r"], enter(literal_state)),
+          fallback(goto(name(`code_probe_${count}`))),
+        ],
+      };
+      // an empty list item does not end a paragraph
+      states[name(`code_item_${count}`)] = {
+        mode: "probe",
+        fallback: literal_state,
+        rules: [
+          on(WS),
+          on(["\n", "\r"], goto(name(`code_probe_${count}`))),
+          fallback(enter(literal_state)),
+        ],
+      };
+    }
   }
 
   states[name("strike_probe")] = {
@@ -316,6 +379,24 @@ function line_states(context: string, token: string | undefined): Record<string,
   };
   states[name("lt_literal")] = literal("<", token);
 
+  states[name("comment_probe")] = {
+    mode: "probe",
+    fallback: name("comment_literal"),
+    rules: [
+      on(["-->", "<!--"], enter("comment_open")),
+      // a heading is one line
+      ...(token === undefined
+        ? [
+            on(at_line_start(LINE_ENDS), enter(name("comment_literal"))),
+            on(at_line_start(LINE_ITEMS), goto("comment_item")),
+            on(at_line_start(QUOTE_MARKERS), goto("comment_quote")),
+            on(["\n ", "\n\t"], goto("comment_blank")),
+          ]
+        : [on("\n", enter(name("comment_literal")))]),
+    ],
+  };
+  states[name("comment_literal")] = literal("<!--", token);
+
   return states;
 }
 
@@ -362,7 +443,7 @@ function body_rules(token: string, options: BodyOptions): GrammarRule[] {
         ]
       : [on("\n", leave()), HARD_BREAK_UNWIND]),
     ESCAPE_RULE,
-    COMMENT,
+    ...comment_rules("p_"),
     CLOSE_TAG,
     on("<", enter("p_lt_probe")),
     EXPRESSION,
@@ -524,6 +605,9 @@ export default define_grammar({
           TOKENS.heading_marker,
         ),
         on(["---", "***", "___"], enter("thematic_break_probe")),
+        // an html block (commonmark type 2) runs to its `-->` over blank lines
+        match(SHORT_COMMENTS, TOKENS.comment, goto("block_comment_line")),
+        match("<!--", TOKENS.comment, goto("block_comment")),
         match(">", TOKENS.blockquote_marker),
         match(["- ", "* ", "+ "], TOKENS.list_marker, goto("list_item_start")),
         on(DIGIT, enter("ordered_probe")),
@@ -565,6 +649,63 @@ export default define_grammar({
     strike_word: word_state("strike_body", TOKENS.strike, ["_", "*"]),
     link_word: word_state("link_text", TOKENS.link_text, ["_", "*"]),
     label_word: word_state("directive_label", TOKENS.link_text, ["_", "*"]),
+
+    block_comment: {
+      rules: [
+        match("-->", TOKENS.comment, goto("inline_content")),
+        fallback({ token: TOKENS.comment }),
+      ],
+    },
+
+    // a short comment that starts a line is an html block that ends with its line
+    block_comment_line: {
+      rules: [on("\n", goto("block_start")), fallback({ token: TOKENS.comment })],
+    },
+
+    comment_quote: {
+      mode: "probe",
+      fallback: "p_comment_literal",
+      rules: [
+        on(QUOTE_MARKERS),
+        on(LINE_ENDS, enter("p_comment_literal")),
+        on(LINE_ITEMS, goto("comment_item")),
+        fallback(goto("p_comment_probe")),
+      ],
+    },
+
+    // a line of spaces is a blank line
+    comment_blank: {
+      mode: "probe",
+      fallback: "p_comment_literal",
+      rules: [
+        on(WS),
+        on(["\n", "\r"], enter("p_comment_literal")),
+        fallback(goto("p_comment_probe")),
+      ],
+    },
+
+    // an empty list item does not end a paragraph
+    comment_item: {
+      mode: "probe",
+      fallback: "p_comment_literal",
+      rules: [
+        on(WS),
+        on(["\n", "\r"], goto("p_comment_probe")),
+        fallback(enter("p_comment_literal")),
+      ],
+    },
+
+    comment_open: {
+      rules: [match("<!--", TOKENS.comment, goto("comment_body"))],
+    },
+
+    comment_body: {
+      rules: [
+        match("-->", TOKENS.comment, leave()),
+        on("<!--", leave()),
+        fallback({ token: TOKENS.comment }),
+      ],
+    },
 
     ...line_states("p_", undefined),
     ...colon_states("i_", TOKENS.italic),
