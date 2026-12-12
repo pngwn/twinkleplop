@@ -19,12 +19,12 @@ import {
   FRAME_BRACKET_BRACE,
   FRAME_BRACKET_BRACKET,
   always,
+  angle_group_closes,
   any_of,
   balanced_parens,
   as_claim_producer,
   embed_interleaved,
   frame_track,
-  is_value_only_operator,
   make_token_view,
   precedence_for,
   rewrite_types,
@@ -803,59 +803,39 @@ export const claim_ts_property_scope: ClaimingReclassifier = as_claim_producer(
   },
 );
 
-// returns the operator closing the group opened at open, or a negative index
-// when a semicolon or an unmatched closing brace at brace depth zero comes first,
-// or when an operator only a value expression can hold sits between the angles
-function scan_angle_group(
-  view: View,
+// retags the angles of the group from open to its close as punctuation:
+// every `<`, and the `>` runs at the group's own brace level
+function retag_angle_group(
   input: string,
   tokens: Uint32Array,
   open: number,
+  close: number,
   operator_id: number,
   punctuation_id: number,
-  angles: number[] | null,
-): number {
-  const n = view.count;
-  let depth = 1;
+): void {
   let brace_depth = 0;
-  for (let j = open + 1; j < n; j++) {
-    if (view.is_trivia(j)) continue;
+  tokens[open * 3] = punctuation_id;
+  for (let j = open + 1; j <= close; j++) {
     const kk = tokens[j * 3];
     const s = tokens[j * 3 + 1];
     const e = tokens[j * 3 + 2];
     if (kk === operator_id) {
       const len = e - s;
       const c = input.charCodeAt(s);
-      if (len === 1 && c === 60) {
-        depth++;
-        if (angles !== null) angles.push(j);
-      } else if (
-        brace_depth === 0 &&
-        c === 62 &&
-        len >= 1 &&
-        len <= 3 &&
-        is_close_run(input, s, e)
+      if (
+        (len === 1 && c === 60) ||
+        (brace_depth === 0 && c === 62 && len >= 1 && len <= 3 && is_close_run(input, s, e))
       ) {
-        // a run of closing angles coalesces into one shift operator that
-        // closes several groups
-        depth -= len;
-        if (angles !== null) angles.push(j);
-        if (depth <= 0) return j;
-      } else if (is_value_only_operator(input, s, e)) {
-        return -1;
+        tokens[j * 3] = punctuation_id;
       }
     } else if (kk === punctuation_id) {
       for (let k = s; k < e; k++) {
         const ch = input.charCodeAt(k);
         if (ch === 123) brace_depth++;
-        else if (ch === 125) {
-          if (brace_depth === 0) return -1;
-          brace_depth--;
-        } else if (ch === 59 && brace_depth === 0) return -1;
+        else if (ch === 125) brace_depth--;
       }
     }
   }
-  return -1;
 }
 
 function is_close_run(input: string, s: number, e: number): boolean {
@@ -932,6 +912,7 @@ export const promote_ts_generic_calls: Reclassifier = (input, result) => {
     token_types.push("function");
   }
   const view = make_token_view(input, tokens, token_types);
+  let closes: Int32Array | null = null;
 
   for (
     let lt = next_lt_operator(view, input, tokens, 0, operator_id);
@@ -940,15 +921,8 @@ export const promote_ts_generic_calls: Reclassifier = (input, result) => {
   ) {
     const i = view.prev_non_trivia(lt - 1);
     if (i < 0 || view.kind_of(i) !== identifier_id) continue;
-    const matched_close = scan_angle_group(
-      view,
-      input,
-      tokens,
-      lt,
-      operator_id,
-      punctuation_id,
-      null,
-    );
+    closes ??= angle_group_closes(input, tokens, view.count, operator_id, punctuation_id);
+    const matched_close = closes[lt];
     if (matched_close < 0) continue;
     const after = view.next_non_trivia(matched_close + 1);
     if (after < 0) continue;
@@ -1039,6 +1013,8 @@ export const retag_generic_angles: Reclassifier = (input, result) => {
     return false;
   };
 
+  // built before any retag; each lookup is past the last retagged group
+  let closes: Int32Array | null = null;
   let i = next_lt_operator(view, input, tokens, 0, operator_id);
   while (i >= 0) {
     const prev = view.prev_non_trivia(i - 1);
@@ -1047,8 +1023,8 @@ export const retag_generic_angles: Reclassifier = (input, result) => {
       continue;
     }
 
-    const angles: number[] = [i];
-    const close_idx = scan_angle_group(view, input, tokens, i, operator_id, punctuation_id, angles);
+    closes ??= angle_group_closes(input, tokens, view.count, operator_id, punctuation_id);
+    const close_idx = closes[i];
     if (close_idx < 0) {
       i = next_lt_operator(view, input, tokens, i + 1, operator_id);
       continue;
@@ -1058,9 +1034,7 @@ export const retag_generic_angles: Reclassifier = (input, result) => {
       i = next_lt_operator(view, input, tokens, i + 1, operator_id);
       continue;
     }
-    for (const idx of angles) {
-      tokens[idx * 3] = punctuation_id;
-    }
+    retag_angle_group(input, tokens, i, close_idx, operator_id, punctuation_id);
     i = next_lt_operator(view, input, tokens, close_idx + 1, operator_id);
   }
 
