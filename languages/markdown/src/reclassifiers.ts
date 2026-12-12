@@ -84,8 +84,8 @@ function marker_run(input: string, start: number, end: number): [number, number]
   return from + 1 <= start ? [from + 1, to] : undefined;
 }
 
-// a lone cr is no line break for the grammar or the composer, so the
-// markers of a pair may lie on two sides of one. micromark ends the
+// a lone cr is no line break for the mdsvex grammar, whose emphasis runs over
+// line ends, so the markers of a pair may lie on two sides of one. micromark ends the
 // paragraph at one before a blank line or a line that may start a block, and
 // a heading at every one. whether such a lone cr lies in [from, to), read
 // from the range alone, so no input is kept between calls

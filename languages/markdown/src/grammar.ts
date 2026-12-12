@@ -43,8 +43,10 @@
 //     thematic break.
 //   - emphasis flanking is NOT checked. `5*6*7` mis-tokenizes `6` as italic.
 //     the intraword `_` rule is not enforced. `foo_bar_baz` mis-tokenizes.
-//   - emphasis does not cross a `\n` (soft line break). unclosed emphasis
+//   - emphasis does not cross a line end (soft line break). unclosed emphasis
 //     terminates at end of line rather than at end of paragraph.
+//   - a line ends at an lf, a crlf or a lone cr, as in commonmark (LINE_END),
+//     except in yaml front matter, which is read only with lf line ends.
 //   - a link title may run over line breaks, as in commonmark, and ends
 //     before a blank line or a line that starts a fence, an atx heading, a
 //     thematic break or a list item that can interrupt a paragraph. every
@@ -52,8 +54,7 @@
 //     a `>` line and an empty or other list item are lazy text in a title,
 //     though at the top level or under a container some of them end the
 //     paragraph in commonmark. after a destination that holds a quote, a
-//     title ends at them too. an html block start does not end a title. a
-//     lone cr is not a line break in a title, as in the other inline states.
+//     title ends at them too. an html block start does not end a title.
 //     on a title's next line a `>` after a tab is title text, though after a
 //     marker and a tab commonmark may read it as a nested marker.
 //   - a `(` title is one only when it closes on its line, before another
@@ -64,9 +65,9 @@
 //     sees all of it: a label on one line, a destination whose parens nest at
 //     most two deep, a `(` title on one line, and no line in it that starts
 //     with `>`, with `<` or with what may end the paragraph. the 999 char
-//     label limit is not checked, and a lone cr is no line break in one. as
-//     in commonmark none starts on a line that goes on a paragraph. none
-//     starts after a line read as indented code either, which may be
+//     label limit is not checked. as in commonmark none starts on a line
+//     that goes on a paragraph. none starts after a line read as indented
+//     code either, which may be
 //     paragraph text in a list item, and a `>` line after a paragraph is read
 //     as going on it, though it may start a block quote that holds one.
 //   - code span only recognises single backticks. multi-backtick runs like
@@ -137,8 +138,31 @@ const ESCAPE_CHARS = [
 
 const ESCAPE_RULE = match(ESCAPE_CHARS, TOKENS.escape);
 
+// a line ends at an lf, a crlf or a lone cr, as in commonmark. the longest
+// match wins, so a crlf is one line end
+const LINE_END = ["\r\n", "\n", "\r"];
+// a line end and another one right after it, a blank line
+const BLANK_LINE = LINE_END.flatMap((a) => LINE_END.map((b) => a + b)).filter(
+  (pair) => pair !== "\r\n",
+);
+// the chars a line end starts with. a one-char rule that moves to another
+// state does not take its char, where a longer one does, so a rule that leaves
+// the line end to the next state matches these. a token that takes its line
+// end takes them one at a time, so they join the token, and after a cr, `cr`
+// takes an lf that follows it
+const LINE_END_CHARS = ["\n", "\r"];
+const take_line_end = (token: string, next: string, cr: string): GrammarRule[] => [
+  match("\n", token, goto(next)),
+  match("\r", token, goto(cr)),
+];
+const after_cr = (token: string, next: string): GrammarState => ({
+  rules: [match("\n", token, goto(next)), fallback(goto(next))],
+});
+// a backslash at the end of a line is a hard line break
+const HARD_BREAK = LINE_END.map((end) => `\\${end}`);
+
 // a tokenless pop never consumes, so a nested body unwinds and the line state emits the break
-const HARD_BREAK_UNWIND = on("\\\n", leave());
+const HARD_BREAK_UNWIND = on(HARD_BREAK, leave());
 
 // opener rules shared across every state that accepts arbitrary inline
 // content (inline_content, heading_body, link_text, every emphasis body
@@ -175,26 +199,22 @@ const emph_openers = (prefix: string, own?: string) =>
     match(delimiter, open, enter(`${prefix}${body}`)),
   );
 
-const EOL = ["\n", "\r"];
-const LINE_BREAKS = ["\r\n", "\n"];
 const SPACE = [" ", "\t"];
-const DESTINATION_SPACE = [...SPACE, "\r"];
 
-// `next` reads the line after a line break, a title without one ends there.
-// a lone cr is title text, as it is no line break for the inline states here
+// `next` reads the line after a line break, a title without one ends there
 function title_body(close: string, next?: string): GrammarState {
   return {
     rules: [
       match(close, TOKENS.url_title, leave()),
       match("\\", TOKENS.url_title, enter("title_escape")),
-      next === undefined ? on(LINE_BREAKS, leave()) : on(LINE_BREAKS, enter(next)),
+      next === undefined ? on(LINE_END, leave()) : on(LINE_END, enter(next)),
       fallback({ token: TOKENS.url_title }),
     ],
   };
 }
 
 const HEADING_STARTS = ["#", "##", "###", "####", "#####", "######"].flatMap((hashes) =>
-  [" ", "\t", "\n", "\r"].map((after) => hashes + after),
+  [...SPACE, ...LINE_END].map((after) => hashes + after),
 );
 
 // the probe states that read the next line of a title end it (title_end) or
@@ -207,9 +227,9 @@ function break_states(name: string, char: string, ends_at_one: boolean) {
     rules,
   });
   const go_on = () => fallback(enter("title_line_start_q"));
-  const end_at_eol = () => on(EOL, goto("title_end"));
+  const end_at_eol = () => on(LINE_END, goto("title_end"));
   // a line of one or two `*` or `_` is text, an empty list item or emphasis
-  const at_eol = () => (ends_at_one ? end_at_eol() : on(EOL, enter("title_line_start_q")));
+  const at_eol = () => (ends_at_one ? end_at_eol() : on(LINE_END, enter("title_line_start_q")));
   return {
     [`title_next_${name}_1`]: probe([
       on(char, enter(`title_next_${name}_2`)),
@@ -247,10 +267,16 @@ const line_interrupts = (kind: LineKind) => [
   on("~~~", goto("title_end")),
   on(HEADING_STARTS, goto("title_end")),
   on(["######", "#####", "####", "###", "##", "#"], enter("title_next_hash")),
-  on(["- ", "-\t", "-\n", "-\r"], goto("title_end")),
+  on(
+    [...SPACE, ...LINE_END].map((after) => `-${after}`),
+    goto("title_end"),
+  ),
   on("-", enter(kind === "lazy" ? "title_next_lazy_dash_1" : "title_next_dash_1")),
   kind === "strict"
-    ? on(["* ", "*\t", "*\n", "*\r", "+ ", "+\t", "+\n", "+\r"], goto("title_end"))
+    ? on(
+        ["*", "+"].flatMap((marker) => [...SPACE, ...LINE_END].map((after) => marker + after)),
+        goto("title_end"),
+      )
     : on(["* ", "*\t", "+ ", "+\t", "1. ", "1.\t", "1) ", "1)\t"], goto("title_next_item")),
   ...(kind === "strict"
     ? [on(DIGIT, enter("title_next_ordered")), on("<", enter("title_next_html"))]
@@ -277,12 +303,12 @@ function angle_probes(
     [name]: {
       mode: "probe",
       fallback: "angle_eof",
-      rules: [on(ANGLE_ESCAPES), on(">", enter(`${name}_end`)), on(["<", "\n", "\r"], goto(url))],
+      rules: [on(ANGLE_ESCAPES), on(">", enter(`${name}_end`)), on(["<", ...LINE_END], goto(url))],
     },
     [`${name}_end`]: {
       mode: "probe",
       fallback: "angle_eof",
-      rules: [on(DESTINATION_SPACE), on([")", '"', "'", "("], goto(angle)), fallback(goto(url))],
+      rules: [on(SPACE), on([")", '"', "'", "("], goto(angle)), fallback(goto(url))],
     },
   };
 }
@@ -296,7 +322,7 @@ function paren_title_probe(open: Partial<GrammarRule>, url: string): GrammarStat
   return {
     mode: "probe",
     fallback: url,
-    rules: [on(["\\(", "\\)", "\\\\"]), on(")", open), on(["(", "\n", "\r"], goto(url))],
+    rules: [on(["\\(", "\\)", "\\\\"]), on(")", open), on(["(", ...LINE_END], goto(url))],
   };
 }
 
@@ -326,7 +352,7 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
   // a backslash takes the next char, but never a line break, so a blank
   // line after it still ends the title
   title_escape: {
-    rules: [on(EOL, leave()), fallback({ token: TOKENS.url_title, exit: true })],
+    rules: [on(LINE_END, leave()), fallback({ token: TOKENS.url_title, exit: true })],
   },
 
   // at a line break in a title, reads the next line's indent, `>` markers
@@ -338,7 +364,7 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
     mode: "probe",
     fallback: "title_eof_end",
     rules: [
-      on(EOL, goto("title_end")),
+      on(LINE_END, goto("title_end")),
       on(["    ", "\t"], goto("title_next_text")),
       on(" "),
       on(">", enter("title_next_quoted_line")),
@@ -350,7 +376,7 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
     mode: "probe",
     fallback: "title_eof_end",
     rules: [
-      on(EOL, goto("title_end")),
+      on(LINE_END, goto("title_end")),
       on(["    ", "\t"], goto("title_next_text")),
       on(" "),
       on(">", goto("title_end")),
@@ -362,7 +388,7 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
     mode: "probe",
     fallback: "title_eof_end",
     rules: [
-      on(EOL, goto("title_end")),
+      on(LINE_END, goto("title_end")),
       on(["     ", "\t"], goto("title_next_quoted_text")),
       on([" ", ">"]),
       ...line_interrupts("lazy"),
@@ -374,23 +400,23 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
   title_next_text: {
     mode: "probe",
     fallback: "title_eof_end",
-    rules: [on(EOL, goto("title_end")), on(SPACE), fallback(enter("title_line_start"))],
+    rules: [on(LINE_END, goto("title_end")), on(SPACE), fallback(enter("title_line_start"))],
   },
   title_next_quoted_text: {
     mode: "probe",
     fallback: "title_eof_end",
-    rules: [on(EOL, goto("title_end")), on(SPACE), fallback(enter("title_line_start_q"))],
+    rules: [on(LINE_END, goto("title_end")), on(SPACE), fallback(enter("title_line_start_q"))],
   },
   // a backtick fence, unless its info string has a backtick
   title_next_fence: {
     mode: "probe",
     fallback: "title_eof_end",
-    rules: [on("`"), on(EOL, goto("title_end")), fallback(goto("title_next_fence_info"))],
+    rules: [on("`"), on(LINE_END, goto("title_end")), fallback(goto("title_next_fence_info"))],
   },
   title_next_fence_info: {
     mode: "probe",
     fallback: "title_eof_end",
-    rules: [on("`", enter("title_line_start_q")), on(EOL, goto("title_end"))],
+    rules: [on("`", enter("title_line_start_q")), on(LINE_END, goto("title_end"))],
   },
   // `#` to `######` and then the end of input is an empty heading
   title_next_hash: {
@@ -410,7 +436,10 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
     fallback: "title_eof_end",
     rules: [
       on(DIGIT),
-      on([". ", ".\t", ".\n", ".\r", ") ", ")\t", ")\n", ")\r"], goto("title_end")),
+      on(
+        [".", ")"].flatMap((marker) => [...SPACE, ...LINE_END].map((after) => marker + after)),
+        goto("title_end"),
+      ),
       fallback(enter("title_line_start_q")),
     ],
   },
@@ -418,7 +447,7 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
   title_next_item: {
     mode: "probe",
     fallback: "title_eof_end",
-    rules: [on(SPACE), on(EOL, enter("title_line_start_q")), fallback(goto("title_end"))],
+    rules: [on(SPACE), on(LINE_END, enter("title_line_start_q")), fallback(goto("title_end"))],
   },
   // a setext underline, `=` or `-` and then only spaces or tabs
   title_next_equals: {
@@ -427,14 +456,14 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
     rules: [
       on("="),
       on(SPACE, goto("title_next_equals_tail")),
-      on(EOL, goto("title_end")),
+      on(LINE_END, goto("title_end")),
       fallback(enter("title_line_start_q")),
     ],
   },
   title_next_equals_tail: {
     mode: "probe",
     fallback: "title_eof_end",
-    rules: [on(SPACE), on(EOL, goto("title_end")), fallback(enter("title_line_start_q"))],
+    rules: [on(SPACE), on(LINE_END, goto("title_end")), fallback(enter("title_line_start_q"))],
   },
   // `-x` has gone past its first `-`; a run of `-` is a setext underline
   ...break_states("dash", "-", true),
@@ -452,7 +481,7 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
   // are the title's, one char at a time so they join its token. the probe
   // saw text on the line, so only one line break comes
   title_line_start: {
-    rules: [match([...EOL, " ", "\t"], TOKENS.url_title), fallback(leave())],
+    rules: [match([...LINE_END_CHARS, " ", "\t"], TOKENS.url_title), fallback(leave())],
   },
   // a line that may have markers: the line break joins the title token, the
   // markers are blockquote_marker, as in a block quote, and the spaces around
@@ -460,7 +489,7 @@ const link_title_states: Readonly<Record<string, GrammarState>> = {
   // probe checked that the first one comes after at most 3 spaces
   title_line_start_q: {
     rules: [
-      match(EOL, TOKENS.url_title),
+      match(LINE_END_CHARS, TOKENS.url_title),
       on(["     ", "\t"], leave()),
       on(" "),
       match(">", TOKENS.blockquote_marker),
@@ -497,7 +526,7 @@ const DEFINITION_DONE = goto("definition_open");
 // `>`, the probe cannot tell a marker that goes on a block quote from one that
 // starts one, and a `<`, which may start an html block on a lazy line
 const DEFINITION_LINE_ENDS = [
-  ...EOL,
+  ...LINE_END,
   ">",
   "<",
   "[^",
@@ -507,7 +536,7 @@ const DEFINITION_LINE_ENDS = [
   "---",
   "***",
   "___",
-  ...["-", "*", "+"].flatMap((marker) => [" ", "\t", "\n", "\r"].map((after) => marker + after)),
+  ...["-", "*", "+"].flatMap((marker) => [...SPACE, ...LINE_END].map((after) => marker + after)),
   ...["1.", "1)"].flatMap((marker) => [`${marker} `, `${marker}\t`]),
 ];
 
@@ -532,8 +561,7 @@ function definition_title_probes(
     states[`${name}_${kind}`] = probe([
       on([`\\${quote}`, "\\\\"]),
       on(quote, enter(`${name}_end`)),
-      on(LINE_BREAKS, enter(`${name}_${kind}_next`)),
-      on("\r", fail),
+      on(LINE_END, enter(`${name}_${kind}_next`)),
     ]);
     states[`${name}_${kind}_next`] = probe([
       on(SPACE),
@@ -544,12 +572,9 @@ function definition_title_probes(
   states[`${name}_paren`] = probe([
     on(["\\)", "\\\\"]),
     on(")", enter(`${name}_end`)),
-    on(EOL, fail),
+    on(LINE_END, fail),
   ]);
-  states[`${name}_end`] = probe(
-    [on(SPACE), on(LINE_BREAKS, done), fallback(fail)],
-    "definition_open",
-  );
+  states[`${name}_end`] = probe([on(SPACE), on(LINE_END, done), fallback(fail)], "definition_open");
   return states;
 }
 
@@ -562,7 +587,7 @@ const definition_states: Readonly<Record<string, GrammarState>> = {
     fallback: "inline_content",
     rules: [
       on(SPACE),
-      on(["[", "]", "^", ...EOL], DEFINITION_FAIL),
+      on(["[", "]", "^", ...LINE_END], DEFINITION_FAIL),
       fallback(goto("definition_label")),
     ],
   },
@@ -572,7 +597,7 @@ const definition_states: Readonly<Record<string, GrammarState>> = {
     rules: [
       on(["\\[", "\\]", "\\\\"]),
       on("]:", enter("definition_marker")),
-      on(["[", "]", ...EOL], DEFINITION_FAIL),
+      on(["[", "]", ...LINE_END], DEFINITION_FAIL),
     ],
   },
   definition_marker: {
@@ -580,8 +605,7 @@ const definition_states: Readonly<Record<string, GrammarState>> = {
     fallback: "inline_content",
     rules: [
       on(SPACE),
-      on(LINE_BREAKS, enter("definition_marker_line")),
-      on("\r", DEFINITION_FAIL),
+      on(LINE_END, enter("definition_marker_line")),
       on("<", enter("definition_angle")),
       fallback(goto("definition_raw")),
     ],
@@ -603,7 +627,7 @@ const definition_states: Readonly<Record<string, GrammarState>> = {
     rules: [
       on(ANGLE_ESCAPES),
       on(">", enter("definition_angle_end")),
-      on(["<", ...EOL], DEFINITION_FAIL),
+      on(["<", ...LINE_END], DEFINITION_FAIL),
     ],
   },
   definition_angle_end: {
@@ -611,7 +635,7 @@ const definition_states: Readonly<Record<string, GrammarState>> = {
     fallback: "definition_open",
     rules: [
       on(SPACE, enter("definition_after")),
-      on(LINE_BREAKS, DEFINITION_DONE),
+      on(LINE_END, DEFINITION_DONE),
       fallback(DEFINITION_FAIL),
     ],
   },
@@ -623,8 +647,7 @@ const definition_states: Readonly<Record<string, GrammarState>> = {
       on("(", enter("definition_raw_1")),
       on(")", DEFINITION_FAIL),
       on(SPACE, enter("definition_after")),
-      on(LINE_BREAKS, DEFINITION_DONE),
-      on("\r", DEFINITION_FAIL),
+      on(LINE_END, DEFINITION_DONE),
     ],
   },
   definition_raw_1: {
@@ -634,7 +657,7 @@ const definition_states: Readonly<Record<string, GrammarState>> = {
       on(DESTINATION_ESCAPES),
       on("(", enter("definition_raw_2")),
       on(")", enter("definition_raw")),
-      on([...SPACE, ...EOL], DEFINITION_FAIL),
+      on([...SPACE, ...LINE_END], DEFINITION_FAIL),
     ],
   },
   definition_raw_2: {
@@ -643,7 +666,7 @@ const definition_states: Readonly<Record<string, GrammarState>> = {
     rules: [
       on(DESTINATION_ESCAPES),
       on(")", enter("definition_raw_1")),
-      on(["(", ...SPACE, ...EOL], DEFINITION_FAIL),
+      on(["(", ...SPACE, ...LINE_END], DEFINITION_FAIL),
     ],
   },
   // spaces after the destination, then the line end or a title
@@ -652,7 +675,7 @@ const definition_states: Readonly<Record<string, GrammarState>> = {
     fallback: "definition_open",
     rules: [
       on(SPACE),
-      on(LINE_BREAKS, DEFINITION_DONE),
+      on(LINE_END, DEFINITION_DONE),
       on('"', enter("definition_title_double")),
       on("'", enter("definition_title_single")),
       on("(", enter("definition_title_paren")),
@@ -680,18 +703,17 @@ const definition_states: Readonly<Record<string, GrammarState>> = {
   definition_colon: {
     rules: [match(":", TOKENS.punctuation, goto("definition_destination"))],
   },
-  // a cr comes only before a line feed, the probe took no lone cr
   definition_destination: {
     rules: [
-      on([...SPACE, "\r"]),
-      on("\n", goto("definition_destination_line")),
+      on(SPACE),
+      on(LINE_END_CHARS, goto("definition_destination_line")),
       match("<", TOKENS.url, goto("definition_destination_angle")),
       fallback(goto("definition_destination_raw")),
     ],
   },
   definition_destination_line: {
     rules: [
-      on([...SPACE, "\n"]),
+      on([...SPACE, ...LINE_END]),
       match("<", TOKENS.url, goto("definition_destination_angle")),
       fallback(goto("definition_destination_raw")),
     ],
@@ -706,15 +728,14 @@ const definition_states: Readonly<Record<string, GrammarState>> = {
   definition_destination_raw: {
     rules: [
       on(SPACE, goto("definition_after_destination")),
-      on("\r"),
-      on("\n", goto("definition_next_line")),
+      on(LINE_END_CHARS, goto("definition_next_line")),
       fallback({ token: TOKENS.url }),
     ],
   },
   definition_after_destination: {
     rules: [
-      on([...SPACE, "\r"]),
-      on("\n", goto("definition_next_line")),
+      on(SPACE),
+      on(LINE_END_CHARS, goto("definition_next_line")),
       on(['"', "'", "("], goto("definition_title")),
       fallback(goto("block_start")),
     ],
@@ -723,7 +744,7 @@ const definition_states: Readonly<Record<string, GrammarState>> = {
   // for a title. the end of input, a blank line and every other line are read
   // from block_start
   definition_next_line: {
-    rules: [on("\n", enter("definition_next_probe")), fallback(goto("block_start"))],
+    rules: [on(LINE_END, enter("definition_next_probe")), fallback(goto("block_start"))],
   },
   definition_next_probe: {
     mode: "probe",
@@ -744,7 +765,7 @@ const definition_states: Readonly<Record<string, GrammarState>> = {
     "block_start",
   ),
   definition_title_line: {
-    rules: [on([...SPACE, "\n"]), fallback(goto("definition_title"))],
+    rules: [on([...SPACE, ...LINE_END]), fallback(goto("definition_title"))],
   },
   definition_title: {
     rules: [
@@ -761,7 +782,7 @@ const definition_states: Readonly<Record<string, GrammarState>> = {
 // the `\` + `\n` pair wins over the literal escape patterns. `next` reads
 // the next line
 const line_sub_rules = (next: string) => [
-  match("\\\n", TOKENS.hard_break, goto(next)),
+  match(HARD_BREAK, TOKENS.hard_break, goto(next)),
   ESCAPE_RULE,
 ];
 
@@ -781,10 +802,10 @@ function line_start_rules(kind: LineStart): GrammarRule[] {
   return [
     // blank lines / line endings consumed without emitting.
     ...(kind === "block"
-      ? [on(["\n", "\r"])]
+      ? [on(LINE_END)]
       : kind === "paragraph_start"
-        ? [on(["\n\n", "\n\r"], goto("block_start")), on("\n")]
-        : [on(["\n", "\r"], goto("block_start"))]),
+        ? [on(BLANK_LINE, goto("block_start")), on(LINE_END)]
+        : [on(LINE_END_CHARS, goto("block_start"))]),
 
     // indented code block: exactly 4 leading spaces (or tab).
     match(["    ", "\t"], TOKENS.code_block, goto("indented_code")),
@@ -844,7 +865,7 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
     states[`${prefix}${body}`] = {
       rules: [
         match(delimiter, close, leave()),
-        on("\n", leave()),
+        on(LINE_END, leave()),
         ...NESTED_SUB_RULES,
         ...link_openers(prefix),
         ...emph_openers(prefix, delimiter),
@@ -856,7 +877,7 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
   states[`${prefix}link_text`] = {
     rules: [
       match("]", TOKENS.link_text_close, goto(`${prefix}link_after_close`)),
-      on("\n", leave()),
+      on(LINE_END, leave()),
       ...NESTED_SUB_RULES,
       match("<", TOKENS.autolink_open, enter("autolink_body")),
       match("&", TOKENS.entity, enter("entity_body")),
@@ -883,9 +904,8 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
   //
   // a title only follows the destination after a space or tab, so a quote or
   // paren in the destination (`(http://x/it's)`), or first after the `(`
-  // (`("t")`, the destination is `"t"`), is url text. a lone cr is url text
-  // that may come before a title, as a space
-  const close_rules = [match(")", TOKENS.url_link, leave()), on(["\n", "\r\n"], leave())];
+  // (`("t")`, the destination is `"t"`), is url text
+  const close_rules = [match(")", TOKENS.url_link, leave()), on(LINE_END, leave())];
   // in a paragraph, a quote in the destination moves to the _x states. the
   // title after them ends at every line that may end the paragraph (see
   // line_interrupts)
@@ -894,7 +914,7 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
   states[`${prefix}link_destination`] = {
     rules: [
       ...close_rules,
-      match(DESTINATION_SPACE, TOKENS.url),
+      match(SPACE, TOKENS.url),
       on("<", goto(`${prefix}angle_gate`)),
       ...quote_rules,
       fallback(goto(`${prefix}link_destination_body`)),
@@ -925,7 +945,7 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
     states[name("link_destination_body")] = {
       rules: [
         ...close_rules,
-        match(DESTINATION_SPACE, TOKENS.url, goto(name("link_destination_space"))),
+        match(SPACE, TOKENS.url, goto(name("link_destination_space"))),
         ...(x === "" ? quote_rules : []),
         fallback({ token: TOKENS.url }),
       ],
@@ -933,7 +953,7 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
     states[name("link_destination_space")] = {
       rules: [
         ...close_rules,
-        match(DESTINATION_SPACE, TOKENS.url),
+        match(SPACE, TOKENS.url),
         on(['"', "'"], goto(name("link_title"))),
         on("(", enter(name("paren_title_probe"))),
         fallback(goto(name("link_destination_body"))),
@@ -948,7 +968,7 @@ function inline_states(prefix: Prefix): Record<string, GrammarState> {
     states[name("link_title")] = {
       rules: [
         ...close_rules,
-        match(DESTINATION_SPACE, TOKENS.url),
+        match(SPACE, TOKENS.url),
         match('"', TOKENS.url_title, enter(`title_double${title}`)),
         match("'", TOKENS.url_title, enter(`title_single${title}`)),
         match("(", TOKENS.url_title, enter("title_paren_line")),
@@ -1004,20 +1024,10 @@ export default define_grammar({
     // one, the line is a paragraph, not a heading.
     heading_space: {
       rules: [
-        on("\n", goto("block_start")),
-        on([" ", "\t"], enter("heading_line_probe")),
+        on(LINE_END_CHARS, goto("block_start")),
+        on([" ", "\t"], goto("heading_body")),
         fallback(goto("inline_content")),
       ],
-    },
-
-    // a lone cr is no line break here, so a heading runs on over it as one
-    // line, where a real parser starts a new line. a heading line with a lone
-    // cr reads its links as a paragraph does (heading_body_cr), so their
-    // titles go on over the line break, as they did before titles ended
-    heading_line_probe: {
-      mode: "probe",
-      fallback: "heading_body",
-      rules: [on(LINE_BREAKS, goto("heading_body")), on("\r", goto("heading_body_cr"))],
     },
 
     // heading_body — inline content inside an atx heading. ends at \n.
@@ -1027,19 +1037,11 @@ export default define_grammar({
     // heading-marker token at the line start.
     heading_body: {
       rules: [
-        on("\n", goto("block_start")),
-        ...line_sub_rules("block_start"),
+        on(LINE_END_CHARS, goto("block_start")),
+        // a heading ends at its line end, so a backslash before it is text
+        ESCAPE_RULE,
         ...link_openers("h_"),
         ...emph_openers("h_"),
-        fallback({ token: TOKENS.heading }),
-      ],
-    },
-    heading_body_cr: {
-      rules: [
-        on("\n", goto("block_start")),
-        ...line_sub_rules("block_start"),
-        ...link_openers(""),
-        ...emph_openers(""),
         fallback({ token: TOKENS.heading }),
       ],
     },
@@ -1051,7 +1053,7 @@ export default define_grammar({
     // -------------------------------------------------------------------
     inline_content: {
       rules: [
-        on("\n", goto("paragraph_line_start")),
+        on(LINE_END_CHARS, goto("paragraph_line_start")),
         ...line_sub_rules("paragraph_line"),
         ...link_openers(""),
         ...emph_openers(""),
@@ -1072,7 +1074,7 @@ export default define_grammar({
     code_body: {
       rules: [
         match("`", TOKENS.code_close, leave()),
-        on("\n", leave()),
+        on(LINE_END, leave()),
         fallback({ token: TOKENS.code }),
       ],
     },
@@ -1087,7 +1089,7 @@ export default define_grammar({
       rules: [
         // leave() for the same reason as link_destination above.
         match("]", TOKENS.url_link, leave()),
-        on("\n", leave()),
+        on(LINE_END, leave()),
         fallback({ token: TOKENS.property }),
       ],
     },
@@ -1099,7 +1101,7 @@ export default define_grammar({
     autolink_body: {
       rules: [
         match(">", TOKENS.autolink_close, leave()),
-        on("\n", leave()),
+        on(LINE_END, leave()),
         fallback({ token: TOKENS.autolink }),
       ],
     },
@@ -1136,20 +1138,22 @@ export default define_grammar({
     // (same token type = coalesced).
     indented_code: {
       rules: [
-        match("\n", TOKENS.code_block, goto("paragraph_line")),
+        ...take_line_end(TOKENS.code_block, "paragraph_line", "indented_code_cr"),
         fallback({ token: TOKENS.code_block }),
       ],
     },
+    indented_code_cr: after_cr(TOKENS.code_block, "paragraph_line"),
 
     // thematic_break_tail — consumes any trailing `-` / `*` / `_` / space
     // characters on the same line, then returns to block_start.
     thematic_break_tail: {
       rules: [
-        match("\n", TOKENS.hr, goto("block_start")),
+        ...take_line_end(TOKENS.hr, "block_start", "thematic_break_cr"),
         match(["-", "*", "_", " ", "\t"], TOKENS.hr),
         fallback(goto("inline_content")),
       ],
     },
+    thematic_break_cr: after_cr(TOKENS.hr, "block_start"),
 
     // -------------------------------------------------------------------
     // fenced code blocks.
@@ -1161,15 +1165,19 @@ export default define_grammar({
     // (fence_maybe_close_*). if it fails, go back to body.
     // -------------------------------------------------------------------
     fence_info_btick: {
-      rules: [on("\n", goto("fence_body_btick")), fallback({ token: TOKENS.code_language })],
+      rules: [
+        on(LINE_END_CHARS, goto("fence_body_btick")),
+        fallback({ token: TOKENS.code_language }),
+      ],
     },
 
     fence_body_btick: {
       rules: [
-        match("\n", TOKENS.raw_code_block, goto("fence_maybe_close_btick")),
+        ...take_line_end(TOKENS.raw_code_block, "fence_maybe_close_btick", "fence_body_btick_cr"),
         fallback({ token: TOKENS.raw_code_block }),
       ],
     },
+    fence_body_btick_cr: after_cr(TOKENS.raw_code_block, "fence_maybe_close_btick"),
 
     fence_maybe_close_btick: {
       rules: [
@@ -1179,15 +1187,19 @@ export default define_grammar({
     },
 
     fence_info_tilde: {
-      rules: [on("\n", goto("fence_body_tilde")), fallback({ token: TOKENS.code_language })],
+      rules: [
+        on(LINE_END_CHARS, goto("fence_body_tilde")),
+        fallback({ token: TOKENS.code_language }),
+      ],
     },
 
     fence_body_tilde: {
       rules: [
-        match("\n", TOKENS.raw_code_block, goto("fence_maybe_close_tilde")),
+        ...take_line_end(TOKENS.raw_code_block, "fence_maybe_close_tilde", "fence_body_tilde_cr"),
         fallback({ token: TOKENS.raw_code_block }),
       ],
     },
+    fence_body_tilde_cr: after_cr(TOKENS.raw_code_block, "fence_maybe_close_tilde"),
 
     fence_maybe_close_tilde: {
       rules: [
@@ -1198,9 +1210,10 @@ export default define_grammar({
 
     fence_close_tail: {
       rules: [
-        match("\n", TOKENS.code_fence, goto("block_start")),
+        ...take_line_end(TOKENS.code_fence, "block_start", "fence_close_cr"),
         fallback({ token: TOKENS.code_fence }),
       ],
     },
+    fence_close_cr: after_cr(TOKENS.code_fence, "block_start"),
   },
 });

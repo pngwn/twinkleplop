@@ -435,7 +435,7 @@ export interface CompoundComposeConfig {
       taken: number,
     ) => number;
   }[];
-  // when true, finding a `\n` in the source gap between two tokens flushes
+  // when true, finding a line break (`\n` or `\r`) in the source gap between two tokens flushes
   // the entire style stack -- handles grammars that drop back to a block
   // state on newlines without emitting close markers.
   auto_pop_on_newline: boolean;
