@@ -1098,4 +1098,33 @@ describe("may_embed_groups", () => {
     expect(may_embed_groups("const a = `x ${b}`; /* c */ // html")).toBe(false);
     expect(may_embed_groups("styled.div`a {}`")).toBe(false);
   });
+
+  it("is true when a run of backticks and spaces follows a tag", () => {
+    expect(may_embed_groups("html ` ` ``")).toBe(true);
+    expect(may_embed_groups("x ` `` html ``")).toBe(true);
+  });
+
+  // each char read is one charCodeAt call. doubling the backticks adds about
+  // twice the reads of the last doubling when linear, four times when quadratic
+  it.each([["`"], ["` "]])("reads grow linearly with runs of %j", (unit) => {
+    const [r400, r800, r1600] = [400, 800, 1600].map((n) =>
+      char_reads(() => may_embed_groups(unit.repeat(n))),
+    );
+    expect((r1600 - r800) / (r800 - r400)).toBeLessThan(2.5);
+  });
 });
+
+function char_reads(work: () => unknown): number {
+  const saved = String.prototype.charCodeAt;
+  let reads = 0;
+  String.prototype.charCodeAt = function (this: string, index: number) {
+    reads++;
+    return saved.call(this, index);
+  };
+  try {
+    work();
+  } finally {
+    String.prototype.charCodeAt = saved;
+  }
+  return reads;
+}
