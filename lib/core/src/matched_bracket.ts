@@ -94,14 +94,18 @@ export function matched_bracket(config: MatchedBracketConfig): ClaimingReclassif
         if (tokens[sigil_idx * 3] !== post_open_type_id) continue;
         if (!post_open_set.has(text(sigil_idx))) continue;
       }
+      let close = -1;
       for (let j = i + 1; j < n; j++) {
         if (tokens[j * 3] !== close_id) continue;
         if (text(j) !== config.close_text) continue;
-        if (retag_open_id !== open_id) sink.emit(i, retag_open_id, open_prec);
-        if (retag_close_id !== close_id) sink.emit(j, retag_close_id, close_prec);
-        i = j;
+        close = j;
         break;
       }
+      // no closer after this opener means none after any later opener either
+      if (close === -1) return;
+      if (retag_open_id !== open_id) sink.emit(i, retag_open_id, open_prec);
+      if (retag_close_id !== close_id) sink.emit(close, retag_close_id, close_prec);
+      i = close;
     }
   };
 
