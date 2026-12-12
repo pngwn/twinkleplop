@@ -481,7 +481,8 @@ describe("an unclosed quote ends at its line break", () => {
 });
 
 // a template literal in a template expression, with quotes that pair across
-// its lines and escapes. One with a `${ }` hole reads the old way
+// its lines, escapes, and `${ }` holes that hold braces, quotes, regexes and
+// template literals
 const template_text = fc.constantFrom(
   "a",
   " ",
@@ -499,6 +500,13 @@ const template_text = fc.constantFrom(
   "</p>",
   "<p>",
   ASTRAL,
+  "${a}",
+  "${/'/}",
+  '${/"/.source}',
+  '${"}"}',
+  "${{ a: '`' }.a}",
+  "${`}`}",
+  "${() => { return /`/ }}",
 );
 const template_literal = fc
   .array(template_text, { maxLength: 8 })
@@ -873,6 +881,9 @@ describe("counted work (tokenizer steps, TokenView calls) grows linearly with un
     ["svelte", "<p>{f('x\n)}</p>\n"],
     ["svelte", "<p>{() => { if (f((a))) /`/.test(s) }}</p>\n"],
     ["svelte", "<p>{x as Foo<Bar> / 2, /a/g / 2}</p>\n"],
+    ["svelte", "<p>{f({ a: 'x\n })}</p>\n"],
+    ["svelte", "<p>{`${a}'x\n${f({ b: '}' })}`}</p>\n"],
+    ["svelte", "<p>{() => { if (a) {} /'/.test(b) }}</p>\n"],
     ["css", "a { content: 'x; }\n"],
     ["json", '{ "a": "x,\n'],
     ["python", "a = f'x\n"],
@@ -898,11 +909,83 @@ describe("counted work grows linearly when unclosed text fills one line", () => 
     ["svelte", "{f('x}"],
     ["svelte", '{f("x}'],
     ["svelte", "{a /re}"],
+    ["svelte", "{a({b})/'}"],
+    ["svelte", "{`${a}'`}"],
+    ["svelte", "{`}${'}"],
+    ["svelte", "{f({ a: /[ })}"],
+    ["svelte", "{() => { if (a) {} /x}"],
+    ["svelte", "{`${(/[}`}"],
+    ["mdsvex", "{a({b})/'}"],
+    ["mdsvex", "{`${(/[}`}"],
     ["mdsvex", "{(/[}"],
     ["mdsvex", "{f('x}"],
   ];
   test.each(shapes)("%s: %j", (name, unit) => {
     expect(growth(name, (count) => unit.repeat(count))).toBeLessThan(2.5);
+  });
+});
+
+// sibling `{ }` objects and blocks, template literals and `${ }` holes in one
+// expression, each read ahead on its own. The tokenizer's state stack holds
+// 256 states
+const SIBLINGS: [string, (count: number) => string][] = [
+  ["objects", (n) => `{#each [${"\n  { id: 1, name: 'x' },".repeat(n)}\n] as item}{item}{/each}`],
+  ["blocks", (n) => `<button onclick={() => {${"\n  if (a) { b++; }".repeat(n)}\n}}>x</button>`],
+  ["blocks then regexes", (n) => `<p>{() => {${"\n  if (a) { b } /'/.test(c);".repeat(n)}\n}}</p>`],
+  ["objects divided", (n) => `<p>{${"{ a } / 2, ".repeat(n)}1}</p>`],
+  ["templates", (n) => `<p>{${"`a` + ".repeat(n)}1}</p>`],
+  ["holes", (n) => `<p>{\`${"${a} ".repeat(n)}\`}</p>`],
+  ["nested", (n) => `<p>{f({ a: [${"{ b: `${c}` }, ".repeat(n)}] })}</p>`],
+];
+
+describe("the state stack stays flat over many siblings in one expression", () => {
+  const tail = "\n<div>hi</div>\n<p>{a}</p>\n";
+  const depth = (input: string, grammar: CompiledGrammar) => {
+    let deepest = 0;
+    const deep = new Proxy(
+      {},
+      {
+        get: (_target, key) =>
+          key === "before_char"
+            ? ({ stack_ptr }: { stack_ptr: number }) => {
+                deepest = Math.max(deepest, stack_ptr);
+              }
+            : () => {},
+      },
+    );
+    run_grammar(input, grammar, deep as never);
+    return deepest;
+  };
+  const rest = (input: string, grammar: CompiledGrammar) => {
+    const { tokens, token_types } = run_grammar(input, grammar);
+    const out: string[] = [];
+    for (let t = 0; t < tokens.length; t += 3) {
+      if (tokens[t + 1] >= input.length - tail.length) {
+        out.push(
+          `${token_types[tokens[t]]} ${JSON.stringify(input.slice(tokens[t + 1], tokens[t + 2]))}`,
+        );
+      }
+    }
+    return out;
+  };
+  test.each(
+    ["svelte", "mdsvex"].flatMap((name) =>
+      SIBLINGS.map(([kind, make]) => [name, kind, make] as const),
+    ),
+  )("%s: %s", (name, _kind, make) => {
+    const { grammar } = PACKAGES[name];
+    expect(depth(make(1000) + tail, grammar)).toBe(depth(make(1) + tail, grammar));
+    expect(rest(make(1000) + tail, grammar)).toEqual(rest(make(1) + tail, grammar));
+  });
+});
+
+describe("counted work grows linearly over many siblings in one expression", () => {
+  test.each(
+    ["svelte", "mdsvex"].flatMap((name) =>
+      SIBLINGS.map(([kind, make]) => [name, kind, make] as const),
+    ),
+  )("%s: %s", (name, _kind, make) => {
+    expect(growth(name, make)).toBeLessThan(2.5);
   });
 });
 

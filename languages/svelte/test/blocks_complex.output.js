@@ -488,8 +488,14 @@ export const test = [
 	{
 		"type": "raw_svelte_expression",
 		"start": 247,
+		"end": 268,
+		"match": " items as item (`row-"
+	},
+	{
+		"type": "raw_svelte_expression",
+		"start": 268,
 		"end": 280,
-		"match": " items as item (`row-${item.id}`)"
+		"match": "${item.id}`)"
 	},
 	{
 		"type": "expression",
@@ -722,8 +728,14 @@ export const test = [
 	{
 		"type": "raw_svelte_expression",
 		"start": 382,
+		"end": 428,
+		"match": " arr.filter(b => (1, 2, \"}\")) as t as id, i (`"
+	},
+	{
+		"type": "raw_svelte_expression",
+		"start": 428,
 		"end": 443,
-		"match": " arr.filter(b => (1, 2, \"}\")) as t as id, i (`${id + 1}_key`)"
+		"match": "${id + 1}_key`)"
 	},
 	{
 		"type": "expression",
@@ -1580,8 +1592,14 @@ export const test = [
 	{
 		"type": "raw_svelte_expression",
 		"start": 873,
+		"end": 883,
+		"match": " label = `"
+	},
+	{
+		"type": "raw_svelte_expression",
+		"start": 883,
 		"end": 898,
-		"match": " label = `${count} items`"
+		"match": "${count} items`"
 	},
 	{
 		"type": "expression",

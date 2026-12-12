@@ -174,3 +174,25 @@ test.skipIf(!process.env.STABILITY_REPORT)("report: full fidelity drift per lang
     "\ncuts where a token before stable_end later changed\n" + rows.join("\n") + "\n",
   );
 });
+
+// a read-ahead that reaches the end of the input with no fallback state is
+// remembered under a key that holds its state in 8 bits (`failed_probes` in
+// the tokenizer), so past 256 states two such read-aheads can share a key.
+// Until the key is widened (#206), every read-ahead state of a grammar that
+// large needs a fallback
+describe("a grammar past 256 states gives every read-ahead state a fallback", () => {
+  const grammars = Object.keys(modules)
+    .sort()
+    .flatMap((path) => {
+      const grammar = modules[path].grammar;
+      return grammar === undefined ? [] : [[path.split("/").at(-3)!, grammar] as const];
+    });
+  test.each(grammars)("%s", (_name, grammar) => {
+    if (grammar.states.size <= 256) return;
+    const names = [...grammar.states.keys()];
+    const missing = [...grammar.probe_states]
+      .filter((id) => !grammar.probe_fallbacks?.has(id))
+      .map((id) => names[id]);
+    expect(missing).toEqual([]);
+  });
+});
