@@ -1105,3 +1105,38 @@ describe("TypeScript import / export renames", () => {
     expect(type_of(enrich('import type { A as B } from "m";'), "B")).toBe("type");
   });
 });
+
+describe("TypeScript angle groups that never close", () => {
+  // each shape is one unit; the pipeline reads input chars through charCodeAt
+  const shapes: [string, (n: number) => string][] = [
+    ["<a", (n) => "<a".repeat(n)],
+    ["f<a<a", (n) => "f" + "<a".repeat(n)],
+    ["x<a{", (n) => "x" + "<a{".repeat(n)],
+    ["x<a{}", (n) => "x" + "<a{}".repeat(n)],
+    ["x<a<a;", (n) => "x<a<a;".repeat(n)],
+    ["f<a<b>", (n) => "f" + "<a<b>".repeat(n)],
+    ["f<Map<a, Set<b>>>(x);", (n) => "f<Map<a, Set<b>>>(x);\n".repeat(n)],
+  ];
+
+  function reads(input: string): number {
+    const original = String.prototype.charCodeAt;
+    let calls = 0;
+    String.prototype.charCodeAt = function (this: string, pos: number): number {
+      calls++;
+      return original.call(this, pos);
+    };
+    try {
+      language(input);
+    } finally {
+      String.prototype.charCodeAt = original;
+    }
+    return calls;
+  }
+
+  it.each(shapes)("reads grow linearly with runs of %j", (_, make) => {
+    const counts = [200, 400, 800, 1600].map((n) => reads(make(n)));
+    for (let k = 1; k < counts.length; k++) {
+      expect(counts[k] / counts[k - 1]).toBeLessThan(2.5);
+    }
+  });
+});

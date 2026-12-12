@@ -3,6 +3,7 @@ import { compile } from "./compiler";
 import { frame_track } from "./frame_track";
 import { tokenize } from "./tokenizer";
 import {
+  angle_group_closes,
   any_of,
   balanced_parens,
   capture,
@@ -2573,5 +2574,130 @@ describe("is_value_only_operator", () => {
   test("reads the span, not the whole input", () => {
     expect(is_value_only_operator("a && b", 2, 4)).toBe(true);
     expect(is_value_only_operator("a | b && c", 2, 3)).toBe(false);
+  });
+});
+
+describe("angle_group_closes", () => {
+  const OP = 0;
+  const PUNCT = 1;
+  const NAME = 2;
+  const COMMENT = 3;
+  const TYPES = ["operator", "punctuation", "name", "comment"];
+  const pieces: [number, string][] = [
+    [OP, "<"],
+    [OP, "<"],
+    [OP, "<"],
+    [OP, ">"],
+    [OP, ">"],
+    [OP, ">>"],
+    [OP, ">>>"],
+    [OP, ">>>>"],
+    [OP, "<<"],
+    [OP, "&&"],
+    [OP, "*"],
+    [OP, "+"],
+    [OP, ">="],
+    [OP, ">>="],
+    [OP, "=>"],
+    [OP, "|"],
+    [PUNCT, "{"],
+    [PUNCT, "}"],
+    [PUNCT, ";"],
+    [PUNCT, "{}"],
+    [PUNCT, "};"],
+    [PUNCT, "}}"],
+    [PUNCT, ";{"],
+    [PUNCT, "("],
+    [PUNCT, ","],
+    [NAME, "a"],
+    [NAME, "a"],
+    [COMMENT, "<"],
+    [COMMENT, ">"],
+  ];
+
+  // one forward scan per `<`, the rule the table answers in one pass
+  function scan(input: string, tokens: Uint32Array, open: number): number {
+    let depth = 1;
+    let brace_depth = 0;
+    for (let j = open + 1; j < tokens.length / 3; j++) {
+      const t = tokens[j * 3];
+      const s = tokens[j * 3 + 1];
+      const e = tokens[j * 3 + 2];
+      const text = input.slice(s, e);
+      if (t === OP) {
+        if (text === "<") depth++;
+        else if (brace_depth === 0 && /^>{1,3}$/.test(text)) {
+          depth -= text.length;
+          if (depth <= 0) return j;
+        } else if (is_value_only_operator(input, s, e)) return -1;
+      } else if (t === PUNCT) {
+        for (const c of text) {
+          if (c === "{") brace_depth++;
+          else if (c === "}") {
+            if (brace_depth === 0) return -1;
+            brace_depth--;
+          } else if (c === ";" && brace_depth === 0) return -1;
+        }
+      }
+    }
+    return -1;
+  }
+
+  test("matches a forward scan from every `<` on random streams", () => {
+    let seed = 7;
+    const next = (n: number): number => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed % n;
+    };
+    for (let round = 0; round < 3000; round++) {
+      const len = 1 + next(40);
+      const types: number[] = [];
+      let input = "";
+      const spans: number[] = [];
+      for (let k = 0; k < len; k++) {
+        const [t, text] = pieces[next(pieces.length)];
+        spans.push(t, input.length, input.length + text.length);
+        types.push(t);
+        input += text;
+      }
+      const tokens = Uint32Array.from(spans);
+      const lts: number[] = [];
+      for (let k = 0; k < len; k++) {
+        if (types[k] === OP && input.slice(tokens[k * 3 + 1], tokens[k * 3 + 2]) === "<")
+          lts.push(k);
+      }
+      // ask about every `<`, about some in token order, and once out of order
+      const asked = round % 3 === 0 ? lts : lts.filter(() => next(2) === 0);
+      if (round % 5 === 0) asked.push(...lts.slice(0, 2));
+      const close_of = angle_group_closes(input, tokens, TYPES);
+      for (const k of asked) {
+        expect([input, k, close_of(k)]).toEqual([input, k, scan(input, tokens, k)]);
+      }
+    }
+  });
+
+  test("a group takes `>` runs at its own brace level only", () => {
+    const parts = ["<", "a", "{", "a", ">", "}", ">", ";", "<", "a", "}"];
+    const spans: number[] = [];
+    let input = "";
+    for (const p of parts) {
+      const t = p === "a" ? NAME : "{};".includes(p) ? PUNCT : OP;
+      spans.push(t, input.length, input.length + p.length);
+      input += p;
+    }
+    const close_of = angle_group_closes(input, Uint32Array.from(spans), TYPES);
+    expect(close_of(0)).toBe(6);
+    expect(close_of(8)).toBe(-1);
+    expect(close_of(1)).toBe(-1);
+  });
+
+  test("an older lookup throws once a later call takes over, never answers wrong", () => {
+    const ta = Uint32Array.from([OP, 0, 1, NAME, 1, 2, OP, 2, 3]);
+    const tb = Uint32Array.from([OP, 0, 1, NAME, 1, 2, PUNCT, 2, 3]);
+    const ca = angle_group_closes("<a>", ta, TYPES);
+    expect(ca(0)).toBe(2);
+    const cb = angle_group_closes("<a;", tb, TYPES);
+    expect(() => ca(0)).toThrow(/stale/);
+    expect(cb(0)).toBe(-1);
   });
 });
