@@ -265,7 +265,8 @@ export function render(
   render_options: RenderOptions = {},
 ) {
   const nodes = twoslash_result.nodes ?? [];
-  const ctx = resolve_render_context(options);
+  const escape = render_options.escape ?? options.escape;
+  const ctx = resolve_render_context(escape === options.escape ? options : { ...options, escape });
 
   const wraps: MarkupLayer["wraps"] = [];
   const points: MarkupLayer["points"] = [];
@@ -330,7 +331,7 @@ export function render(
     {
       ...render_options,
       class_name: options.class_name ?? "twinkleplop twoslash",
-      escape: options.escape,
+      escape,
     },
   );
 }

@@ -43,8 +43,6 @@ export function create_pipeline(
       if (typeof fallback === "string") return fallback;
       throw error;
     }
-    const escape = render_options.escape;
-    const resolved = escape === undefined ? options : { ...options, escape };
-    return render(result.code, tokenize(result.code), result, resolved, render_options);
+    return render(result.code, tokenize(result.code), result, options, render_options);
   };
 }
