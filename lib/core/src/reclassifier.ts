@@ -2069,23 +2069,36 @@ function angle_close_of(open: number): number {
  *
  * Ask in token order: the walk stops at the last answer and skips ahead to
  * the next `<` asked about. Asking about an earlier `<` still answers right,
- * at the cost of walking again. The lookup is shared and is reset by the next
- * call, and the tokens it reads must not change while it is in use.
+ * at the cost of walking again. The tokens must not change while the lookup
+ * is in use. Only the newest lookup works: the next call (or a type rewrite
+ * run) takes over the shared buffers, and an older lookup then throws.
  *
  * @example
- * const close_of = angle_group_closes(input, tokens, tokens.length / 3, operator_id, punct_id);
+ * const close_of = angle_group_closes(input, tokens, token_types);
  * const close = close_of(lt); // -1 when the `<` at token lt never closes
  */
 export function angle_group_closes(
   input: string,
   tokens: Uint32Array,
-  count: number,
-  operator_id: number,
-  punct_id: number,
+  token_types: readonly string[],
 ): (open: number) => number {
   am_built_run = -1;
-  angle_reset(input, tokens, count, operator_id, punct_id);
-  return angle_close_of;
+  angle_reset(
+    input,
+    tokens,
+    tokens.length / 3,
+    token_types.indexOf("operator"),
+    token_types.indexOf("punctuation"),
+  );
+  const generation = am_generation;
+  return (open) => {
+    if (generation !== am_generation) {
+      throw new Error(
+        "angle_group_closes: this lookup is stale, a later call reused its buffers; call angle_group_closes again",
+      );
+    }
+    return angle_close_of(open);
+  };
 }
 
 // the per-run lookup behind type_span_verify_angle, reset on first use in a rewrite loop

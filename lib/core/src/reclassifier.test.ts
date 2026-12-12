@@ -2582,6 +2582,7 @@ describe("angle_group_closes", () => {
   const PUNCT = 1;
   const NAME = 2;
   const COMMENT = 3;
+  const TYPES = ["operator", "punctuation", "name", "comment"];
   const pieces: [number, string][] = [
     [OP, "<"],
     [OP, "<"],
@@ -2668,7 +2669,7 @@ describe("angle_group_closes", () => {
       // ask about every `<`, about some in token order, and once out of order
       const asked = round % 3 === 0 ? lts : lts.filter(() => next(2) === 0);
       if (round % 5 === 0) asked.push(...lts.slice(0, 2));
-      const close_of = angle_group_closes(input, tokens, len, OP, PUNCT);
+      const close_of = angle_group_closes(input, tokens, TYPES);
       for (const k of asked) {
         expect([input, k, close_of(k)]).toEqual([input, k, scan(input, tokens, k)]);
       }
@@ -2684,7 +2685,7 @@ describe("angle_group_closes", () => {
       spans.push(t, input.length, input.length + p.length);
       input += p;
     }
-    const close_of = angle_group_closes(input, Uint32Array.from(spans), parts.length, OP, PUNCT);
+    const close_of = angle_group_closes(input, Uint32Array.from(spans), TYPES);
     expect(close_of(0)).toBe(6);
     expect(close_of(8)).toBe(-1);
     expect(close_of(1)).toBe(-1);
@@ -2693,9 +2694,9 @@ describe("angle_group_closes", () => {
   test("an older lookup throws once a later call takes over, never answers wrong", () => {
     const ta = Uint32Array.from([OP, 0, 1, NAME, 1, 2, OP, 2, 3]);
     const tb = Uint32Array.from([OP, 0, 1, NAME, 1, 2, PUNCT, 2, 3]);
-    const ca = angle_group_closes("<a>", ta, 3, OP, PUNCT);
+    const ca = angle_group_closes("<a>", ta, TYPES);
     expect(ca(0)).toBe(2);
-    const cb = angle_group_closes("<a;", tb, 3, OP, PUNCT);
+    const cb = angle_group_closes("<a;", tb, TYPES);
     expect(() => ca(0)).toThrow(/stale/);
     expect(cb(0)).toBe(-1);
   });

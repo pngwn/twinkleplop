@@ -921,7 +921,7 @@ export const promote_ts_generic_calls: Reclassifier = (input, result) => {
   ) {
     const i = view.prev_non_trivia(lt - 1);
     if (i < 0 || view.kind_of(i) !== identifier_id) continue;
-    close_of ??= angle_group_closes(input, tokens, view.count, operator_id, punctuation_id);
+    close_of ??= angle_group_closes(input, tokens, token_types);
     const matched_close = close_of(lt);
     if (matched_close < 0) continue;
     const after = view.next_non_trivia(matched_close + 1);
@@ -1023,7 +1023,7 @@ export const retag_generic_angles: Reclassifier = (input, result) => {
       continue;
     }
 
-    close_of ??= angle_group_closes(input, tokens, view.count, operator_id, punctuation_id);
+    close_of ??= angle_group_closes(input, tokens, token_types);
     const close_idx = close_of(i);
     if (close_idx < 0) {
       i = next_lt_operator(view, input, tokens, i + 1, operator_id);
