@@ -258,6 +258,29 @@ const v = make({ a: 1 })
     expect(build({ escape: { "{": "x" } })(code, { escape: BRACES })).toBe(html);
   });
 
+  it("takes the map from render options given to render directly, over options", () => {
+    const source = "const a = { b: 1 }";
+    const result = {
+      code: source,
+      nodes: [
+        {
+          type: "hover",
+          start: 6,
+          length: 1,
+          line: 0,
+          character: 6,
+          text: "const a: { b: number }",
+        },
+      ],
+    } as unknown as TwoslashReturn;
+    const direct = (options: HighlightOptions) =>
+      render(source, language(source), result, options, { escape: BRACES });
+    const html = direct({});
+    expect(html).not.toMatch(/[{}]/);
+    expect(html).toContain("&#123;");
+    expect(direct({ escape: { "{": "x" } })).toBe(html);
+  });
+
   it("leaves render_docs output as it is", () => {
     const html = build({ escape: BRACES, render_docs: (md) => `<em>${md}</em>` })(code);
     expect(html).toContain("<em>Makes an {a} object.</em>");
